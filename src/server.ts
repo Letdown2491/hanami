@@ -7,8 +7,9 @@ import { decode, npubEncode } from "nostr-tools/nip19";
 import { getReplaceable, BOOTSTRAP_RELAYS } from "./nostr/pool.ts";
 import { RELAY_LIST, BLOSSOM_SERVERS } from "./nostr/kinds.ts";
 import { connectBunker, restoreBunker, type ActiveSigner, type SignEvent } from "./nostr/signer.ts";
-import { listServer, type ServerListing } from "./blossom/list.ts";
+import { listServer, type ServerListing, type BlobDescriptor } from "./blossom/list.ts";
 import { proxyBlob } from "./blossom/proxy.ts";
+import { fetchFolders, type Folder } from "./nostr/folders.ts";
 import { signInPage, libraryPage, previewFragment } from "./render/page.ts";
 import { saveSession, loadSession, clearSession, type PersistedSession } from "./data/session-store.ts";
 
@@ -57,7 +58,12 @@ async function restoreSession(): Promise<void> {
 async function loadLibrary(
   pubkey: string,
   signEvent?: SignEvent,
-): Promise<{ relays: string[]; servers: ServerListing[] }> {
+): Promise<{
+  relays: string[];
+  servers: ServerListing[];
+  folders: Folder[];
+  blobBySha: Map<string, BlobDescriptor>;
+}> {
   // 1. Discover the user's NIP-65 relays from bootstrap relays.
   const relayEvent = await getReplaceable(BOOTSTRAP_RELAYS, RELAY_LIST, pubkey).catch(() => null);
   const declared = relayEvent?.tags
@@ -74,11 +80,24 @@ async function loadLibrary(
   // 3. List blobs on each server. Sequential so the bunker signs one auth token
   //    at a time — nostr-tools' BunkerSigner queues poorly under concurrency
   //    (Satori's hardened signer will let us parallelize this later).
+  // Folders (kind 30000) need no signing — fetch them concurrently with the
+  // per-server blob listings (which do sequential bunker signing).
+  const foldersPromise = fetchFolders(relays, pubkey).catch(() => [] as Folder[]);
   const listings: ServerListing[] = [];
   for (const server of servers) {
     listings.push(await listServer(server, pubkey, signEvent));
   }
-  return { relays, servers: listings };
+  const folders = await foldersPromise;
+
+  // Resolve folder membership to real blobs (with url/type for preview).
+  const blobBySha = new Map<string, BlobDescriptor>();
+  for (const listing of listings) {
+    if (!listing.ok) continue;
+    for (const blob of listing.blobs) {
+      if (!blobBySha.has(blob.sha256)) blobBySha.set(blob.sha256, blob);
+    }
+  }
+  return { relays, servers: listings, folders, blobBySha };
 }
 
 function send(res: ServerResponse, status: number, body: string, type = "text/html; charset=utf-8"): void {
@@ -126,8 +145,17 @@ const server = createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/library") {
       if (!session) return redirect(res, "/");
-      const { relays, servers } = await loadLibrary(session.pubkey, session.signer?.signEvent);
-      return send(res, 200, libraryPage({ npub: npubEncode(session.pubkey), relays, servers }));
+      const { relays, servers, folders, blobBySha } = await loadLibrary(
+        session.pubkey,
+        session.signer?.signEvent,
+      );
+      return send(res, 200, libraryPage({
+        npub: npubEncode(session.pubkey),
+        relays,
+        servers,
+        folders,
+        blobBySha,
+      }));
     }
 
     if (req.method === "GET" && url.pathname === "/helm.js") {

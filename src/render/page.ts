@@ -2,6 +2,7 @@
 // arrives in Phase 2. Ink-on-paper with a plum accent, echoing the design doc.
 import { html, Html } from "../html.ts";
 import type { ServerListing, BlobDescriptor } from "../blossom/list.ts";
+import type { Folder } from "../nostr/folders.ts";
 
 const STYLE = `
   :root {
@@ -65,6 +66,17 @@ const STYLE = `
   .pv-media{max-width:100%;max-height:70vh;border-radius:8px;display:block}
   audio.pv-media{width:100%}
   .pv-none{color:var(--faint);font-size:.85rem;margin:0}
+  .folders{margin-bottom:1.6rem}
+  .folders-head{font-family:var(--mono);font-size:.72rem;letter-spacing:.13em;text-transform:uppercase;
+    color:var(--accent);margin:0 0 .6rem;display:flex;gap:.6rem;align-items:center}
+  .folder{background:var(--surface);border:1px solid var(--line);border-radius:10px;margin-bottom:.5rem;overflow:hidden}
+  .folder-sum{cursor:pointer;padding:.65rem 1rem;display:flex;align-items:center;gap:.5rem;list-style:none}
+  .folder-sum::-webkit-details-marker{display:none}
+  .folder-sum::before{content:"▸";color:var(--faint);font-size:.75rem}
+  .folder[open]>.folder-sum::before{content:"▾"}
+  .folder-name{font-weight:600}
+  .folder-sum .count{margin-left:auto}
+  .folder-missing{color:var(--faint);font-size:.78rem;padding:.2rem 1rem .7rem;margin:0}
 `;
 
 export function layout(title: string, body: Html): string {
@@ -97,6 +109,8 @@ export function libraryPage(opts: {
   npub: string;
   relays: string[];
   servers: ServerListing[];
+  folders: Folder[];
+  blobBySha: Map<string, BlobDescriptor>;
 }): string {
   const totalBlobs = opts.servers.reduce((n, s) => n + (s.ok ? s.blobs.length : 0), 0);
   const body = html`
@@ -109,6 +123,7 @@ export function libraryPage(opts: {
     </header>
     <p class="relays">via ${opts.relays.length} relay${opts.relays.length === 1 ? "" : "s"}: ${opts.relays.join("  ·  ")}</p>
     <div id="preview" class="preview"><p class="pv-hint">Select a file to preview it here.</p></div>
+    ${renderFolders(opts.folders, opts.blobBySha)}
     ${opts.servers.length === 0
       ? html`<div class="server"><p class="empty">No Blossom servers found in your kind-10063 list.</p></div>`
       : opts.servers.map(renderServer)}`;
@@ -133,6 +148,36 @@ function renderServer(listing: ServerListing): Html {
         ? html`<p class="empty">Empty.</p>`
         : html`<table><tbody>${listing.blobs.map(renderBlobRow)}</tbody></table>`}
     </section>`;
+}
+
+function renderFolders(folders: Folder[], blobBySha: Map<string, BlobDescriptor>): Html {
+  if (folders.length === 0) return html``;
+  return html`
+    <section class="folders">
+      <div class="folders-head">Folders <span class="count">${folders.length}</span></div>
+      ${folders.map(folder => renderFolder(folder, blobBySha))}
+    </section>`;
+}
+
+function renderFolder(folder: Folder, blobBySha: Map<string, BlobDescriptor>): Html {
+  const depth = folder.path ? folder.path.split("/").filter(Boolean).length - 1 : 0;
+  const resolved = folder.shas
+    .map(sha => blobBySha.get(sha))
+    .filter((blob): blob is BlobDescriptor => blob !== undefined);
+  const missing = folder.shas.length - resolved.length;
+  const count = `${folder.shas.length} file${folder.shas.length === 1 ? "" : "s"}${folder.visibility === "private" ? " · private" : ""}`;
+  return html`<details class="folder" style="margin-left:${depth * 18}px">
+    <summary class="folder-sum">
+      <span class="folder-name">${folder.name}</span>
+      <span class="count">${count}</span>
+    </summary>
+    ${resolved.length > 0
+      ? html`<table><tbody>${resolved.map(renderBlobRow)}</tbody></table>`
+      : html`<p class="empty">No files from your listed servers.</p>`}
+    ${missing > 0
+      ? html`<p class="folder-missing">${missing} file${missing === 1 ? "" : "s"} not found on a listed server.</p>`
+      : ""}
+  </details>`;
 }
 
 function renderBlobRow(blob: BlobDescriptor): Html {
