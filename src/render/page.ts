@@ -151,7 +151,7 @@ function renderServer(listing: ServerListing): Html {
 }
 
 function renderFolders(folders: Folder[], blobBySha: Map<string, BlobDescriptor>): Html {
-  if (folders.length === 0) return html``;
+  if (!folders || folders.length === 0) return html``;
   return html`
     <section class="folders">
       <div class="folders-head">Folders <span class="count">${folders.length}</span></div>
