@@ -227,6 +227,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname === "/preview") {
+      if (!session) return redirect(res, "/");
       return send(res, 200, previewFragment({
         url: url.searchParams.get("u") ?? "",
         type: url.searchParams.get("type") ?? "",
@@ -235,7 +236,11 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname === "/blob") {
-      return void (await proxyBlob(url.searchParams.get("u") ?? "", res));
+      if (!session) {
+        res.writeHead(403, { "content-type": "text/plain" });
+        return void res.end("forbidden");
+      }
+      return void (await proxyBlob(url.searchParams.get("u") ?? "", res, req.headers.range));
     }
 
     if (url.pathname === "/logout") {

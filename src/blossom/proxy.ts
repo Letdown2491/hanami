@@ -1,10 +1,9 @@
 // Media proxy: the browser never connects to a third-party Blossom host — the
 // daemon fetches the bytes and streams them back, so no IP / referrer leak.
-// Mirrors Satori's /media route. (Pilot: buffers the body and is SSRF-guarded;
-// production should stream and honour Range requests for video seeking.)
+// Forwards Range requests so video/audio can seek. SSRF-guarded.
 import type { ServerResponse } from "node:http";
-
-const MAX_BYTES = 100 * 1024 * 1024;
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
 /** Reject non-http(s) and obvious private/loopback hosts (basic SSRF guard). */
 export function isPublicHttpUrl(raw: string): boolean {
@@ -22,31 +21,45 @@ export function isPublicHttpUrl(raw: string): boolean {
   return true;
 }
 
-export async function proxyBlob(rawUrl: string, res: ServerResponse): Promise<void> {
+export async function proxyBlob(
+  rawUrl: string,
+  res: ServerResponse,
+  range?: string,
+): Promise<void> {
   if (!isPublicHttpUrl(rawUrl)) {
     res.writeHead(400, { "content-type": "text/plain" }).end("invalid or non-public url");
     return;
   }
+  const reqHeaders: Record<string, string> = {};
+  if (range) reqHeaders.range = range;
   let upstream: Response;
   try {
-    upstream = await fetch(rawUrl, { signal: AbortSignal.timeout(15000) });
+    upstream = await fetch(rawUrl, { headers: reqHeaders, signal: AbortSignal.timeout(30_000) });
   } catch (err) {
     res.writeHead(502, { "content-type": "text/plain" }).end(err instanceof Error ? err.message : "fetch failed");
     return;
   }
-  if (!upstream.ok) {
+  if (!upstream.ok && upstream.status !== 206) {
     res.writeHead(upstream.status, { "content-type": "text/plain" }).end(`upstream ${upstream.status}`);
     return;
   }
-  if (Number(upstream.headers.get("content-length") ?? 0) > MAX_BYTES) {
-    res.writeHead(413, { "content-type": "text/plain" }).end("too large to proxy");
+  const outHeaders: Record<string, string> = {
+    "content-type": upstream.headers.get("content-type") ?? "application/octet-stream",
+    "cache-control": "private, max-age=300",
+    "accept-ranges": "bytes",
+  };
+  const len = upstream.headers.get("content-length");
+  if (len) outHeaders["content-length"] = len;
+  const contentRange = upstream.headers.get("content-range");
+  if (contentRange) outHeaders["content-range"] = contentRange;
+  res.writeHead(upstream.status, outHeaders);
+  if (!upstream.body) {
+    res.end();
     return;
   }
-  const body = Buffer.from(await upstream.arrayBuffer());
-  res.writeHead(200, {
-    "content-type": upstream.headers.get("content-type") ?? "application/octet-stream",
-    "content-length": String(body.length),
-    "cache-control": "private, max-age=300",
-  });
-  res.end(body);
+  try {
+    await pipeline(Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]), res);
+  } catch {
+    res.destroy();
+  }
 }

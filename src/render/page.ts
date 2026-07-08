@@ -90,6 +90,16 @@ const STYLE = `
   .up-list{margin:0;padding-left:1.1rem;font-size:.82rem}
   .up-list li.ok{color:var(--good)}
   .up-list li.bad{color:var(--risk)}
+  .up-bar{height:6px;background:var(--surface-2);border-radius:3px;overflow:hidden;margin-bottom:.4rem}
+  .up-bar-fill{height:100%;background:var(--accent);transition:width .15s}
+  .del-cell{width:1%;text-align:right}
+  .del-btn{background:none;border:none;color:var(--faint);cursor:pointer;font-size:.9rem;padding:.1rem .3rem;border-radius:4px}
+  .del-btn:hover{color:var(--risk);background:var(--risk-soft)}
+  .search{display:flex;gap:.5rem;margin:.2rem 0 1rem}
+  .search input{flex:1;font:inherit;font-size:.85rem;padding:.45rem .7rem;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+  .search button{font:inherit;font-size:.85rem;padding:.45rem .8rem;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer}
+  .avatar{width:34px;height:34px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:.5rem;border:1px solid var(--line)}
+  .idname{font-weight:600}
 `;
 
 export function layout(title: string, body: Html): string {
