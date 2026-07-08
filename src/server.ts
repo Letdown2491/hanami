@@ -2,13 +2,18 @@
 // Flow: sign in (bunker or npub) → discover NIP-65 relays → fetch the kind-10063
 // server list → list blobs on each server (BUD-12) → render one page.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { readFile } from "node:fs/promises";
 import { decode, npubEncode } from "nostr-tools/nip19";
 import { getReplaceable, BOOTSTRAP_RELAYS } from "./nostr/pool.ts";
 import { RELAY_LIST, BLOSSOM_SERVERS } from "./nostr/kinds.ts";
 import { connectBunker, restoreBunker, type ActiveSigner, type SignEvent } from "./nostr/signer.ts";
 import { listServer, type ServerListing } from "./blossom/list.ts";
-import { signInPage, libraryPage } from "./render/page.ts";
+import { proxyBlob } from "./blossom/proxy.ts";
+import { signInPage, libraryPage, previewFragment } from "./render/page.ts";
 import { saveSession, loadSession, clearSession, type PersistedSession } from "./data/session-store.ts";
+
+// The one script shipped to the browser: helm.js (htmx-style fragment swaps).
+const HELM_JS = await readFile(new URL("../public/helm.js", import.meta.url));
 
 // Single-user daemon → a single in-memory session. No cookies needed.
 type Session = { pubkey: string; signer?: ActiveSigner };
@@ -123,6 +128,26 @@ const server = createServer(async (req, res) => {
       if (!session) return redirect(res, "/");
       const { relays, servers } = await loadLibrary(session.pubkey, session.signer?.signEvent);
       return send(res, 200, libraryPage({ npub: npubEncode(session.pubkey), relays, servers }));
+    }
+
+    if (req.method === "GET" && url.pathname === "/helm.js") {
+      res.writeHead(200, {
+        "content-type": "application/javascript; charset=utf-8",
+        "cache-control": "max-age=3600",
+      });
+      return void res.end(HELM_JS);
+    }
+
+    if (req.method === "GET" && url.pathname === "/preview") {
+      return send(res, 200, previewFragment({
+        url: url.searchParams.get("u") ?? "",
+        type: url.searchParams.get("type") ?? "",
+        sha: url.searchParams.get("sha") ?? "",
+      }));
+    }
+
+    if (req.method === "GET" && url.pathname === "/blob") {
+      return void (await proxyBlob(url.searchParams.get("u") ?? "", res));
     }
 
     if (url.pathname === "/logout") {

@@ -1,7 +1,7 @@
 // Server-rendered pages. Plain HTML for the pilot; helm.js fragment enhancement
 // arrives in Phase 2. Ink-on-paper with a plum accent, echoing the design doc.
 import { html, Html } from "../html.ts";
-import type { ServerListing } from "../blossom/list.ts";
+import type { ServerListing, BlobDescriptor } from "../blossom/list.ts";
 
 const STYLE = `
   :root {
@@ -52,6 +52,19 @@ const STYLE = `
     font-variant-numeric:tabular-nums}
   .empty{padding:1.1rem;color:var(--faint);font-size:.85rem}
   .relays{font-family:var(--mono);font-size:.72rem;color:var(--faint);margin:.4rem 0 1.4rem}
+  .blob-link{color:var(--accent);text-decoration:none;cursor:pointer}
+  .blob-link:hover{text-decoration:underline}
+  .preview{background:var(--surface);border:1px solid var(--line);border-radius:12px;
+    padding:1rem;margin-bottom:1.4rem;min-height:56px}
+  .preview[data-h-busy]{opacity:.55}
+  .pv-hint{color:var(--faint);font-size:.85rem;margin:0}
+  .pv-inner{display:flex;flex-direction:column;gap:.7rem}
+  .pv-head{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+  .pv-sha{font-family:var(--mono);font-size:.78rem;color:var(--soft)}
+  .pv-dl{font-family:var(--mono);font-size:.75rem;color:var(--accent);text-decoration:none}
+  .pv-media{max-width:100%;max-height:70vh;border-radius:8px;display:block}
+  audio.pv-media{width:100%}
+  .pv-none{color:var(--faint);font-size:.85rem;margin:0}
 `;
 
 export function layout(title: string, body: Html): string {
@@ -59,7 +72,8 @@ export function layout(title: string, body: Html): string {
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title><style>${STYLE}</style></head>
-<body><div class="wrap">${body.value}</div></body></html>`;
+<body><div class="wrap">${body.value}</div>
+<script src="/helm.js" defer></script></body></html>`;
 }
 
 export function signInPage(error?: string): string {
@@ -94,6 +108,7 @@ export function libraryPage(opts: {
       <div class="idbar">${shortNpub(opts.npub)}<br /><a href="/logout">sign out</a></div>
     </header>
     <p class="relays">via ${opts.relays.length} relay${opts.relays.length === 1 ? "" : "s"}: ${opts.relays.join("  ·  ")}</p>
+    <div id="preview" class="preview"><p class="pv-hint">Select a file to preview it here.</p></div>
     ${opts.servers.length === 0
       ? html`<div class="server"><p class="empty">No Blossom servers found in your kind-10063 list.</p></div>`
       : opts.servers.map(renderServer)}`;
@@ -116,16 +131,52 @@ function renderServer(listing: ServerListing): Html {
       </div>
       ${listing.blobs.length === 0
         ? html`<p class="empty">Empty.</p>`
-        : html`<table><tbody>${listing.blobs.map(
-            blob => html`<tr>
-              <td class="hash">${blob.url
-                ? html`<a href="${blob.url}" target="_blank" rel="noopener">${blob.sha256.slice(0, 12)}…</a>`
-                : html`${blob.sha256.slice(0, 12)}…`}</td>
-              <td class="meta">${blob.type ?? "—"}</td>
-              <td class="meta">${blob.size != null ? fmtBytes(blob.size) : "—"}</td>
-            </tr>`,
-          )}</tbody></table>`}
+        : html`<table><tbody>${listing.blobs.map(renderBlobRow)}</tbody></table>`}
     </section>`;
+}
+
+function renderBlobRow(blob: BlobDescriptor): Html {
+  const shortSha = `${blob.sha256.slice(0, 12)}…`;
+  if (!blob.url) {
+    return html`<tr>
+      <td class="hash">${shortSha}</td>
+      <td class="meta">${blob.type ?? "—"}</td>
+      <td class="meta">${blob.size != null ? fmtBytes(blob.size) : "—"}</td>
+    </tr>`;
+  }
+  const enc = encodeURIComponent(blob.url);
+  const previewUrl = `/preview?u=${enc}&type=${encodeURIComponent(blob.type ?? "")}&sha=${blob.sha256}`;
+  // href = the proxied blob (works with JS off); h-get = the preview fragment
+  // helm.js swaps into #preview (progressive enhancement).
+  return html`<tr>
+    <td class="hash"><a class="blob-link" href="/blob?u=${enc}" h-get="${previewUrl}"
+      h-target="#preview" h-swap="inner" h-push-url="false">${shortSha}</a></td>
+    <td class="meta">${blob.type ?? "—"}</td>
+    <td class="meta">${blob.size != null ? fmtBytes(blob.size) : "—"}</td>
+  </tr>`;
+}
+
+/** Fragment swapped into #preview when a blob is clicked. Media loads via the proxy. */
+export function previewFragment(opts: { url: string; type: string; sha: string }): string {
+  const proxied = `/blob?u=${encodeURIComponent(opts.url)}`;
+  const t = opts.type;
+  let media: Html;
+  if (t.startsWith("image/")) {
+    media = html`<img class="pv-media" src="${proxied}" alt="${opts.sha}" />`;
+  } else if (t.startsWith("audio/")) {
+    media = html`<audio class="pv-media" controls src="${proxied}"></audio>`;
+  } else if (t.startsWith("video/")) {
+    media = html`<video class="pv-media" controls src="${proxied}"></video>`;
+  } else {
+    media = html`<p class="pv-none">No inline preview for <code>${t || "unknown type"}</code>.</p>`;
+  }
+  return html`<div class="pv-inner">
+    <div class="pv-head">
+      <span class="pv-sha">${opts.sha.slice(0, 16)}…</span>
+      <a class="pv-dl" href="${proxied}" download>download ↓</a>
+    </div>
+    ${media}
+  </div>`.value;
 }
 
 function hostOf(url: string): string {
