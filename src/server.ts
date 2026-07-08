@@ -113,6 +113,7 @@ async function loadLibrary(
   nameBySha: Map<string, string>;
   allBlobs: BlobDescriptor[];
   profile: Profile;
+  privateBySha: Map<string, PrivateEntry>;
   privateByFolder: Map<string, PrivateEntry[]>;
   privateLocked: boolean;
 }> {
@@ -148,10 +149,17 @@ async function loadLibrary(
   for (const entry of priv.entries) {
     if (entry.name && !nameBySha.has(entry.sha256)) nameBySha.set(entry.sha256, entry.name);
   }
-  // Group private files by their folderPath ("" = unfiled / root).
+  // Place private files in folders: an explicit folderPath wins; otherwise match
+  // the file's (encrypted) sha against a folder's x-tags; else unfiled (root "").
+  const shaToFolderPath = new Map<string, string>();
+  for (const folder of folders) {
+    for (const sha of folder.shas) if (!shaToFolderPath.has(sha)) shaToFolderPath.set(sha, folder.path);
+  }
+  const privateBySha = new Map<string, PrivateEntry>();
   const privateByFolder = new Map<string, PrivateEntry[]>();
   for (const entry of priv.entries) {
-    const key = entry.folderPath ?? "";
+    privateBySha.set(entry.sha256, entry);
+    const key = entry.folderPath || shaToFolderPath.get(entry.sha256) || "";
     const list = privateByFolder.get(key) ?? [];
     list.push(entry);
     privateByFolder.set(key, list);
@@ -166,6 +174,7 @@ async function loadLibrary(
     nameBySha,
     allBlobs,
     profile,
+    privateBySha,
     privateByFolder,
     privateLocked: priv.locked,
   };
@@ -306,12 +315,13 @@ const server = createServer(async (req, res) => {
           // Count only public shas that are actually on a server (private files'
           // x-tags are original shas, not on servers) + decrypted private files.
           count:
-            folder.shas.filter(sha => data.blobBySha.has(sha)).length +
+            folder.shas.filter(sha => data.blobBySha.has(sha) && !data.privateBySha.has(sha)).length +
             (data.privateByFolder.get(folder.path)?.length ?? 0),
           isPrivate: folder.visibility === "private",
         }));
         const folder = folderAt(data.folders, path);
         const publicFiles = (folder?.shas ?? [])
+          .filter(sha => !data.privateBySha.has(sha))
           .map(sha => data.blobBySha.get(sha))
           .filter((blob): blob is BlobDescriptor => blob !== undefined)
           .map(toItem);
@@ -452,7 +462,7 @@ const server = createServer(async (req, res) => {
         res.writeHead(400, { "content-type": "text/plain" });
         return void res.end("bad sha");
       }
-      const { relays } = await resolveServers(session.pubkey);
+      const { relays, servers } = await resolveServers(session.pubkey);
       const result = await removePrivateEntry(
         relays,
         session.pubkey,
@@ -464,6 +474,10 @@ const server = createServer(async (req, res) => {
       if (!result.ok) {
         res.writeHead(400, { "content-type": "text/plain" });
         return void res.end(result.error ?? "could not remove reference");
+      }
+      // Also delete the now-orphaned encrypted blob (best-effort; a dead ref 404s).
+      for (const server of servers) {
+        await deleteFromServer(server, sha, session.signer.signEvent);
       }
       res.writeHead(200, { "H-Refresh": "true", "content-type": "text/plain" });
       return void res.end("removed");

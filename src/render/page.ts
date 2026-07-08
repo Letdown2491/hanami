@@ -380,7 +380,7 @@ export function previewFragment(opts: { src: string; type: string; name: string 
       <a class="lb-close" href="/blank" h-get h-target="#lightbox" h-swap="inner" h-push-url="false" title="Close">✕</a>
     </div>
     ${media}
-    <div class="lb-head"><a class="mono" href="${proxied}" download>download ↓</a><span></span></div>
+    <div class="lb-head"><a class="mono" href="${proxied}" download="${opts.name}">download ↓</a><span></span></div>
   </div>`.value;
 }
 
