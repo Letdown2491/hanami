@@ -41,13 +41,14 @@ const STYLE = `
   .top{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap;
     border-bottom:1.5px solid var(--text);padding-bottom:1rem;margin-bottom:1.2rem}
   h1{font-family:var(--serif);font-weight:600;font-size:2rem;letter-spacing:-.01em;margin:0}
-  h1 .seal{color:var(--accent)}
+  h1 .seal{color:var(--accent);font-size:.42em;vertical-align:.45em;margin-left:.18em}
   .sub{color:var(--muted);font-size:.82rem;margin:.25rem 0 0;font-family:var(--mono)}
-  .who{display:flex;align-items:center;gap:.55rem;font-size:.85rem}
-  .who .col{line-height:1.35}
-  .avatar{width:38px;height:38px;border-radius:50%;object-fit:cover;border:1px solid var(--line)}
+  .who{display:flex;align-items:center;gap:.6rem;font-size:.85rem}
+  .who .col{line-height:1.35;text-align:right}
+  .avatar{width:40px;height:40px;border-radius:50%;object-fit:cover;border:1px solid var(--line);flex-shrink:0}
   .idname{font-family:var(--serif);font-weight:600}
   .who .meta{color:var(--muted);font-size:.72rem;font-family:var(--mono)}
+  .signout{display:block;margin-top:.1rem;font-family:var(--mono);font-size:.72rem;color:var(--muted)}
 
   .search{display:flex;gap:.5rem;margin:0 0 1.1rem}
   .search input{flex:1;font:inherit;font-size:.9rem;padding:.55rem .8rem;border:1px solid var(--line);
@@ -63,9 +64,14 @@ const STYLE = `
   .crumbs a{color:var(--muted)}
   .crumbs a:hover{color:var(--accent)}
 
-  .upload{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap;background:var(--panel);
-    border:1px solid var(--line);border-radius:10px;padding:.7rem .9rem;margin-bottom:1.1rem}
-  .up-form{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap;flex:1;margin:0}
+  .upload{margin-bottom:1.1rem}
+  .up-toggle{cursor:pointer;list-style:none;font-family:var(--mono);font-size:.78rem;color:var(--accent);
+    display:inline-flex;align-items:center;gap:.35rem;padding:.3rem 0;user-select:none}
+  .up-toggle::-webkit-details-marker{display:none}
+  .up-toggle:hover{text-decoration:underline}
+  .upload[open] .up-toggle{margin-bottom:.5rem}
+  .up-form{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;background:var(--panel);
+    border:1px solid var(--line);border-radius:9px;padding:.55rem .7rem}
   .up-form input[type=file]{font:inherit;font-size:.82rem;color:var(--muted);flex:1;min-width:0}
   .up-form input[type=file]::file-selector-button{font:inherit;font-size:.8rem;font-weight:600;
     padding:.35rem .7rem;margin-right:.6rem;border:1px solid var(--line);border-radius:7px;
@@ -159,7 +165,7 @@ export function signInPage(error?: string): string {
   const body = html`
     <div class="signin-wrap">
       <div>
-        <h1>bloom<span class="seal">·daemon</span></h1>
+        <h1>bloom<span class="seal">▪</span></h1>
         <p class="sub">your files, across your servers</p>
       </div>
       <form method="post" action="/signin" class="card-form">
@@ -170,7 +176,7 @@ export function signInPage(error?: string): string {
         <p class="hint">Paste a <code>bunker://</code> URI (server-side signer) or an <code>npub</code> for read-only.</p>
       </form>
     </div>`;
-  return `${head("bloom-daemon · sign in")}<body><div class="wrap">${body.value}</div></body></html>`;
+  return `${head("bloom · sign in")}<body><div class="wrap">${body.value}</div></body></html>`;
 }
 
 export function libraryPage(opts: {
@@ -191,17 +197,18 @@ export function libraryPage(opts: {
   const body = html`
     <header class="top">
       <div>
-        <h1>bloom<span class="seal">·daemon</span></h1>
+        <h1>bloom<span class="seal">▪</span></h1>
         <p class="sub">${opts.totalBlobs} blobs · ${opts.serverCount} server${opts.serverCount === 1 ? "" : "s"}</p>
       </div>
       <div class="who">
+        <div class="col">
+          <div class="idname">${opts.profile.name ?? shortNpub(opts.npub)}</div>
+          <div class="meta">${opts.profile.nip05 ?? shortNpub(opts.npub)}</div>
+          <a class="signout" href="/logout">sign out</a>
+        </div>
         ${opts.profile.picture
           ? html`<img class="avatar" src="/blob?u=${encodeURIComponent(opts.profile.picture)}" alt="" />`
           : ""}
-        <div class="col">
-          <div class="idname">${opts.profile.name ?? shortNpub(opts.npub)}</div>
-          <div class="meta">${opts.profile.nip05 ?? shortNpub(opts.npub)} · <a href="/logout">sign out</a></div>
-        </div>
       </div>
     </header>
 
@@ -235,7 +242,7 @@ export function libraryPage(opts: {
     <footer>
       via ${opts.relays.length} relay${opts.relays.length === 1 ? "" : "s"} · ${opts.relays.map(hostOf).join(" · ")}
     </footer>`;
-  return `${head("bloom-daemon · library")}<body><div class="wrap">${body.value}</div>${scripts}</body></html>`;
+  return `${head("bloom · library")}<body><div class="wrap">${body.value}</div>${scripts}</body></html>`;
 }
 
 function renderCrumbs(crumbs: Crumb[]): Html {
@@ -250,7 +257,7 @@ function renderFolderCard(folder: FolderCard): Html {
   return html`<a class="card-link" href="${folder.href}">
     <div class="glyph folder-thumb">🗀</div>
     <p class="card-name">${folder.name}</p>
-    <p class="card-meta">${folder.count} file${folder.count === 1 ? "" : "s"}${folder.isPrivate ? " · private" : ""}</p>
+    <p class="card-meta">${folder.count} file${folder.count === 1 ? "" : "s"}${folder.isPrivate ? "" : " · public"}</p>
   </a>`;
 }
 
@@ -285,15 +292,16 @@ function renderPager(nav?: PageNav): Html {
 }
 
 function renderUpload(canUpload: boolean): Html {
-  if (!canUpload) return html`<p class="up-readonly">Sign in with a bunker to upload files.</p>`;
+  if (!canUpload) return html``;
   return html`
-    <div class="upload">
+    <details class="upload">
+      <summary class="up-toggle">＋ Upload to all servers</summary>
       <form id="upload-form" class="up-form">
         <input type="file" name="file" />
-        <button type="submit">Upload to all servers</button>
+        <button type="submit">Upload</button>
       </form>
       <div id="upload-result" class="up-result"></div>
-    </div>`;
+    </details>`;
 }
 
 export function uploadResultFragment(opts: {

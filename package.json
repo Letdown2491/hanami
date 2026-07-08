@@ -1,9 +1,9 @@
 {
-  "name": "bloom-daemon",
+  "name": "bloom",
   "private": true,
   "version": "0.0.1",
   "type": "module",
-  "description": "Bloom, re-imagined as a self-hosted server-rendered hypermedia daemon. Pilot slice.",
+  "description": "Bloom — a self-hosted, server-rendered hypermedia file manager for Blossom/Nostr.",
   "engines": {
     "node": ">=22.6.0"
   },

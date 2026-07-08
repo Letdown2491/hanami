@@ -387,5 +387,5 @@ const server = createServer(async (req, res) => {
 await restoreSession();
 
 server.listen(PORT, () => {
-  console.log(`bloom-daemon pilot → http://127.0.0.1:${PORT}`);
+  console.log(`bloom → http://127.0.0.1:${PORT}`);
 });
