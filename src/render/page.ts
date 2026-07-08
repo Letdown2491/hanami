@@ -39,16 +39,23 @@ const STYLE = `
   .mono{font-family:var(--mono)}
 
   .top{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap;
-    border-bottom:1.5px solid var(--text);padding-bottom:1rem;margin-bottom:1.2rem}
+    padding-bottom:.3rem;margin-bottom:1.1rem}
   h1{font-family:var(--serif);font-weight:600;font-size:2rem;letter-spacing:-.01em;margin:0}
   h1 .seal{color:var(--accent);font-size:.42em;vertical-align:.45em;margin-left:.18em}
   .sub{color:var(--muted);font-size:.82rem;margin:.25rem 0 0;font-family:var(--mono)}
-  .who{display:flex;align-items:center;gap:.6rem;font-size:.85rem}
-  .who .col{line-height:1.35;text-align:right}
-  .avatar{width:40px;height:40px;border-radius:50%;object-fit:cover;border:1px solid var(--line);flex-shrink:0}
-  .idname{font-family:var(--serif);font-weight:600}
-  .who .meta{color:var(--muted);font-size:.72rem;font-family:var(--mono)}
-  .signout{display:block;margin-top:.1rem;font-family:var(--mono);font-size:.72rem;color:var(--muted)}
+  .usermenu{position:relative}
+  .avatar-btn{list-style:none;cursor:pointer;display:inline-flex;border-radius:50%}
+  .avatar-btn::-webkit-details-marker{display:none}
+  .avatar-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .avatar{width:40px;height:40px;border-radius:50%;object-fit:cover;border:1px solid var(--line);display:block}
+  .avatar-fallback{display:flex;align-items:center;justify-content:center;background:var(--panel);
+    font-family:var(--serif);font-weight:600;color:var(--muted)}
+  .dropdown{position:absolute;right:0;top:calc(100% + .45rem);min-width:172px;background:var(--panel);
+    border:1px solid var(--line);border-radius:10px;padding:.75rem .9rem;text-align:right;z-index:30;
+    box-shadow:0 8px 24px rgba(0,0,0,.28)}
+  .dd-name{font-family:var(--serif);font-weight:600}
+  .dd-meta{font-family:var(--mono);font-size:.72rem;color:var(--muted);margin-bottom:.55rem}
+  .dd-signout{display:block;font-family:var(--mono);font-size:.78rem;color:var(--accent)}
 
   .search{display:flex;gap:.5rem;margin:0 0 1.1rem}
   .search input{flex:1;font:inherit;font-size:.9rem;padding:.55rem .8rem;border:1px solid var(--line);
@@ -57,28 +64,19 @@ const STYLE = `
   .search button{font:inherit;font-weight:600;font-size:.85rem;padding:.55rem 1rem;border:1px solid var(--line);
     border-radius:8px;background:var(--panel);color:var(--text);cursor:pointer}
 
+  .bar{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin:.2rem 0 1rem}
   .crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem;font-family:var(--serif);
-    font-size:1.05rem;margin:0 0 1rem}
+    font-size:1.05rem;margin:0}
+  .upload-btn{font-family:var(--mono);font-size:.8rem;color:var(--accent);cursor:pointer;white-space:nowrap;
+    padding:.4rem .85rem;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+  .upload-btn:hover{background:var(--accent);color:#fff}
+  .upfile-input{display:none}
   .crumbs .sep{color:var(--muted)}
   .crumbs .here{color:var(--text);font-weight:600}
   .crumbs a{color:var(--muted)}
   .crumbs a:hover{color:var(--accent)}
 
-  .upload{margin-bottom:1.1rem}
-  .up-toggle{cursor:pointer;list-style:none;font-family:var(--mono);font-size:.78rem;color:var(--accent);
-    display:inline-flex;align-items:center;gap:.35rem;padding:.3rem 0;user-select:none}
-  .up-toggle::-webkit-details-marker{display:none}
-  .up-toggle:hover{text-decoration:underline}
-  .upload[open] .up-toggle{margin-bottom:.5rem}
-  .up-form{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;background:var(--panel);
-    border:1px solid var(--line);border-radius:9px;padding:.55rem .7rem}
-  .up-form input[type=file]{font:inherit;font-size:.82rem;color:var(--muted);flex:1;min-width:0}
-  .up-form input[type=file]::file-selector-button{font:inherit;font-size:.8rem;font-weight:600;
-    padding:.35rem .7rem;margin-right:.6rem;border:1px solid var(--line);border-radius:7px;
-    background:var(--bg);color:var(--text);cursor:pointer}
-  .up-form button{font:inherit;font-weight:600;font-size:.85rem;padding:.5rem .9rem;border:none;
-    border-radius:8px;background:var(--accent);color:#fff;cursor:pointer}
-  .up-result:not(:empty){flex-basis:100%;margin-top:.5rem}
+  .up-result:not(:empty){margin:0 0 1rem}
   .up-bar{height:5px;background:var(--panel-2);border-radius:3px;overflow:hidden;margin-bottom:.35rem}
   .up-bar-fill{height:100%;background:var(--accent);transition:width .15s}
   .up-status{color:var(--muted);font-size:.82rem;margin:0}
@@ -200,16 +198,18 @@ export function libraryPage(opts: {
         <h1>bloom<span class="seal">▪</span></h1>
         <p class="sub">${opts.totalBlobs} blobs · ${opts.serverCount} server${opts.serverCount === 1 ? "" : "s"}</p>
       </div>
-      <div class="who">
-        <div class="col">
-          <div class="idname">${opts.profile.name ?? shortNpub(opts.npub)}</div>
-          <div class="meta">${opts.profile.nip05 ?? shortNpub(opts.npub)}</div>
-          <a class="signout" href="/logout">sign out</a>
+      <details class="usermenu" h-dismiss>
+        <summary class="avatar-btn" title="Account">
+          ${opts.profile.picture
+            ? html`<img class="avatar" src="/blob?u=${encodeURIComponent(opts.profile.picture)}" alt="Account" />`
+            : html`<span class="avatar avatar-fallback">${(opts.profile.name ?? "?").trim().charAt(0).toUpperCase() || "?"}</span>`}
+        </summary>
+        <div class="dropdown">
+          <div class="dd-name">${opts.profile.name ?? shortNpub(opts.npub)}</div>
+          <div class="dd-meta">${opts.profile.nip05 ?? shortNpub(opts.npub)}</div>
+          <a class="dd-signout" href="/logout">sign out</a>
         </div>
-        ${opts.profile.picture
-          ? html`<img class="avatar" src="/blob?u=${encodeURIComponent(opts.profile.picture)}" alt="" />`
-          : ""}
-      </div>
+      </details>
     </header>
 
     <form class="search" method="get" action="/library">
@@ -218,9 +218,15 @@ export function libraryPage(opts: {
       <button type="submit">Search</button>
     </form>
 
-    <nav class="crumbs">${renderCrumbs(opts.crumbs)}</nav>
-
-    ${renderUpload(opts.canUpload)}
+    <div class="bar">
+      <nav class="crumbs">${renderCrumbs(opts.crumbs)}</nav>
+      ${opts.canUpload
+        ? html`<label class="upload-btn" for="upfile" title="Upload to all servers">Upload</label>`
+        : ""}
+    </div>
+    ${opts.canUpload
+      ? html`<input id="upfile" type="file" class="upfile-input" /><div id="upload-result" class="up-result"></div>`
+      : ""}
 
     ${opts.folders.length > 0 || opts.allFilesHref
       ? html`<div class="section-label">${opts.folders.length > 0
@@ -235,7 +241,7 @@ export function libraryPage(opts: {
       ? html`<div class="section-label">Files <span class="mono">${opts.files.length}${opts.nav ? ` · ${opts.nav.label}` : ""}</span></div>
           <div class="grid">${opts.files.map(f => renderFileCard(f, opts.canUpload))}</div>
           ${renderPager(opts.nav)}`
-      : opts.folders.length === 0
+      : opts.folders.length === 0 && !opts.allFilesHref
         ? html`<p class="empty">${opts.query ? "Nothing matches that search." : "Nothing here yet."}</p>`
         : ""}
 
@@ -289,19 +295,6 @@ function renderPager(nav?: PageNav): Html {
     <span>${nav.label}</span>
     ${nav.nextHref ? html`<a href="${nav.nextHref}">next ›</a>` : html`<span></span>`}
   </div>`;
-}
-
-function renderUpload(canUpload: boolean): Html {
-  if (!canUpload) return html``;
-  return html`
-    <details class="upload">
-      <summary class="up-toggle">＋ Upload to all servers</summary>
-      <form id="upload-form" class="up-form">
-        <input type="file" name="file" />
-        <button type="submit">Upload</button>
-      </form>
-      <div id="upload-result" class="up-result"></div>
-    </details>`;
 }
 
 export function uploadResultFragment(opts: {
