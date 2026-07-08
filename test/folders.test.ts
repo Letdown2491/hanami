@@ -35,7 +35,7 @@ test("parses path, name, shas (lowercased), and visibility", () => {
 test("root folder decodes to empty path, defaults to private", () => {
   const f = parseFolder(ev([["d", "bloom-folder:__root__"]]));
   assert.equal(f?.path, "");
-  assert.equal(f?.name, "Root");
+  assert.equal(f?.name, "Home");
   assert.equal(f?.visibility, "private");
 });
 

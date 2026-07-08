@@ -11,16 +11,27 @@ import { listServer, type ServerListing, type BlobDescriptor } from "./blossom/l
 import { proxyBlob } from "./blossom/proxy.ts";
 import { uploadToServer, sha256Hex, type UploadResult } from "./blossom/upload.ts";
 import { deleteFromServer } from "./blossom/delete.ts";
-import { fetchFolders, type Folder } from "./nostr/folders.ts";
+import { fetchFolders, buildNameMap, childFolders, folderAt, type Folder } from "./nostr/folders.ts";
 import { fetchProfile, type Profile } from "./nostr/profile.ts";
 import { parseQuery } from "./blossom/search.ts";
-import { signInPage, libraryPage, previewFragment, uploadResultFragment } from "./render/page.ts";
+import {
+  signInPage,
+  libraryPage,
+  previewFragment,
+  uploadResultFragment,
+  type Crumb,
+  type FileItem,
+  type FolderCard,
+  type PageNav,
+} from "./render/page.ts";
 import { saveSession, loadSession, clearSession, type PersistedSession } from "./data/session-store.ts";
 
-// Scripts shipped to the browser: helm.js (fragment swaps) + the upload island.
+// Scripts shipped to the browser: helm.js (swaps) + upload + lightbox islands.
 const HELM_JS = await readFile(new URL("../public/helm.js", import.meta.url));
 const UPLOAD_JS = await readFile(new URL("../public/upload.js", import.meta.url));
+const LIGHTBOX_JS = await readFile(new URL("../public/lightbox.js", import.meta.url));
 const MAX_UPLOAD = 200 * 1024 * 1024;
+const PAGE_SIZE = 60;
 
 // Single-user daemon → a single in-memory session. No cookies needed.
 type Session = { pubkey: string; signer?: ActiveSigner };
@@ -78,12 +89,14 @@ async function resolveServers(pubkey: string): Promise<{ relays: string[]; serve
 async function loadLibrary(
   pubkey: string,
   signEvent?: SignEvent,
-  query?: string,
 ): Promise<{
   relays: string[];
-  servers: ServerListing[];
+  serverCount: number;
+  totalBlobs: number;
   folders: Folder[];
   blobBySha: Map<string, BlobDescriptor>;
+  nameBySha: Map<string, string>;
+  allBlobs: BlobDescriptor[];
   profile: Profile;
 }> {
   const { relays, servers } = await resolveServers(pubkey);
@@ -99,15 +112,7 @@ async function loadLibrary(
   const folders = await foldersPromise;
   const profile = await profilePromise;
 
-  // Optional search filter over the blobs we listed.
-  const predicate = query ? parseQuery(query) : null;
-  if (predicate) {
-    for (const listing of listings) {
-      if (listing.ok) listing.blobs = listing.blobs.filter(predicate);
-    }
-  }
-
-  // Resolve folder membership to real blobs (with url/type for preview).
+  // Dedupe blobs across servers (a blob may be replicated on several).
   const blobBySha = new Map<string, BlobDescriptor>();
   for (const listing of listings) {
     if (!listing.ok) continue;
@@ -115,7 +120,28 @@ async function loadLibrary(
       if (!blobBySha.has(blob.sha256)) blobBySha.set(blob.sha256, blob);
     }
   }
-  return { relays, servers: listings, folders, blobBySha, profile };
+  const allBlobs = [...blobBySha.values()].sort((a, b) => (b.uploaded ?? 0) - (a.uploaded ?? 0));
+  return {
+    relays,
+    serverCount: servers.length,
+    totalBlobs: allBlobs.length,
+    folders,
+    blobBySha,
+    nameBySha: buildNameMap(folders),
+    allBlobs,
+    profile,
+  };
+}
+
+function buildCrumbs(path: string): Crumb[] {
+  const crumbs: Crumb[] = [{ label: "Home", href: "/library" }];
+  if (!path) return crumbs;
+  let acc = "";
+  for (const seg of path.split("/").filter(Boolean)) {
+    acc = acc ? `${acc}/${seg}` : seg;
+    crumbs.push({ label: seg, href: `/library?path=${encodeURIComponent(acc)}` });
+  }
+  return crumbs;
 }
 
 function send(res: ServerResponse, status: number, body: string, type = "text/html; charset=utf-8"): void {
@@ -181,21 +207,72 @@ const server = createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/library") {
       if (!session) return redirect(res, "/");
+      const data = await loadLibrary(session.pubkey, session.signer?.signEvent);
       const query = url.searchParams.get("q") ?? "";
-      const { relays, servers, folders, blobBySha, profile } = await loadLibrary(
-        session.pubkey,
-        session.signer?.signEvent,
-        query,
-      );
+      const path = url.searchParams.get("path") ?? "";
+      const wantAll = url.searchParams.get("view") === "all" || query !== "";
+
+      const toItem = (blob: BlobDescriptor): FileItem => ({
+        sha: blob.sha256,
+        name: data.nameBySha.get(blob.sha256) ?? `${blob.sha256.slice(0, 10)}…`,
+        type: blob.type ?? "",
+        size: blob.size,
+        url: blob.url,
+      });
+
+      let crumbs: Crumb[];
+      let folderCards: FolderCard[] = [];
+      let files: FileItem[];
+      let nav: PageNav | undefined;
+      let allFilesHref: string | undefined;
+
+      if (wantAll) {
+        const predicate = query ? parseQuery(query) : null;
+        const matched = predicate ? data.allBlobs.filter(predicate) : data.allBlobs;
+        const totalPages = Math.max(1, Math.ceil(matched.length / PAGE_SIZE));
+        const page = Math.min(Math.max(1, Number(url.searchParams.get("page")) || 1), totalPages);
+        files = matched.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(toItem);
+        crumbs = [
+          { label: "Home", href: "/library" },
+          { label: query ? `Search “${query}”` : "All files", href: "#" },
+        ];
+        const qs = (p: number): string =>
+          `/library?view=all${query ? `&q=${encodeURIComponent(query)}` : ""}&page=${p}`;
+        nav = {
+          label: `page ${page} / ${totalPages}`,
+          prevHref: page > 1 ? qs(page - 1) : undefined,
+          nextHref: page < totalPages ? qs(page + 1) : undefined,
+        };
+      } else {
+        folderCards = childFolders(data.folders, path).map(folder => ({
+          name: folder.name,
+          href: `/library?path=${encodeURIComponent(folder.path)}`,
+          count: folder.shas.length,
+          isPrivate: folder.visibility === "private",
+        }));
+        const folder = folderAt(data.folders, path);
+        files = (folder?.shas ?? [])
+          .map(sha => data.blobBySha.get(sha))
+          .filter((blob): blob is BlobDescriptor => blob !== undefined)
+          .map(toItem);
+        crumbs = buildCrumbs(path);
+        if (path === "") allFilesHref = "/library?view=all";
+      }
+
       return send(res, 200, libraryPage({
         npub: npubEncode(session.pubkey),
-        relays,
-        servers,
-        folders,
-        blobBySha,
-        profile,
+        profile: data.profile,
         query,
         canUpload: Boolean(session.signer),
+        crumbs,
+        folders: folderCards,
+        files,
+        allFilesHref,
+        allFilesCount: data.totalBlobs,
+        totalBlobs: data.totalBlobs,
+        serverCount: data.serverCount,
+        relays: data.relays,
+        nav,
       }));
     }
 
@@ -213,6 +290,19 @@ const server = createServer(async (req, res) => {
         "cache-control": "max-age=3600",
       });
       return void res.end(UPLOAD_JS);
+    }
+
+    if (req.method === "GET" && url.pathname === "/lightbox.js") {
+      res.writeHead(200, {
+        "content-type": "application/javascript; charset=utf-8",
+        "cache-control": "max-age=3600",
+      });
+      return void res.end(LIGHTBOX_JS);
+    }
+
+    // Empty response — used by the lightbox close button to clear #lightbox.
+    if (req.method === "GET" && url.pathname === "/blank") {
+      return send(res, 200, "");
     }
 
     if (req.method === "POST" && url.pathname === "/upload") {
@@ -267,7 +357,7 @@ const server = createServer(async (req, res) => {
       return send(res, 200, previewFragment({
         url: url.searchParams.get("u") ?? "",
         type: url.searchParams.get("type") ?? "",
-        sha: url.searchParams.get("sha") ?? "",
+        name: url.searchParams.get("name") ?? "file",
       }));
     }
 

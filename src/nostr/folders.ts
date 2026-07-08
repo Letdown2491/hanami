@@ -1,7 +1,7 @@
 // Folders are NIP-51 lists (kind 30000) with d="bloom-folder:<encoded path>";
-// member blob hashes live in `x` tags, the name in a `name` tag (or content),
-// visibility in a ["bloom","visibility",...] tag. Ported from Bloom's folderList.
-// (These are Bloom-proprietary semantics on a generic PRE kind — see MIGRATION §9.)
+// member blob hashes live in `x` tags, per-file names in ["bloom","file",sha,json]
+// hints, the folder name in a `name` tag, visibility in ["bloom","visibility",..].
+// Ported from Bloom's folderList (Bloom-proprietary semantics on a generic PRE kind).
 import type { Event } from "nostr-tools";
 import { pool, withTimeout } from "./pool.ts";
 
@@ -9,10 +9,12 @@ export const FOLDER_KIND = 30000;
 const FOLDER_PREFIX = "bloom-folder:";
 const ROOT_ID = `${FOLDER_PREFIX}__root__`;
 
+export type FolderFile = { sha: string; name?: string };
 export type Folder = {
   path: string; // "" for the root folder
   name: string;
   shas: string[];
+  files: FolderFile[];
   visibility: "public" | "private";
 };
 
@@ -25,9 +27,9 @@ const safeDecode = (s: string): string => {
 };
 
 const deriveName = (path: string): string => {
-  if (!path) return "Root";
+  if (!path) return "Home";
   const segments = path.split("/").filter(Boolean);
-  return segments[segments.length - 1] ?? "Root";
+  return segments[segments.length - 1] ?? "Home";
 };
 
 export function parseFolder(event: Event): Folder | null {
@@ -40,9 +42,24 @@ export function parseFolder(event: Event): Folder | null {
   const shas = event.tags
     .filter(t => t[0] === "x" && typeof t[1] === "string" && t[1].length > 0)
     .map(t => (t[1] as string).toLowerCase());
+  const files: FolderFile[] = [];
+  for (const t of event.tags) {
+    if (t[0] !== "bloom" || t[1] !== "file" || typeof t[2] !== "string") continue;
+    const sha = t[2].toLowerCase();
+    let fileName: string | undefined;
+    if (typeof t[3] === "string") {
+      try {
+        const payload = JSON.parse(t[3]) as { name?: unknown };
+        if (typeof payload.name === "string" && payload.name.trim()) fileName = payload.name.trim();
+      } catch {
+        /* ignore malformed hint */
+      }
+    }
+    files.push({ sha, name: fileName });
+  }
   const vis = event.tags.find(t => t[0] === "bloom" && t[1] === "visibility")?.[2];
   const visibility = typeof vis === "string" && vis.toLowerCase() === "public" ? "public" : "private";
-  return { path, name, shas, visibility };
+  return { path, name, shas, files, visibility };
 }
 
 /** Fetch all bloom-folder lists for a pubkey, newest per path, sorted by path. */
@@ -52,7 +69,6 @@ export async function fetchFolders(relays: string[], pubkey: string): Promise<Fo
     7000,
     "folders",
   );
-  // kind 30000 is parameterized-replaceable: keep the newest event per d-tag.
   const newest = new Map<string, Event>();
   for (const ev of events) {
     const id = ev.tags.find(t => t[0] === "d")?.[1];
@@ -66,4 +82,32 @@ export async function fetchFolders(relays: string[], pubkey: string): Promise<Fo
     if (folder) folders.push(folder);
   }
   return folders.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/** sha256 → filename, unioned across every folder's file-hints. */
+export function buildNameMap(folders: Folder[]): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const folder of folders) {
+    for (const file of folder.files) {
+      if (file.name && !map.has(file.sha)) map.set(file.sha, file.name);
+    }
+  }
+  return map;
+}
+
+/** Folders that are direct children of `path` ("" = root level). */
+export function childFolders(folders: Folder[], path: string): Folder[] {
+  const prefix = path === "" ? "" : `${path}/`;
+  return folders
+    .filter(folder => {
+      if (folder.path === path || folder.path === "") return false;
+      if (!folder.path.startsWith(prefix)) return false;
+      const rest = folder.path.slice(prefix.length);
+      return rest.length > 0 && !rest.includes("/");
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function folderAt(folders: Folder[], path: string): Folder | undefined {
+  return folders.find(folder => folder.path === path);
 }
