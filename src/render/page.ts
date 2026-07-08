@@ -4,6 +4,7 @@ import { html, Html } from "../html.ts";
 import type { ServerListing, BlobDescriptor } from "../blossom/list.ts";
 import type { UploadResult } from "../blossom/upload.ts";
 import type { Folder } from "../nostr/folders.ts";
+import type { Profile } from "../nostr/profile.ts";
 
 const STYLE = `
   :root {
@@ -135,6 +136,8 @@ export function libraryPage(opts: {
   servers: ServerListing[];
   folders: Folder[];
   blobBySha: Map<string, BlobDescriptor>;
+  profile: Profile;
+  query: string;
   canUpload: boolean;
 }): string {
   const totalBlobs = opts.servers.reduce((n, s) => n + (s.ok ? s.blobs.length : 0), 0);
@@ -144,8 +147,18 @@ export function libraryPage(opts: {
         <h1>bloom<span>·daemon</span></h1>
         <p class="sub">${totalBlobs} blob${totalBlobs === 1 ? "" : "s"} across ${opts.servers.length} server${opts.servers.length === 1 ? "" : "s"}</p>
       </div>
-      <div class="idbar">${shortNpub(opts.npub)}<br /><a href="/logout">sign out</a></div>
+      <div class="idbar">
+        ${opts.profile.picture
+          ? html`<img class="avatar" src="/blob?u=${encodeURIComponent(opts.profile.picture)}" alt="" />`
+          : ""}
+        <span class="idname">${opts.profile.name ?? shortNpub(opts.npub)}</span><br />
+        ${opts.profile.nip05 ? html`${opts.profile.nip05} · ` : ""}<a href="/logout">sign out</a>
+      </div>
     </header>
+    <form class="search" method="get" action="/library">
+      <input name="q" value="${opts.query}" placeholder="Search — is:image · type:pdf · text…" autocomplete="off" />
+      <button type="submit">Search</button>
+    </form>
     <p class="relays">via ${opts.relays.length} relay${opts.relays.length === 1 ? "" : "s"}: ${opts.relays.join("  ·  ")}</p>
     ${renderUpload(opts.canUpload)}
     <div id="preview" class="preview"><p class="pv-hint">Select a file to preview it here.</p></div>

@@ -12,6 +12,8 @@ import { proxyBlob } from "./blossom/proxy.ts";
 import { uploadToServer, sha256Hex, type UploadResult } from "./blossom/upload.ts";
 import { deleteFromServer } from "./blossom/delete.ts";
 import { fetchFolders, type Folder } from "./nostr/folders.ts";
+import { fetchProfile, type Profile } from "./nostr/profile.ts";
+import { parseQuery } from "./blossom/search.ts";
 import { signInPage, libraryPage, previewFragment, uploadResultFragment } from "./render/page.ts";
 import { saveSession, loadSession, clearSession, type PersistedSession } from "./data/session-store.ts";
 
@@ -76,24 +78,34 @@ async function resolveServers(pubkey: string): Promise<{ relays: string[]; serve
 async function loadLibrary(
   pubkey: string,
   signEvent?: SignEvent,
+  query?: string,
 ): Promise<{
   relays: string[];
   servers: ServerListing[];
   folders: Folder[];
   blobBySha: Map<string, BlobDescriptor>;
+  profile: Profile;
 }> {
   const { relays, servers } = await resolveServers(pubkey);
 
-  // List blobs on each server sequentially so the bunker signs one auth token at
-  // a time (nostr-tools' BunkerSigner queues poorly under concurrency).
-  // Folders (kind 30000) need no signing — fetch them concurrently with the
-  // per-server blob listings (which do sequential bunker signing).
+  // Folders (kind 30000) and profile (kind 0) need no signing — fetch them
+  // concurrently with the per-server listings (which sign sequentially).
   const foldersPromise = fetchFolders(relays, pubkey).catch(() => [] as Folder[]);
+  const profilePromise = fetchProfile(relays, pubkey).catch(() => ({}) as Profile);
   const listings: ServerListing[] = [];
   for (const server of servers) {
     listings.push(await listServer(server, pubkey, signEvent));
   }
   const folders = await foldersPromise;
+  const profile = await profilePromise;
+
+  // Optional search filter over the blobs we listed.
+  const predicate = query ? parseQuery(query) : null;
+  if (predicate) {
+    for (const listing of listings) {
+      if (listing.ok) listing.blobs = listing.blobs.filter(predicate);
+    }
+  }
 
   // Resolve folder membership to real blobs (with url/type for preview).
   const blobBySha = new Map<string, BlobDescriptor>();
@@ -103,7 +115,7 @@ async function loadLibrary(
       if (!blobBySha.has(blob.sha256)) blobBySha.set(blob.sha256, blob);
     }
   }
-  return { relays, servers: listings, folders, blobBySha };
+  return { relays, servers: listings, folders, blobBySha, profile };
 }
 
 function send(res: ServerResponse, status: number, body: string, type = "text/html; charset=utf-8"): void {
@@ -169,9 +181,11 @@ const server = createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/library") {
       if (!session) return redirect(res, "/");
-      const { relays, servers, folders, blobBySha } = await loadLibrary(
+      const query = url.searchParams.get("q") ?? "";
+      const { relays, servers, folders, blobBySha, profile } = await loadLibrary(
         session.pubkey,
         session.signer?.signEvent,
+        query,
       );
       return send(res, 200, libraryPage({
         npub: npubEncode(session.pubkey),
@@ -179,6 +193,8 @@ const server = createServer(async (req, res) => {
         servers,
         folders,
         blobBySha,
+        profile,
+        query,
         canUpload: Boolean(session.signer),
       }));
     }
