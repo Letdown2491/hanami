@@ -14,7 +14,12 @@ import { uploadToServer, sha256Hex, type UploadResult } from "./blossom/upload.t
 import { deleteFromServer } from "./blossom/delete.ts";
 import { fetchFolders, buildNameMap, childFolders, folderAt, type Folder } from "./nostr/folders.ts";
 import { fetchProfile, type Profile } from "./nostr/profile.ts";
-import { fetchPrivateList, clearPrivateCache, type PrivateEntry } from "./nostr/privateList.ts";
+import {
+  fetchPrivateList,
+  unlockPrivateList,
+  clearPrivateCache,
+  type PrivateEntry,
+} from "./nostr/privateList.ts";
 import { parseQuery } from "./blossom/search.ts";
 import {
   signInPage,
@@ -230,6 +235,15 @@ const server = createServer(async (req, res) => {
       return redirect(res, "/library");
     }
 
+    if (req.method === "POST" && url.pathname === "/unlock") {
+      if (!session) return redirect(res, "/");
+      const body = await readBody(req);
+      const passphrase = new URLSearchParams(body).get("passphrase") ?? "";
+      const { relays } = await resolveServers(session.pubkey);
+      const ok = await unlockPrivateList(relays, session.pubkey, passphrase);
+      return redirect(res, ok ? "/library" : "/library?unlock=fail");
+    }
+
     if (req.method === "GET" && url.pathname === "/library") {
       if (!session) return redirect(res, "/");
       const data = await loadLibrary(session.pubkey, session.signer);
@@ -280,7 +294,11 @@ const server = createServer(async (req, res) => {
         folderCards = childFolders(data.folders, path).map(folder => ({
           name: folder.name,
           href: `/library?path=${encodeURIComponent(folder.path)}`,
-          count: folder.shas.length + (data.privateByFolder.get(folder.path)?.length ?? 0),
+          // Count only public shas that are actually on a server (private files'
+          // x-tags are original shas, not on servers) + decrypted private files.
+          count:
+            folder.shas.filter(sha => data.blobBySha.has(sha)).length +
+            (data.privateByFolder.get(folder.path)?.length ?? 0),
           isPrivate: folder.visibility === "private",
         }));
         const folder = folderAt(data.folders, path);
@@ -309,6 +327,7 @@ const server = createServer(async (req, res) => {
         relays: data.relays,
         nav,
         privateLocked: data.privateLocked,
+        unlockError: url.searchParams.get("unlock") === "fail",
       }));
     }
 

@@ -117,6 +117,14 @@ const STYLE = `
   .card.locked .glyph{color:var(--accent);opacity:.9;background:var(--panel-2)}
   .lock-glyph{font-size:1.5rem}
   .locked-note{color:var(--muted);font-size:.8rem;font-style:italic;margin:-.3rem 0 1rem}
+  .unlock{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;background:var(--panel);
+    border:1px solid var(--line);border-radius:9px;padding:.55rem .7rem;margin:0 0 1rem}
+  .unlock-icon{font-size:.95rem}
+  .unlock input{flex:1;min-width:140px;font:inherit;font-size:.85rem;padding:.4rem .6rem;
+    border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--text)}
+  .unlock button{font:inherit;font-weight:600;font-size:.82rem;padding:.42rem .9rem;border:none;
+    border-radius:7px;background:var(--accent);color:#fff;cursor:pointer}
+  .unlock-err{color:var(--err);font-size:.8rem;font-family:var(--mono)}
   .section-label{font-family:var(--mono);font-size:.7rem;letter-spacing:.14em;text-transform:uppercase;
     color:var(--accent);margin:1.4rem 0 .6rem;display:flex;align-items:center;gap:.6rem}
   .empty{color:var(--muted);font-style:italic;padding:2rem 0;text-align:center}
@@ -202,6 +210,7 @@ export function libraryPage(opts: {
   relays: string[];
   nav?: PageNav;
   privateLocked?: boolean;
+  unlockError?: boolean;
 }): string {
   const body = html`
     <header class="top">
@@ -239,7 +248,12 @@ export function libraryPage(opts: {
       ? html`<input id="upfile" type="file" class="upfile-input" /><div id="upload-result" class="up-result"></div>`
       : ""}
     ${opts.privateLocked
-      ? html`<p class="locked-note">🔒 Your private list is passphrase-locked — private files aren't shown.</p>`
+      ? html`<form class="unlock" method="post" action="/unlock">
+          <span class="unlock-icon">🔒</span>
+          <input type="password" name="passphrase" placeholder="Private-list passphrase" autocomplete="off" autofocus />
+          <button type="submit">Unlock private files</button>
+          ${opts.unlockError ? html`<span class="unlock-err">Incorrect passphrase</span>` : ""}
+        </form>`
       : ""}
 
     ${opts.folders.length > 0 || opts.allFilesHref
