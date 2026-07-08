@@ -146,10 +146,11 @@ function renderBlobRow(blob: BlobDescriptor): Html {
   }
   const enc = encodeURIComponent(blob.url);
   const previewUrl = `/preview?u=${enc}&type=${encodeURIComponent(blob.type ?? "")}&sha=${blob.sha256}`;
-  // href = the proxied blob (works with JS off); h-get = the preview fragment
-  // helm.js swaps into #preview (progressive enhancement).
+  // helm.js reads the URL from href on an <a>; h-get is just the "boost me" marker.
+  // With JS: click → fetch /preview → swap into #preview. Without JS: navigate to
+  // the preview fragment. (Download stays available inside the preview.)
   return html`<tr>
-    <td class="hash"><a class="blob-link" href="/blob?u=${enc}" h-get="${previewUrl}"
+    <td class="hash"><a class="blob-link" href="${previewUrl}" h-get
       h-target="#preview" h-swap="inner" h-push-url="false">${shortSha}</a></td>
     <td class="meta">${blob.type ?? "—"}</td>
     <td class="meta">${blob.size != null ? fmtBytes(blob.size) : "—"}</td>
