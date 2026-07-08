@@ -446,7 +446,14 @@ const server = createServer(async (req, res) => {
         return void res.end("not a private file");
       }
       const sources = entry.servers?.length ? entry.servers : servers;
-      await serveDecryptedBlob(res, sources, sha, entry.encryption, entry.type ?? "application/octet-stream");
+      await serveDecryptedBlob(
+        res,
+        sources,
+        sha,
+        entry.encryption,
+        entry.type ?? "application/octet-stream",
+        req.headers.range,
+      );
       return;
     }
 
