@@ -24,6 +24,7 @@ export type ActiveSigner = {
   pubkey: string;
   signEvent: SignEvent;
   nip44Decrypt: (peerPubkey: string, ciphertext: string) => Promise<string>;
+  nip44Encrypt: (peerPubkey: string, plaintext: string) => Promise<string>;
   logout: () => Promise<void>;
 };
 
@@ -51,6 +52,7 @@ function activate(bunker: BunkerSigner, pubkey: string): ActiveSigner {
     pubkey,
     signEvent: template => bunker.signEvent(template),
     nip44Decrypt: (peerPubkey, ciphertext) => bunker.nip44Decrypt(peerPubkey, ciphertext),
+    nip44Encrypt: (peerPubkey, plaintext) => bunker.nip44Encrypt(peerPubkey, plaintext),
     logout: () => bunker.logout(),
   };
 }

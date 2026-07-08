@@ -12,11 +12,19 @@ import { proxyBlob } from "./blossom/proxy.ts";
 import { serveDecryptedBlob } from "./blossom/privateBlob.ts";
 import { uploadToServer, sha256Hex, type UploadResult } from "./blossom/upload.ts";
 import { deleteFromServer } from "./blossom/delete.ts";
-import { fetchFolders, buildNameMap, childFolders, folderAt, type Folder } from "./nostr/folders.ts";
+import {
+  fetchFolders,
+  buildNameMap,
+  childFolders,
+  folderAt,
+  deleteFolder,
+  type Folder,
+} from "./nostr/folders.ts";
 import { fetchProfile, type Profile } from "./nostr/profile.ts";
 import {
   fetchPrivateList,
   unlockPrivateList,
+  removePrivateEntry,
   clearPrivateCache,
   type PrivateEntry,
 } from "./nostr/privateList.ts";
@@ -294,6 +302,7 @@ const server = createServer(async (req, res) => {
         folderCards = childFolders(data.folders, path).map(folder => ({
           name: folder.name,
           href: `/library?path=${encodeURIComponent(folder.path)}`,
+          path: folder.path,
           // Count only public shas that are actually on a server (private files'
           // x-tags are original shas, not on servers) + decrypted private files.
           count:
@@ -405,6 +414,59 @@ const server = createServer(async (req, res) => {
       // Tell helm.js to reload so the blob disappears from every view.
       res.writeHead(200, { "H-Refresh": "true", "content-type": "text/plain" });
       return void res.end("deleted");
+    }
+
+    if (req.method === "DELETE" && url.pathname === "/folder-delete") {
+      if (!session?.signer) {
+        res.writeHead(403, { "content-type": "text/plain" });
+        return void res.end("forbidden");
+      }
+      const path = url.searchParams.get("path") ?? "";
+      if (!path) {
+        res.writeHead(400, { "content-type": "text/plain" });
+        return void res.end("no folder");
+      }
+      const { relays } = await resolveServers(session.pubkey);
+      const folder = folderAt(await fetchFolders(relays, session.pubkey), path);
+      if (!folder) {
+        res.writeHead(404, { "content-type": "text/plain" });
+        return void res.end("folder not found");
+      }
+      try {
+        await deleteFolder(relays, session.pubkey, folder.identifier, session.signer.signEvent);
+        res.writeHead(200, { "H-Refresh": "true", "content-type": "text/plain" });
+        return void res.end("deleted");
+      } catch (err) {
+        res.writeHead(500, { "content-type": "text/plain" });
+        return void res.end(err instanceof Error ? err.message : "delete failed");
+      }
+    }
+
+    if (req.method === "DELETE" && url.pathname === "/reference-delete") {
+      if (!session?.signer) {
+        res.writeHead(403, { "content-type": "text/plain" });
+        return void res.end("forbidden");
+      }
+      const sha = (url.searchParams.get("sha") ?? "").toLowerCase();
+      if (!/^[0-9a-f]{64}$/.test(sha)) {
+        res.writeHead(400, { "content-type": "text/plain" });
+        return void res.end("bad sha");
+      }
+      const { relays } = await resolveServers(session.pubkey);
+      const result = await removePrivateEntry(
+        relays,
+        session.pubkey,
+        sha,
+        session.signer.signEvent,
+        session.signer.nip44Decrypt,
+        session.signer.nip44Encrypt,
+      );
+      if (!result.ok) {
+        res.writeHead(400, { "content-type": "text/plain" });
+        return void res.end(result.error ?? "could not remove reference");
+      }
+      res.writeHead(200, { "H-Refresh": "true", "content-type": "text/plain" });
+      return void res.end("removed");
     }
 
     if (req.method === "GET" && url.pathname === "/preview") {

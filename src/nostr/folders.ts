@@ -4,6 +4,8 @@
 // Ported from Bloom's folderList (Bloom-proprietary semantics on a generic PRE kind).
 import type { Event } from "nostr-tools";
 import { pool, withTimeout } from "./pool.ts";
+import { publishEvent } from "./publish.ts";
+import type { SignEvent } from "./signer.ts";
 
 export const FOLDER_KIND = 30000;
 const FOLDER_PREFIX = "bloom-folder:";
@@ -12,6 +14,7 @@ const ROOT_ID = `${FOLDER_PREFIX}__root__`;
 export type FolderFile = { sha: string; name?: string };
 export type Folder = {
   path: string; // "" for the root folder
+  identifier: string; // the raw d-tag, e.g. "bloom-folder:Music"
   name: string;
   shas: string[];
   files: FolderFile[];
@@ -59,7 +62,25 @@ export function parseFolder(event: Event): Folder | null {
   }
   const vis = event.tags.find(t => t[0] === "bloom" && t[1] === "visibility")?.[2];
   const visibility = typeof vis === "string" && vis.toLowerCase() === "public" ? "public" : "private";
-  return { path, name, shas, files, visibility };
+  return { path, identifier: id, name, shas, files, visibility };
+}
+
+/** Delete a folder via a NIP-09 deletion of its addressable (kind:pubkey:d). */
+export async function deleteFolder(
+  relays: string[],
+  pubkey: string,
+  identifier: string,
+  signEvent: SignEvent,
+): Promise<void> {
+  await publishEvent(relays, signEvent, {
+    kind: 5,
+    content: "",
+    created_at: Math.floor(Date.now() / 1000),
+    tags: [
+      ["a", `${FOLDER_KIND}:${pubkey}:${identifier}`],
+      ["k", String(FOLDER_KIND)],
+    ],
+  });
 }
 
 /** Fetch all bloom-folder lists for a pubkey, newest per path, sorted by path. */

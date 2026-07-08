@@ -6,7 +6,13 @@ import type { UploadResult } from "../blossom/upload.ts";
 import type { Profile } from "../nostr/profile.ts";
 
 export type Crumb = { label: string; href: string };
-export type FolderCard = { name: string; href: string; count: number; isPrivate: boolean };
+export type FolderCard = {
+  name: string;
+  href: string;
+  path: string;
+  count: number;
+  isPrivate: boolean;
+};
 export type FileItem = {
   sha: string;
   name: string;
@@ -260,7 +266,7 @@ export function libraryPage(opts: {
       ? html`<div class="section-label">${opts.folders.length > 0
             ? html`Folders <span class="mono">${opts.folders.length}</span>`
             : "Library"}</div>
-          <div class="grid">${opts.folders.map(renderFolderCard)}${opts.allFilesHref
+          <div class="grid">${opts.folders.map(f => renderFolderCard(f, opts.canUpload))}${opts.allFilesHref
             ? html`<a class="card-link" href="${opts.allFilesHref}"><div class="glyph folder-thumb">▤</div><p class="card-name">All files</p><p class="card-meta">${opts.allFilesCount ?? opts.totalBlobs} blobs</p></a>`
             : ""}</div>`
       : ""}
@@ -287,12 +293,17 @@ function renderCrumbs(crumbs: Crumb[]): Html {
   )}`;
 }
 
-function renderFolderCard(folder: FolderCard): Html {
-  return html`<a class="card-link" href="${folder.href}">
-    <div class="glyph folder-thumb">🗀</div>
-    <p class="card-name">${folder.name}</p>
-    <p class="card-meta">${folder.count} file${folder.count === 1 ? "" : "s"}${folder.isPrivate ? "" : " · public"}</p>
-  </a>`;
+function renderFolderCard(folder: FolderCard, canWrite: boolean): Html {
+  return html`<div class="card">
+    <a class="card-link" href="${folder.href}">
+      <div class="glyph folder-thumb">🗀</div>
+      <p class="card-name">${folder.name}</p>
+      <p class="card-meta">${folder.count} file${folder.count === 1 ? "" : "s"}${folder.isPrivate ? "" : " · public"}</p>
+    </a>
+    ${canWrite
+      ? html`<button class="del" title="Delete folder" h-delete="/folder-delete?path=${encodeURIComponent(folder.path)}" h-confirm="Delete the “${folder.name}” folder? Your files are not deleted.">✕</button>`
+      : ""}
+  </div>`;
 }
 
 function renderFileCard(file: FileItem, canWrite: boolean): Html {
@@ -304,6 +315,9 @@ function renderFileCard(file: FileItem, canWrite: boolean): Html {
         <p class="card-name" title="${file.name}">${file.name}</p>
         <p class="card-meta">${file.size != null ? fmtBytes(file.size) : "encrypted"} · private</p>
       </a>
+      ${canWrite
+        ? html`<button class="del" title="Remove reference" h-delete="/reference-delete?sha=${file.sha}" h-confirm="Remove “${file.name}” from your private list?">✕</button>`
+        : ""}
     </div>`;
   }
   const isImage = file.type.startsWith("image/");
