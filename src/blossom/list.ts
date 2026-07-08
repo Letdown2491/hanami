@@ -2,7 +2,7 @@
 // This is the ported seed of Bloom's multi-server storage layer. NOTE: BUD-12
 // marks /list "unrecommended" — the migration replaces this with a client-side
 // manifest (see MIGRATION.md §9). For the pilot it's the simplest real read.
-import { listAuthHeader } from "./auth.ts";
+import { blossomAuthHeader } from "./auth.ts";
 import type { SignEvent } from "../nostr/signer.ts";
 
 export type BlobDescriptor = {
@@ -27,7 +27,7 @@ export async function listServer(
     // Many servers reject anonymous /list; send a signed BUD-11 token whenever a
     // signer is available. Servers that don't require it simply ignore it.
     const headers: Record<string, string> = { accept: "application/json" };
-    if (signEvent) headers.Authorization = await listAuthHeader(signEvent, base);
+    if (signEvent) headers.Authorization = await blossomAuthHeader(signEvent, "list", base);
     const res = await fetch(`${base}/list/${pubkey}`, {
       headers,
       signal: AbortSignal.timeout(8000),

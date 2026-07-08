@@ -2,6 +2,7 @@
 // arrives in Phase 2. Ink-on-paper with a plum accent, echoing the design doc.
 import { html, Html } from "../html.ts";
 import type { ServerListing, BlobDescriptor } from "../blossom/list.ts";
+import type { UploadResult } from "../blossom/upload.ts";
 import type { Folder } from "../nostr/folders.ts";
 
 const STYLE = `
@@ -77,6 +78,18 @@ const STYLE = `
   .folder-name{font-weight:600}
   .folder-sum .count{margin-left:auto}
   .folder-missing{color:var(--faint);font-size:.78rem;padding:.2rem 1rem .7rem;margin:0}
+  .upload{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:1rem;margin-bottom:1.4rem}
+  .up-form{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap}
+  .up-form input[type=file]{font:inherit;font-size:.85rem;color:var(--soft);min-width:0;flex:1}
+  .up-form button{font:inherit;font-weight:600;padding:.5rem .9rem;border:none;border-radius:8px;background:var(--accent);color:#fff;cursor:pointer}
+  .up-result:not(:empty){margin-top:.8rem}
+  .up-status{color:var(--faint);font-size:.85rem;margin:0}
+  .up-error{color:var(--risk);font-size:.85rem;margin:0}
+  .up-readonly{color:var(--faint);font-size:.85rem;margin:0 0 1.4rem}
+  .up-summary{font-size:.85rem;margin:0 0 .4rem}
+  .up-list{margin:0;padding-left:1.1rem;font-size:.82rem}
+  .up-list li.ok{color:var(--good)}
+  .up-list li.bad{color:var(--risk)}
 `;
 
 export function layout(title: string, body: Html): string {
@@ -85,7 +98,8 @@ export function layout(title: string, body: Html): string {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title><style>${STYLE}</style></head>
 <body><div class="wrap">${body.value}</div>
-<script src="/helm.js" defer></script></body></html>`;
+<script src="/helm.js" defer></script>
+<script src="/upload.js" defer></script></body></html>`;
 }
 
 export function signInPage(error?: string): string {
@@ -111,6 +125,7 @@ export function libraryPage(opts: {
   servers: ServerListing[];
   folders: Folder[];
   blobBySha: Map<string, BlobDescriptor>;
+  canUpload: boolean;
 }): string {
   const totalBlobs = opts.servers.reduce((n, s) => n + (s.ok ? s.blobs.length : 0), 0);
   const body = html`
@@ -122,6 +137,7 @@ export function libraryPage(opts: {
       <div class="idbar">${shortNpub(opts.npub)}<br /><a href="/logout">sign out</a></div>
     </header>
     <p class="relays">via ${opts.relays.length} relay${opts.relays.length === 1 ? "" : "s"}: ${opts.relays.join("  ·  ")}</p>
+    ${renderUpload(opts.canUpload)}
     <div id="preview" class="preview"><p class="pv-hint">Select a file to preview it here.</p></div>
     ${renderFolders(opts.folders, opts.blobBySha)}
     ${opts.servers.length === 0
@@ -148,6 +164,41 @@ function renderServer(listing: ServerListing): Html {
         ? html`<p class="empty">Empty.</p>`
         : html`<table><tbody>${listing.blobs.map(renderBlobRow)}</tbody></table>`}
     </section>`;
+}
+
+function renderUpload(canUpload: boolean): Html {
+  if (!canUpload) {
+    return html`<p class="up-readonly">Sign in with a bunker to upload files.</p>`;
+  }
+  return html`
+    <section class="upload">
+      <form id="upload-form" class="up-form">
+        <input type="file" name="file" />
+        <button type="submit">Upload to all servers</button>
+      </form>
+      <div id="upload-result" class="up-result"></div>
+    </section>`;
+}
+
+export function uploadResultFragment(opts: {
+  name?: string;
+  sha256?: string;
+  results?: UploadResult[];
+  error?: string;
+}): string {
+  if (opts.error) return html`<p class="up-error">${opts.error}</p>`.value;
+  const results = opts.results ?? [];
+  const ok = results.filter(r => r.ok).length;
+  return html`<div class="up-done">
+    <p class="up-summary"><strong>${opts.name ?? "file"}</strong> → ${ok}/${results.length} servers · <span class="hash">${(opts.sha256 ?? "").slice(0, 16)}…</span></p>
+    <ul class="up-list">
+      ${results.map(
+        r => html`<li class="${r.ok ? "ok" : "bad"}">${hostOf(r.server)} — ${r.ok
+          ? html`<a href="/blob?u=${encodeURIComponent(r.url ?? "")}" target="_blank" rel="noopener">stored</a>`
+          : r.error}</li>`,
+      )}
+    </ul>
+  </div>`.value;
 }
 
 function renderFolders(folders: Folder[], blobBySha: Map<string, BlobDescriptor>): Html {
