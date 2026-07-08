@@ -114,8 +114,7 @@ const STYLE = `
   .card:hover .del{opacity:1}
   .card .del:hover{background:var(--err)}
 
-  .card.locked .card-link{cursor:default}
-  .card.locked .glyph{color:var(--accent);opacity:.85;background:var(--panel-2)}
+  .card.locked .glyph{color:var(--accent);opacity:.9;background:var(--panel-2)}
   .lock-glyph{font-size:1.5rem}
   .locked-note{color:var(--muted);font-size:.8rem;font-style:italic;margin:-.3rem 0 1rem}
   .section-label{font-family:var(--mono);font-size:.7rem;letter-spacing:.14em;text-transform:uppercase;
@@ -284,12 +283,13 @@ function renderFolderCard(folder: FolderCard): Html {
 
 function renderFileCard(file: FileItem, canWrite: boolean): Html {
   if (file.locked) {
+    const previewUrl = `/preview?sha=${file.sha}&type=${encodeURIComponent(file.type)}&name=${encodeURIComponent(file.name)}`;
     return html`<div class="card locked">
-      <div class="card-link">
+      <a class="card-link" href="${previewUrl}" h-get h-target="#lightbox" h-swap="inner" h-push-url="false">
         <div class="glyph lock-glyph">🔒</div>
         <p class="card-name" title="${file.name}">${file.name}</p>
         <p class="card-meta">${file.size != null ? fmtBytes(file.size) : "encrypted"} · private</p>
-      </div>
+      </a>
     </div>`;
   }
   const isImage = file.type.startsWith("image/");
@@ -338,8 +338,8 @@ export function uploadResultFragment(opts: {
   </div>`.value;
 }
 
-export function previewFragment(opts: { url: string; type: string; name: string }): string {
-  const proxied = `/blob?u=${encodeURIComponent(opts.url)}`;
+export function previewFragment(opts: { src: string; type: string; name: string }): string {
+  const proxied = opts.src;
   const t = opts.type;
   let media: Html;
   if (t.startsWith("image/")) media = html`<img class="lb-media" src="${proxied}" alt="${opts.name}" />`;

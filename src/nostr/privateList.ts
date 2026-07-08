@@ -14,6 +14,7 @@ export type PrivateEntry = {
   size?: number;
   folderPath?: string;
   encryption?: { algorithm: string; key: string; iv: string };
+  servers?: string[];
 };
 
 export type PrivateList = { locked: boolean; entries: PrivateEntry[] };
@@ -51,6 +52,9 @@ function sanitizeEntry(raw: unknown): PrivateEntry | null {
   const meta = source.metadata as Record<string, unknown> | undefined;
   const folderPath =
     typeof meta?.folderPath === "string" ? meta.folderPath.replace(/^\/+|\/+$/g, "") : undefined;
+  const servers = Array.isArray(source.servers)
+    ? source.servers.filter((v: unknown): v is string => typeof v === "string" && v.length > 0)
+    : undefined;
   return {
     sha256,
     name: typeof meta?.name === "string" ? meta.name : undefined,
@@ -58,6 +62,7 @@ function sanitizeEntry(raw: unknown): PrivateEntry | null {
     size: typeof meta?.size === "number" ? meta.size : undefined,
     folderPath,
     encryption,
+    servers,
   };
 }
 

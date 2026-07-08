@@ -9,6 +9,7 @@ import { RELAY_LIST, BLOSSOM_SERVERS } from "./nostr/kinds.ts";
 import { connectBunker, restoreBunker, type ActiveSigner } from "./nostr/signer.ts";
 import { listServer, type ServerListing, type BlobDescriptor } from "./blossom/list.ts";
 import { proxyBlob } from "./blossom/proxy.ts";
+import { serveDecryptedBlob } from "./blossom/privateBlob.ts";
 import { uploadToServer, sha256Hex, type UploadResult } from "./blossom/upload.ts";
 import { deleteFromServer } from "./blossom/delete.ts";
 import { fetchFolders, buildNameMap, childFolders, folderAt, type Folder } from "./nostr/folders.ts";
@@ -389,8 +390,12 @@ const server = createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/preview") {
       if (!session) return redirect(res, "/");
+      const sha = url.searchParams.get("sha");
+      const src = sha
+        ? `/private-blob?sha=${encodeURIComponent(sha)}`
+        : `/blob?u=${encodeURIComponent(url.searchParams.get("u") ?? "")}`;
       return send(res, 200, previewFragment({
-        url: url.searchParams.get("u") ?? "",
+        src,
         type: url.searchParams.get("type") ?? "",
         name: url.searchParams.get("name") ?? "file",
       }));
@@ -402,6 +407,28 @@ const server = createServer(async (req, res) => {
         return void res.end("forbidden");
       }
       return void (await proxyBlob(url.searchParams.get("u") ?? "", res, req.headers.range));
+    }
+
+    if (req.method === "GET" && url.pathname === "/private-blob") {
+      if (!session?.signer) {
+        res.writeHead(403, { "content-type": "text/plain" });
+        return void res.end("forbidden");
+      }
+      const sha = (url.searchParams.get("sha") ?? "").toLowerCase();
+      if (!/^[0-9a-f]{64}$/.test(sha)) {
+        res.writeHead(400, { "content-type": "text/plain" });
+        return void res.end("bad sha");
+      }
+      const { relays, servers } = await resolveServers(session.pubkey);
+      const priv = await fetchPrivateList(relays, session.pubkey, session.signer.nip44Decrypt);
+      const entry = priv.entries.find(e => e.sha256 === sha);
+      if (!entry?.encryption) {
+        res.writeHead(404, { "content-type": "text/plain" });
+        return void res.end("not a private file");
+      }
+      const sources = entry.servers?.length ? entry.servers : servers;
+      await serveDecryptedBlob(res, sources, sha, entry.encryption, entry.type ?? "application/octet-stream");
+      return;
     }
 
     if (url.pathname === "/logout") {
