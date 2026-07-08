@@ -1,0 +1,153 @@
+// Server-rendered pages. Plain HTML for the pilot; helm.js fragment enhancement
+// arrives in Phase 2. Ink-on-paper with a plum accent, echoing the design doc.
+import { html, Html } from "../html.ts";
+import type { ServerListing } from "../blossom/list.ts";
+
+const STYLE = `
+  :root {
+    --paper:#f7f6f9; --surface:#fff; --ink:#1c1a24; --soft:#4a4654; --faint:#736e80;
+    --line:#e4e1ea; --accent:#7a4d76; --good:#3f7a55; --risk:#a24438;
+    --mono:"SF Mono","JetBrains Mono",ui-monospace,Menlo,monospace;
+    --body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  @media (prefers-color-scheme:dark){:root{
+    --paper:#141319; --surface:#1c1a23; --ink:#e9e6ef; --soft:#b7b2c4; --faint:#8b8599;
+    --line:#2d2a37; --accent:#cb9fc6; --good:#74b78d; --risk:#dc8f85;
+  }}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--body);line-height:1.55;
+    -webkit-font-smoothing:antialiased}
+  .wrap{max-width:920px;margin:0 auto;padding:2.5rem 1.2rem 5rem}
+  .top{border-bottom:2px solid var(--ink);padding-bottom:1rem;margin-bottom:1.6rem;
+    display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap}
+  h1{font-size:1.9rem;margin:0;letter-spacing:-.02em}
+  h1 span{color:var(--accent)}
+  .sub{color:var(--faint);margin:.3rem 0 0;font-size:.9rem}
+  .idbar{font-family:var(--mono);font-size:.75rem;color:var(--faint);text-align:right}
+  .idbar a{color:var(--accent)}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:12px;
+    padding:1.4rem;margin:0 auto;max-width:460px;display:flex;flex-direction:column;gap:.8rem}
+  .card label{font-family:var(--mono);font-size:.7rem;letter-spacing:.12em;text-transform:uppercase;
+    color:var(--faint)}
+  .card input{font-family:var(--mono);font-size:.9rem;padding:.7rem .8rem;border:1px solid var(--line);
+    border-radius:8px;background:var(--paper);color:var(--ink)}
+  .card button{font:inherit;font-weight:600;padding:.65rem;border:none;border-radius:8px;
+    background:var(--accent);color:#fff;cursor:pointer}
+  .hint{font-size:.8rem;color:var(--faint);margin:0}
+  .hint code{font-family:var(--mono);font-size:.85em}
+  .err{color:var(--risk);font-size:.85rem;margin:0}
+  .server{background:var(--surface);border:1px solid var(--line);border-radius:12px;
+    margin-bottom:1rem;overflow:hidden}
+  .server-head{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;
+    padding:.9rem 1.1rem;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .server-host{font-weight:600}
+  .count{font-family:var(--mono);font-size:.78rem;color:var(--faint)}
+  .count.bad{color:var(--risk)}
+  table{width:100%;border-collapse:collapse;font-size:.82rem}
+  td{padding:.5rem 1.1rem;border-bottom:1px solid var(--line);vertical-align:top}
+  tr:last-child td{border-bottom:none}
+  .hash{font-family:var(--mono);color:var(--soft)}
+  .hash a{color:var(--accent);text-decoration:none}
+  .meta{font-family:var(--mono);color:var(--faint);white-space:nowrap;text-align:right;
+    font-variant-numeric:tabular-nums}
+  .empty{padding:1.1rem;color:var(--faint);font-size:.85rem}
+  .relays{font-family:var(--mono);font-size:.72rem;color:var(--faint);margin:.4rem 0 1.4rem}
+`;
+
+export function layout(title: string, body: Html): string {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${title}</title><style>${STYLE}</style></head>
+<body><div class="wrap">${body.value}</div></body></html>`;
+}
+
+export function signInPage(error?: string): string {
+  const body = html`
+    <header class="top">
+      <div><h1>bloom<span>·daemon</span></h1><p class="sub">pilot — your blobs, across your servers</p></div>
+    </header>
+    <form method="post" action="/signin" class="card">
+      <label for="id">Sign in</label>
+      <input id="id" name="id" placeholder="bunker://…   or   npub1…" autocomplete="off" autofocus />
+      <button type="submit">Connect</button>
+      ${error ? html`<p class="err">${error}</p>` : ""}
+      <p class="hint">
+        Paste a <code>bunker://</code> URI (server-side NIP-46 signer) or an <code>npub</code> for read-only.
+      </p>
+    </form>`;
+  return layout("bloom-daemon · sign in", body);
+}
+
+export function libraryPage(opts: {
+  npub: string;
+  relays: string[];
+  servers: ServerListing[];
+}): string {
+  const totalBlobs = opts.servers.reduce((n, s) => n + (s.ok ? s.blobs.length : 0), 0);
+  const body = html`
+    <header class="top">
+      <div>
+        <h1>bloom<span>·daemon</span></h1>
+        <p class="sub">${totalBlobs} blob${totalBlobs === 1 ? "" : "s"} across ${opts.servers.length} server${opts.servers.length === 1 ? "" : "s"}</p>
+      </div>
+      <div class="idbar">${shortNpub(opts.npub)}<br /><a href="/logout">sign out</a></div>
+    </header>
+    <p class="relays">via ${opts.relays.length} relay${opts.relays.length === 1 ? "" : "s"}: ${opts.relays.join("  ·  ")}</p>
+    ${opts.servers.length === 0
+      ? html`<div class="server"><p class="empty">No Blossom servers found in your kind-10063 list.</p></div>`
+      : opts.servers.map(renderServer)}`;
+  return layout("bloom-daemon · library", body);
+}
+
+function renderServer(listing: ServerListing): Html {
+  const host = hostOf(listing.server);
+  if (!listing.ok) {
+    return html`
+      <section class="server">
+        <div class="server-head"><span class="server-host">${host}</span><span class="count bad">error · ${listing.error}</span></div>
+      </section>`;
+  }
+  return html`
+    <section class="server">
+      <div class="server-head">
+        <span class="server-host">${host}</span>
+        <span class="count">${listing.blobs.length} blob${listing.blobs.length === 1 ? "" : "s"}</span>
+      </div>
+      ${listing.blobs.length === 0
+        ? html`<p class="empty">Empty.</p>`
+        : html`<table><tbody>${listing.blobs.map(
+            blob => html`<tr>
+              <td class="hash">${blob.url
+                ? html`<a href="${blob.url}" target="_blank" rel="noopener">${blob.sha256.slice(0, 12)}…</a>`
+                : html`${blob.sha256.slice(0, 12)}…`}</td>
+              <td class="meta">${blob.type ?? "—"}</td>
+              <td class="meta">${blob.size != null ? fmtBytes(blob.size) : "—"}</td>
+            </tr>`,
+          )}</tbody></table>`}
+    </section>`;
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+function shortNpub(npub: string): string {
+  return npub.length > 20 ? `${npub.slice(0, 12)}…${npub.slice(-6)}` : npub;
+}
+
+function fmtBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}`;
+}

@@ -1,0 +1,23 @@
+{
+  "name": "bloom-daemon",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "description": "Bloom, re-imagined as a self-hosted server-rendered hypermedia daemon. Pilot slice.",
+  "engines": {
+    "node": ">=22.6.0"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "dev": "node --watch src/server.ts",
+    "test": "node --test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "nostr-tools": "^2.23.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^6.0.3"
+  }
+}
