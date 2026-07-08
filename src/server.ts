@@ -437,13 +437,18 @@ const server = createServer(async (req, res) => {
         return void res.end("no folder");
       }
       const { relays } = await resolveServers(session.pubkey);
-      const folder = folderAt(await fetchFolders(relays, session.pubkey), path);
-      if (!folder) {
+      const folders = await fetchFolders(relays, session.pubkey);
+      const target = folderAt(folders, path);
+      if (!target) {
         res.writeHead(404, { "content-type": "text/plain" });
         return void res.end("folder not found");
       }
+      // Delete the folder and every nested folder beneath it.
+      const subtree = folders.filter(f => f.path === path || f.path.startsWith(`${path}/`));
       try {
-        await deleteFolder(relays, session.pubkey, folder.identifier, session.signer.signEvent);
+        for (const folder of subtree) {
+          await deleteFolder(relays, session.pubkey, folder.identifier, session.signer.signEvent);
+        }
         res.writeHead(200, { "H-Refresh": "true", "content-type": "text/plain" });
         return void res.end("deleted");
       } catch (err) {

@@ -301,7 +301,7 @@ function renderFolderCard(folder: FolderCard, canWrite: boolean): Html {
       <p class="card-meta">${folder.count} file${folder.count === 1 ? "" : "s"}${folder.isPrivate ? "" : " · public"}</p>
     </a>
     ${canWrite
-      ? html`<button class="del" title="Delete folder" h-delete="/folder-delete?path=${encodeURIComponent(folder.path)}" h-confirm="Delete the “${folder.name}” folder? Your files are not deleted.">✕</button>`
+      ? html`<button class="del" title="Delete folder" h-delete="/folder-delete?path=${encodeURIComponent(folder.path)}" h-confirm="Delete “${folder.name}” and any subfolders? Your files aren’t deleted.">✕</button>`
       : ""}
   </div>`;
 }

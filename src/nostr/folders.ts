@@ -11,6 +11,10 @@ export const FOLDER_KIND = 30000;
 const FOLDER_PREFIX = "bloom-folder:";
 const ROOT_ID = `${FOLDER_PREFIX}__root__`;
 
+// Folder addresses (30000:pk:d) deleted this session — applied immediately so the
+// UI reflects a delete before the NIP-09 event has propagated to every relay.
+const locallyDeleted = new Set<string>();
+
 export type FolderFile = { sha: string; name?: string };
 export type Folder = {
   path: string; // "" for the root folder
@@ -72,24 +76,40 @@ export async function deleteFolder(
   identifier: string,
   signEvent: SignEvent,
 ): Promise<void> {
+  const address = `${FOLDER_KIND}:${pubkey}:${identifier}`;
   await publishEvent(relays, signEvent, {
     kind: 5,
     content: "",
     created_at: Math.floor(Date.now() / 1000),
     tags: [
-      ["a", `${FOLDER_KIND}:${pubkey}:${identifier}`],
+      ["a", address],
       ["k", String(FOLDER_KIND)],
     ],
   });
+  locallyDeleted.add(address);
 }
 
-/** Fetch all bloom-folder lists for a pubkey, newest per path, sorted by path. */
+/** Fetch bloom-folder lists for a pubkey, newest per path, with NIP-09 deletions
+ * applied (relays don't reliably honor deletions of addressable events, so we do). */
 export async function fetchFolders(relays: string[], pubkey: string): Promise<Folder[]> {
-  const events = await withTimeout(
-    pool.querySync(relays, { kinds: [FOLDER_KIND], authors: [pubkey] }),
-    7000,
-    "folders",
-  );
+  const [events, deletions] = await Promise.all([
+    withTimeout(pool.querySync(relays, { kinds: [FOLDER_KIND], authors: [pubkey] }), 7000, "folders"),
+    withTimeout(pool.querySync(relays, { kinds: [5], authors: [pubkey] }), 7000, "deletions").catch(
+      () => [] as Event[],
+    ),
+  ]);
+
+  // Latest deletion time per folder address.
+  const deletedAt = new Map<string, number>();
+  const addrPrefix = `${FOLDER_KIND}:${pubkey}:${FOLDER_PREFIX}`;
+  for (const del of deletions) {
+    for (const tag of del.tags) {
+      if (tag[0] === "a" && typeof tag[1] === "string" && tag[1].startsWith(addrPrefix)) {
+        deletedAt.set(tag[1], Math.max(deletedAt.get(tag[1]) ?? 0, del.created_at));
+      }
+    }
+  }
+
   const newest = new Map<string, Event>();
   for (const ev of events) {
     const id = ev.tags.find(t => t[0] === "d")?.[1];
@@ -97,10 +117,16 @@ export async function fetchFolders(relays: string[], pubkey: string): Promise<Fo
     const prev = newest.get(id);
     if (!prev || ev.created_at > prev.created_at) newest.set(id, ev);
   }
+
   const folders: Folder[] = [];
   for (const ev of newest.values()) {
     const folder = parseFolder(ev);
-    if (folder) folders.push(folder);
+    if (!folder) continue;
+    const address = `${FOLDER_KIND}:${pubkey}:${folder.identifier}`;
+    if (locallyDeleted.has(address)) continue;
+    const delAt = deletedAt.get(address);
+    if (delAt !== undefined && delAt >= ev.created_at) continue;
+    folders.push(folder);
   }
   return folders.sort((a, b) => a.path.localeCompare(b.path));
 }
