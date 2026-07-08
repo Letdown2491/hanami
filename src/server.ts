@@ -445,7 +445,10 @@ const server = createServer(async (req, res) => {
         res.writeHead(404, { "content-type": "text/plain" });
         return void res.end("not a private file");
       }
-      const sources = entry.servers?.length ? entry.servers : servers;
+      // Content-addressed: the same sha can come from ANY server that holds it,
+      // so try the entry's recorded servers AND the user's current server list
+      // (the recorded one may be dead — e.g. a decommissioned relay/host).
+      const sources = [...new Set([...(entry.servers ?? []), ...servers])];
       await serveDecryptedBlob(
         res,
         sources,
