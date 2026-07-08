@@ -7,7 +7,14 @@ import type { Profile } from "../nostr/profile.ts";
 
 export type Crumb = { label: string; href: string };
 export type FolderCard = { name: string; href: string; count: number; isPrivate: boolean };
-export type FileItem = { sha: string; name: string; type: string; size?: number; url?: string };
+export type FileItem = {
+  sha: string;
+  name: string;
+  type: string;
+  size?: number;
+  url?: string;
+  locked?: boolean;
+};
 export type PageNav = { prevHref?: string; nextHref?: string; label: string };
 
 const STYLE = `
@@ -107,6 +114,10 @@ const STYLE = `
   .card:hover .del{opacity:1}
   .card .del:hover{background:var(--err)}
 
+  .card.locked .card-link{cursor:default}
+  .card.locked .glyph{color:var(--accent);opacity:.85;background:var(--panel-2)}
+  .lock-glyph{font-size:1.5rem}
+  .locked-note{color:var(--muted);font-size:.8rem;font-style:italic;margin:-.3rem 0 1rem}
   .section-label{font-family:var(--mono);font-size:.7rem;letter-spacing:.14em;text-transform:uppercase;
     color:var(--accent);margin:1.4rem 0 .6rem;display:flex;align-items:center;gap:.6rem}
   .empty{color:var(--muted);font-style:italic;padding:2rem 0;text-align:center}
@@ -191,6 +202,7 @@ export function libraryPage(opts: {
   serverCount: number;
   relays: string[];
   nav?: PageNav;
+  privateLocked?: boolean;
 }): string {
   const body = html`
     <header class="top">
@@ -226,6 +238,9 @@ export function libraryPage(opts: {
     </div>
     ${opts.canUpload
       ? html`<input id="upfile" type="file" class="upfile-input" /><div id="upload-result" class="up-result"></div>`
+      : ""}
+    ${opts.privateLocked
+      ? html`<p class="locked-note">🔒 Your private list is passphrase-locked — private files aren't shown.</p>`
       : ""}
 
     ${opts.folders.length > 0 || opts.allFilesHref
@@ -268,6 +283,15 @@ function renderFolderCard(folder: FolderCard): Html {
 }
 
 function renderFileCard(file: FileItem, canWrite: boolean): Html {
+  if (file.locked) {
+    return html`<div class="card locked">
+      <div class="card-link">
+        <div class="glyph lock-glyph">🔒</div>
+        <p class="card-name" title="${file.name}">${file.name}</p>
+        <p class="card-meta">${file.size != null ? fmtBytes(file.size) : "encrypted"} · private</p>
+      </div>
+    </div>`;
+  }
   const isImage = file.type.startsWith("image/");
   const proxied = file.url ? `/blob?u=${encodeURIComponent(file.url)}` : "";
   const previewUrl = file.url

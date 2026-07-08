@@ -6,13 +6,14 @@ import { readFile } from "node:fs/promises";
 import { decode, npubEncode } from "nostr-tools/nip19";
 import { getReplaceable, BOOTSTRAP_RELAYS } from "./nostr/pool.ts";
 import { RELAY_LIST, BLOSSOM_SERVERS } from "./nostr/kinds.ts";
-import { connectBunker, restoreBunker, type ActiveSigner, type SignEvent } from "./nostr/signer.ts";
+import { connectBunker, restoreBunker, type ActiveSigner } from "./nostr/signer.ts";
 import { listServer, type ServerListing, type BlobDescriptor } from "./blossom/list.ts";
 import { proxyBlob } from "./blossom/proxy.ts";
 import { uploadToServer, sha256Hex, type UploadResult } from "./blossom/upload.ts";
 import { deleteFromServer } from "./blossom/delete.ts";
 import { fetchFolders, buildNameMap, childFolders, folderAt, type Folder } from "./nostr/folders.ts";
 import { fetchProfile, type Profile } from "./nostr/profile.ts";
+import { fetchPrivateList, clearPrivateCache, type PrivateEntry } from "./nostr/privateList.ts";
 import { parseQuery } from "./blossom/search.ts";
 import {
   signInPage,
@@ -88,7 +89,7 @@ async function resolveServers(pubkey: string): Promise<{ relays: string[]; serve
 
 async function loadLibrary(
   pubkey: string,
-  signEvent?: SignEvent,
+  signer?: ActiveSigner,
 ): Promise<{
   relays: string[];
   serverCount: number;
@@ -98,19 +99,25 @@ async function loadLibrary(
   nameBySha: Map<string, string>;
   allBlobs: BlobDescriptor[];
   profile: Profile;
+  privateByFolder: Map<string, PrivateEntry[]>;
+  privateLocked: boolean;
 }> {
   const { relays, servers } = await resolveServers(pubkey);
 
-  // Folders (kind 30000) and profile (kind 0) need no signing — fetch them
-  // concurrently with the per-server listings (which sign sequentially).
+  // Folders (kind 30000), profile (kind 0), and the private list all need no blob
+  // signing — fetch concurrently with the per-server listings (which sign).
   const foldersPromise = fetchFolders(relays, pubkey).catch(() => [] as Folder[]);
   const profilePromise = fetchProfile(relays, pubkey).catch(() => ({}) as Profile);
+  const privatePromise = signer
+    ? fetchPrivateList(relays, pubkey, signer.nip44Decrypt).catch(() => ({ locked: false, entries: [] }))
+    : Promise.resolve({ locked: false, entries: [] as PrivateEntry[] });
   const listings: ServerListing[] = [];
   for (const server of servers) {
-    listings.push(await listServer(server, pubkey, signEvent));
+    listings.push(await listServer(server, pubkey, signer?.signEvent));
   }
   const folders = await foldersPromise;
   const profile = await profilePromise;
+  const priv = await privatePromise;
 
   // Dedupe blobs across servers (a blob may be replicated on several).
   const blobBySha = new Map<string, BlobDescriptor>();
@@ -121,15 +128,32 @@ async function loadLibrary(
     }
   }
   const allBlobs = [...blobBySha.values()].sort((a, b) => (b.uploaded ?? 0) - (a.uploaded ?? 0));
+
+  // Names: folder file-hints, plus private-list entry names.
+  const nameBySha = buildNameMap(folders);
+  for (const entry of priv.entries) {
+    if (entry.name && !nameBySha.has(entry.sha256)) nameBySha.set(entry.sha256, entry.name);
+  }
+  // Group private files by their folderPath ("" = unfiled / root).
+  const privateByFolder = new Map<string, PrivateEntry[]>();
+  for (const entry of priv.entries) {
+    const key = entry.folderPath ?? "";
+    const list = privateByFolder.get(key) ?? [];
+    list.push(entry);
+    privateByFolder.set(key, list);
+  }
+
   return {
     relays,
     serverCount: servers.length,
     totalBlobs: allBlobs.length,
     folders,
     blobBySha,
-    nameBySha: buildNameMap(folders),
+    nameBySha,
     allBlobs,
     profile,
+    privateByFolder,
+    privateLocked: priv.locked,
   };
 }
 
@@ -207,7 +231,7 @@ const server = createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/library") {
       if (!session) return redirect(res, "/");
-      const data = await loadLibrary(session.pubkey, session.signer?.signEvent);
+      const data = await loadLibrary(session.pubkey, session.signer);
       const query = url.searchParams.get("q") ?? "";
       const path = url.searchParams.get("path") ?? "";
       const wantAll = url.searchParams.get("view") === "all" || query !== "";
@@ -218,6 +242,14 @@ const server = createServer(async (req, res) => {
         type: blob.type ?? "",
         size: blob.size,
         url: blob.url,
+      });
+      const privateItem = (entry: PrivateEntry): FileItem => ({
+        sha: entry.sha256,
+        name: entry.name ?? `${entry.sha256.slice(0, 10)}…`,
+        type: entry.type ?? "",
+        size: entry.size,
+        url: undefined, // encrypted — no preview until we decrypt the blob
+        locked: true,
       });
 
       let crumbs: Crumb[];
@@ -247,14 +279,16 @@ const server = createServer(async (req, res) => {
         folderCards = childFolders(data.folders, path).map(folder => ({
           name: folder.name,
           href: `/library?path=${encodeURIComponent(folder.path)}`,
-          count: folder.shas.length,
+          count: folder.shas.length + (data.privateByFolder.get(folder.path)?.length ?? 0),
           isPrivate: folder.visibility === "private",
         }));
         const folder = folderAt(data.folders, path);
-        files = (folder?.shas ?? [])
+        const publicFiles = (folder?.shas ?? [])
           .map(sha => data.blobBySha.get(sha))
           .filter((blob): blob is BlobDescriptor => blob !== undefined)
           .map(toItem);
+        const privateFiles = (data.privateByFolder.get(path) ?? []).map(privateItem);
+        files = [...publicFiles, ...privateFiles];
         crumbs = buildCrumbs(path);
         if (path === "") allFilesHref = "/library?view=all";
       }
@@ -273,6 +307,7 @@ const server = createServer(async (req, res) => {
         serverCount: data.serverCount,
         relays: data.relays,
         nav,
+        privateLocked: data.privateLocked,
       }));
     }
 
@@ -373,6 +408,7 @@ const server = createServer(async (req, res) => {
       // NIP-46 courtesy: tell the bunker the session is ending (it may ignore it).
       await session?.signer?.logout().catch(() => {});
       session = null;
+      clearPrivateCache();
       await clearSession();
       return redirect(res, "/");
     }

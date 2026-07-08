@@ -23,6 +23,7 @@ export type SignEvent = (template: EventTemplate) => Promise<VerifiedEvent>;
 export type ActiveSigner = {
   pubkey: string;
   signEvent: SignEvent;
+  nip44Decrypt: (peerPubkey: string, ciphertext: string) => Promise<string>;
   logout: () => Promise<void>;
 };
 
@@ -49,6 +50,7 @@ function activate(bunker: BunkerSigner, pubkey: string): ActiveSigner {
   return {
     pubkey,
     signEvent: template => bunker.signEvent(template),
+    nip44Decrypt: (peerPubkey, ciphertext) => bunker.nip44Decrypt(peerPubkey, ciphertext),
     logout: () => bunker.logout(),
   };
 }
