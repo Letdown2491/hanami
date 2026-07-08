@@ -149,14 +149,14 @@ export function libraryPage(opts: {
     <p class="relays">via ${opts.relays.length} relay${opts.relays.length === 1 ? "" : "s"}: ${opts.relays.join("  ·  ")}</p>
     ${renderUpload(opts.canUpload)}
     <div id="preview" class="preview"><p class="pv-hint">Select a file to preview it here.</p></div>
-    ${renderFolders(opts.folders, opts.blobBySha)}
+    ${renderFolders(opts.folders, opts.blobBySha, opts.canUpload)}
     ${opts.servers.length === 0
       ? html`<div class="server"><p class="empty">No Blossom servers found in your kind-10063 list.</p></div>`
-      : opts.servers.map(renderServer)}`;
+      : opts.servers.map(s => renderServer(s, opts.canUpload))}`;
   return layout("bloom-daemon · library", body);
 }
 
-function renderServer(listing: ServerListing): Html {
+function renderServer(listing: ServerListing, canWrite: boolean): Html {
   const host = hostOf(listing.server);
   if (!listing.ok) {
     return html`
@@ -172,7 +172,7 @@ function renderServer(listing: ServerListing): Html {
       </div>
       ${listing.blobs.length === 0
         ? html`<p class="empty">Empty.</p>`
-        : html`<table><tbody>${listing.blobs.map(renderBlobRow)}</tbody></table>`}
+        : html`<table><tbody>${listing.blobs.map(b => renderBlobRow(b, canWrite))}</tbody></table>`}
     </section>`;
 }
 
@@ -211,16 +211,24 @@ export function uploadResultFragment(opts: {
   </div>`.value;
 }
 
-function renderFolders(folders: Folder[], blobBySha: Map<string, BlobDescriptor>): Html {
+function renderFolders(
+  folders: Folder[],
+  blobBySha: Map<string, BlobDescriptor>,
+  canWrite: boolean,
+): Html {
   if (!folders || folders.length === 0) return html``;
   return html`
     <section class="folders">
       <div class="folders-head">Folders <span class="count">${folders.length}</span></div>
-      ${folders.map(folder => renderFolder(folder, blobBySha))}
+      ${folders.map(folder => renderFolder(folder, blobBySha, canWrite))}
     </section>`;
 }
 
-function renderFolder(folder: Folder, blobBySha: Map<string, BlobDescriptor>): Html {
+function renderFolder(
+  folder: Folder,
+  blobBySha: Map<string, BlobDescriptor>,
+  canWrite: boolean,
+): Html {
   const depth = folder.path ? folder.path.split("/").filter(Boolean).length - 1 : 0;
   const resolved = folder.shas
     .map(sha => blobBySha.get(sha))
@@ -233,7 +241,7 @@ function renderFolder(folder: Folder, blobBySha: Map<string, BlobDescriptor>): H
       <span class="count">${count}</span>
     </summary>
     ${resolved.length > 0
-      ? html`<table><tbody>${resolved.map(renderBlobRow)}</tbody></table>`
+      ? html`<table><tbody>${resolved.map(b => renderBlobRow(b, canWrite))}</tbody></table>`
       : html`<p class="empty">No files from your listed servers.</p>`}
     ${missing > 0
       ? html`<p class="folder-missing">${missing} file${missing === 1 ? "" : "s"} not found on a listed server.</p>`
@@ -241,13 +249,17 @@ function renderFolder(folder: Folder, blobBySha: Map<string, BlobDescriptor>): H
   </details>`;
 }
 
-function renderBlobRow(blob: BlobDescriptor): Html {
+function renderBlobRow(blob: BlobDescriptor, canWrite: boolean): Html {
   const shortSha = `${blob.sha256.slice(0, 12)}…`;
+  const del = canWrite
+    ? html`<td class="del-cell"><button class="del-btn" title="Delete from all servers" h-delete="/delete?sha=${blob.sha256}" h-confirm="Delete this file from all your servers?">✕</button></td>`
+    : html``;
   if (!blob.url) {
     return html`<tr>
       <td class="hash">${shortSha}</td>
       <td class="meta">${blob.type ?? "—"}</td>
       <td class="meta">${blob.size != null ? fmtBytes(blob.size) : "—"}</td>
+      ${del}
     </tr>`;
   }
   const enc = encodeURIComponent(blob.url);
@@ -260,6 +272,7 @@ function renderBlobRow(blob: BlobDescriptor): Html {
       h-target="#preview" h-swap="inner" h-push-url="false">${shortSha}</a></td>
     <td class="meta">${blob.type ?? "—"}</td>
     <td class="meta">${blob.size != null ? fmtBytes(blob.size) : "—"}</td>
+    ${del}
   </tr>`;
 }
 

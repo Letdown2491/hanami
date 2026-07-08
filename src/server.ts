@@ -10,6 +10,7 @@ import { connectBunker, restoreBunker, type ActiveSigner, type SignEvent } from 
 import { listServer, type ServerListing, type BlobDescriptor } from "./blossom/list.ts";
 import { proxyBlob } from "./blossom/proxy.ts";
 import { uploadToServer, sha256Hex, type UploadResult } from "./blossom/upload.ts";
+import { deleteFromServer } from "./blossom/delete.ts";
 import { fetchFolders, type Folder } from "./nostr/folders.ts";
 import { signInPage, libraryPage, previewFragment, uploadResultFragment } from "./render/page.ts";
 import { saveSession, loadSession, clearSession, type PersistedSession } from "./data/session-store.ts";
@@ -224,6 +225,25 @@ const server = createServer(async (req, res) => {
         results.push(await uploadToServer(server, bytes, sha256, type, session.signer.signEvent));
       }
       return send(res, 200, uploadResultFragment({ name, sha256, results }));
+    }
+
+    if (req.method === "DELETE" && url.pathname === "/delete") {
+      if (!session?.signer) {
+        res.writeHead(403, { "content-type": "text/plain" });
+        return void res.end("forbidden");
+      }
+      const sha = (url.searchParams.get("sha") ?? "").toLowerCase();
+      if (!/^[0-9a-f]{64}$/.test(sha)) {
+        res.writeHead(400, { "content-type": "text/plain" });
+        return void res.end("bad sha");
+      }
+      const { servers } = await resolveServers(session.pubkey);
+      for (const server of servers) {
+        await deleteFromServer(server, sha, session.signer.signEvent);
+      }
+      // Tell helm.js to reload so the blob disappears from every view.
+      res.writeHead(200, { "H-Refresh": "true", "content-type": "text/plain" });
+      return void res.end("deleted");
     }
 
     if (req.method === "GET" && url.pathname === "/preview") {
