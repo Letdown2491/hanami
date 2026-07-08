@@ -7,7 +7,8 @@
 import { readFile, writeFile, rm, mkdir } from "node:fs/promises";
 import type { PersistedBunker } from "../nostr/signer.ts";
 
-const DIR = ".data";
+// Override with BLOOM_DATA_DIR so tests/dev don't clobber a real session.
+const DIR = process.env.BLOOM_DATA_DIR ?? ".data";
 const FILE = `${DIR}/session.json`;
 
 export type PersistedSession = { kind: "npub"; pubkey: string } | PersistedBunker;
