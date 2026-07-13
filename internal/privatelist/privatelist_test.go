@@ -4,7 +4,7 @@ import (
 	"testing"
 )
 
-// Golden envelope produced by Node's WebCrypto — the exact PBKDF2-SHA256 →
+// Golden envelope produced by Node's WebCrypto, the exact PBKDF2-SHA256 →
 // AES-256-GCM path that locked existing users' private lists. Decrypting it in
 // Go proves the passphrase envelope ports byte-for-byte. Mirrors the crypto in
 // src/nostr/privateList.ts.
@@ -55,7 +55,7 @@ func TestWrongPassphraseRejected(t *testing.T) {
 func TestEnvelopeRoundTrip(t *testing.T) {
 	_, salt, _ := ParseEnvelope(goldenEnvelope)
 	key, _ := DeriveKey(goldenPassphrase, salt, 100000)
-	// Re-encrypt with a fresh IV, then decrypt back — proves encrypt/decrypt
+	// Re-encrypt with a fresh IV, then decrypt back, proves encrypt/decrypt
 	// symmetry independent of the golden ciphertext.
 	env, err := EncryptEnvelope(goldenPlaintext, key, salt, 100000)
 	if err != nil {

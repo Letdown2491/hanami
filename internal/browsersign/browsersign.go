@@ -3,7 +3,7 @@
 // so the daemon can't sign directly the way it can with a bunker; instead a
 // Signer here enqueues each sign/NIP-44 request, the operator's browser polls for
 // it, performs it via window.nostr, and posts the result back. To every existing
-// handler the result is an ordinary signer.Signer — so NIP-07 reaches full parity
+// handler the result is an ordinary signer.Signer, so NIP-07 reaches full parity
 // with a bunker without changing any publish/upload/private-file code path.
 package browsersign
 
@@ -54,7 +54,7 @@ type Hub struct {
 	pollers  atomic.Int32 // browsers currently long-polling for work
 }
 
-// ErrNoBrowser is returned when no browser is available to sign — notably during
+// ErrNoBrowser is returned when no browser is available to sign, notably during
 // the very page render that would bootstrap the signing loop (chicken-and-egg).
 // Callers that can degrade (e.g. render the library and unlock private files
 // afterward) should treat it as "not yet", not a hard failure.
@@ -94,7 +94,7 @@ func (h *Hub) do(ctx context.Context, req Request) (Result, error) {
 	select {
 	case h.incoming <- j:
 	case <-ctx.Done():
-		return Result{}, errors.New("browser signer unavailable — open hanami in a tab with your Nostr extension")
+		return Result{}, errors.New("browser signer unavailable, open hanami in a tab with your Nostr extension")
 	}
 	select {
 	case r := <-j.done:

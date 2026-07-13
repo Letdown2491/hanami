@@ -1,13 +1,13 @@
 // Package netguard provides SSRF-resistant HTTP clients. Each validates the
-// concrete destination IP at dial time — after DNS resolution, and again on
-// every redirect hop, since each hop re-dials — so a hostname (or a redirect)
+// concrete destination IP at dial time, after DNS resolution, and again on
+// every redirect hop, since each hop re-dials, so a hostname (or a redirect)
 // that resolves to a forbidden address is rejected on the wire. Two policies:
 //
 //   - NewClient (strict): blocks every non-public address. For fetching profile
 //     avatars, which have no legitimate reason to live on an internal host.
-//   - NewServerClient (relaxed): blocks only the never-legitimate targets —
+//   - NewServerClient (relaxed): blocks only the never-legitimate targets,
 //     link-local (incl. 169.254 cloud-metadata), multicast, and the unspecified
-//     address — while allowing loopback and private/CGNAT ranges. hanami is
+//     address, while allowing loopback and private/CGNAT ranges. hanami is
 //     self-hosted and targets Tailscale (100.64.0.0/10) and LAN Blossom servers,
 //     so those must stay reachable; the high-value pivot (cloud metadata) is what
 //     we deny.
@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-// IsPublicIP reports whether an address is a routable public one — not loopback,
+// IsPublicIP reports whether an address is a routable public one, not loopback,
 // private, unspecified, link-local (incl. 169.254 metadata), CGNAT, or multicast.
 func IsPublicIP(ip net.IP) bool {
 	if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() ||

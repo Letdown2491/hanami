@@ -80,7 +80,7 @@ func TestBunkerSignerEndToEnd(t *testing.T) {
 		t.Fatalf("PublicKey() = %s, want %s", bs.PublicKey(), userPub)
 	}
 
-	// 2) Sign an event via the bunker — the signature must be the user's.
+	// 2) Sign an event via the bunker, the signature must be the user's.
 	ev := &nostr.Event{Kind: 1, CreatedAt: nostr.Now(), Content: "signed via bunker 🌸", Tags: nostr.Tags{}}
 	if err := bs.SignEvent(ctx, ev); err != nil {
 		t.Fatalf("bunker SignEvent: %v", err)
@@ -107,7 +107,7 @@ func TestBunkerSignerEndToEnd(t *testing.T) {
 }
 
 // RestoreBunker rebuilds a working signer from a persisted client key WITHOUT
-// re-sending `connect` — proving a daemon restart keeps the user signed in.
+// re-sending `connect`, proving a daemon restart keeps the user signed in.
 func TestRestoreBunkerReconnects(t *testing.T) {
 	if raceEnabled {
 		t.Skip("go-nostr nip46/SimplePool has internal data races under -race; unrelated to hanami")

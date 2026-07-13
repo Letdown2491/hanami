@@ -59,7 +59,7 @@ const bulkMoveModalHTML = `
     {{end}}
   </div>
   {{else}}
-  <p class="modal-note">You don't have any folders yet — make one to file these into.</p>
+  <p class="modal-note">You don't have any folders yet, make one to file these into.</p>
   {{end}}
   <div class="mv2-div"></div>
   {{range .Shas}}<input type="hidden" class="nf-ctx" name="sha" value="{{.}}">{{end}}
@@ -80,7 +80,7 @@ const bulkDownloadModalHTML = `
     <a class="btn-go" href="{{.ZipHref}}" download="hanami-files.zip" h-boost="false">Download zip</a>
   </div>
   {{else}}
-  <div class="modal-note">Nothing to download — the selection has no public files.</div>
+  <div class="modal-note">Nothing to download, the selection has no public files.</div>
   <div class="modal-actions"><a class="btn-go" href="/blank" h-get h-target="#modal" h-swap="inner">OK</a></div>
   {{end}}
 </div>`

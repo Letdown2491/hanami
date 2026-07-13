@@ -58,7 +58,7 @@ type renameData struct {
 // Rename renders the rename modal: an editable name for any file. The name lives
 // on the file's own reference event (kind:30065 public / kind:30064 private, per
 // docs/private-files.md), so renaming works whether or not the file is in a
-// folder, and is always a Nostr metadata edit — never a re-upload.
+// folder, and is always a Nostr metadata edit, never a re-upload.
 func (d *Dashboard) Rename(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSigner(w, "rename")
 	if !ok {
@@ -198,7 +198,7 @@ func folderDepth(path string) int {
 }
 
 // moveTargets builds the folder-tree rows shared by the single-file and batch
-// move modals: every folder (root excluded — it's the "All Files" row), with its
+// move modals: every folder (root excluded, it's the "All Files" row), with its
 // member count and indent depth. here marks the folder(s) already holding sha
 // (single-file only; pass "" to skip).
 func moveTargets(fs []folders.Folder, sha string) []moveTarget {
@@ -296,7 +296,7 @@ func (d *Dashboard) MoveApply(w http.ResponseWriter, r *http.Request) {
 		if !target.HasFile(sha) {
 			ev, ok := target.EditEvent(func(tags *nostr.Tags) { folders.AddMember(tags, sha, name) })
 			if !ok {
-				opError(w, "Couldn't edit that folder — its source event is missing. Try reloading.")
+				opError(w, "Couldn't edit that folder, its source event is missing. Try reloading.")
 				return
 			}
 			if err := d.publish(ctx, sess, ev); err != nil {

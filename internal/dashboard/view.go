@@ -44,8 +44,8 @@ func (d *Dashboard) Blob(w http.ResponseWriter, r *http.Request) {
 
 // serveBlobSafely streams a proxied blob with a content-type the browser can't
 // be tricked into running as script. Only a media allowlist (image/video/audio/
-// pdf) is served inline with its real type; everything else — HTML, SVG,
-// unknown — is forced to application/octet-stream + attachment so it downloads
+// pdf) is served inline with its real type; everything else, HTML, SVG,
+// unknown, is forced to application/octet-stream + attachment so it downloads
 // instead of executing on the hanami origin. Range still works for media.
 func serveBlobSafely(w http.ResponseWriter, r *http.Request, name string, data []byte) {
 	ctype, attach := safeContentType(data)
@@ -59,8 +59,8 @@ func serveBlobSafely(w http.ResponseWriter, r *http.Request, name string, data [
 
 // safeContentType decides how a proxied blob may be served. It returns the real
 // sniffed type for inline-safe media, or (application/octet-stream, attachment)
-// for anything scriptable or unknown. SVG is deliberately excluded — it can carry
-// scripts — and Go's sniffer reports HTML/SVG/XML as text, which falls through to
+// for anything scriptable or unknown. SVG is deliberately excluded, it can carry
+// scripts, and Go's sniffer reports HTML/SVG/XML as text, which falls through to
 // the download branch.
 func safeContentType(data []byte) (ctype string, attachment bool) {
 	sniffed := http.DetectContentType(data)
@@ -115,7 +115,7 @@ type viewData struct {
 	Dim        string // "WxH" for images, from the file's kind:3006x metadata
 	Where      string
 	DirectURL  string
-	BlossomURI string // BUD-10 blossom: URI — resolves across servers, not pinned to one
+	BlossomURI string // BUD-10 blossom: URI, resolves across servers, not pinned to one
 	MediaURL   string
 	MediaKind  string // image|video|audio|other
 	Private    bool
@@ -124,7 +124,7 @@ type viewData struct {
 
 // blossomURI builds a BUD-10 `blossom:` reference: the hash + discovery hints
 // (author pubkey, server hosts, size). Unlike a direct URL it isn't pinned to a
-// single server — a Blossom-aware client resolves it across the author's servers
+// single server, a Blossom-aware client resolves it across the author's servers
 // (BUD-03), so the share survives any one server dropping the blob.
 func blossomURI(sha, name, pubkey string, size int64, servers []string, local bool, serviceURL string) string {
 	ext := strings.ToLower(strings.TrimPrefix(path.Ext(name), "."))
@@ -172,7 +172,7 @@ func isLoopbackHost(hostport string) bool {
 }
 
 // View renders the file-details modal fragment (metadata + media preview),
-// swapped into #modal by helm. Pure hypermedia — the × and backdrop clear it.
+// swapped into #modal by helm. Pure hypermedia, the × and backdrop clear it.
 func (d *Dashboard) View(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSession(w)
 	if !ok {
@@ -242,7 +242,7 @@ func (d *Dashboard) View(w http.ResponseWriter, r *http.Request) {
 	}
 	// Text/markdown/code render inline via the sandboxed /textview reader, which
 	// decrypts private files in-place (nsec never involved) and proxies public
-	// ones — so the browser never contacts a remote host either way.
+	// ones, so the browser never contacts a remote host either way.
 	if mediaKind == "other" && isTextPreviewable(typ, name) {
 		mediaKind = "text"
 	}

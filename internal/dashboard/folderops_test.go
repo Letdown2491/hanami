@@ -66,7 +66,7 @@ func TestRenameModalLooseFileAllowed(t *testing.T) {
 	d.Rename(rec, httptest.NewRequest(http.MethodGet, "/rename?sha="+opSha, nil))
 	body := rec.Body.String()
 	// The name now lives on the file's own reference event, so even a loose file
-	// gets a rename input — no "file it in a folder first" detour.
+	// gets a rename input, no "file it in a folder first" detour.
 	if !strings.Contains(body, `name="name"`) {
 		t.Errorf("loose file should offer a rename input; got\n%s", body)
 	}
@@ -112,7 +112,7 @@ func TestRenameApplyLooseFileProceeds(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("apply status = %d, want 200", rec.Code)
 	}
-	// A loose file is no longer rejected — renaming writes its kind:30065 event.
+	// A loose file is no longer rejected, renaming writes its kind:30065 event.
 	// (Publishing itself needs a live relay, absent in this harness.)
 	if strings.Contains(rec.Body.String(), "in a folder yet") {
 		t.Errorf("loose file should no longer be blocked from renaming, got\n%s", rec.Body.String())

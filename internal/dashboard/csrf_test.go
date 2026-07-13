@@ -67,7 +67,7 @@ func TestHostAllowed(t *testing.T) {
 		host string
 		want bool
 	}{
-		{"127.0.0.1:8787", true},     // IP literal — direct access
+		{"127.0.0.1:8787", true},     // IP literal, direct access
 		{"100.64.0.3:8787", true},    // Tailscale IP
 		{"localhost:8787", true},     // allowlisted name
 		{"myhanami.example", true},   // configured host

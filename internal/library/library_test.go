@@ -60,8 +60,8 @@ func TestLoadMergesAcrossServers(t *testing.T) {
 	}
 
 	// Blob A on both servers; blob B on server1 only.
-	bodyA := []byte("blob A — replicated")
-	bodyB := []byte("blob B — server1 only")
+	bodyA := []byte("blob A, replicated")
+	bodyB := []byte("blob B, server1 only")
 	shaA := blossom.SHA256Hex(bodyA)
 	shaB := blossom.SHA256Hex(bodyB)
 	if _, err := blossom.Upload(ctx, url1, bodyA, "text/plain", sgn); err != nil {
@@ -75,7 +75,7 @@ func TestLoadMergesAcrossServers(t *testing.T) {
 	}
 
 	// Blob C only in the local built-in store.
-	bodyC := []byte("blob C — local only")
+	bodyC := []byte("blob C, local only")
 	shaC := blossom.SHA256Hex(bodyC)
 	if err := local.StoreBlob(ctx, shaC, "", bodyC); err != nil {
 		t.Fatal(err)

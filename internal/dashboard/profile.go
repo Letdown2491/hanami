@@ -21,7 +21,7 @@ const (
 
 // profileFor returns the cached kind:0 profile for the session's pubkey,
 // kicking off a background refresh when it's missing or stale. It never blocks a
-// render on the network — the first paint may show the identicon fallback until
+// render on the network, the first paint may show the identicon fallback until
 // the fetch lands, then the avatar appears on a later navigation.
 func (d *Dashboard) profileFor(sess *session.Session) discovery.Profile {
 	if sess == nil {
@@ -40,7 +40,7 @@ func (d *Dashboard) profileFor(sess *session.Session) discovery.Profile {
 	return e.prof
 }
 
-// profileWindow re-tries sooner when the last result had no picture — the user
+// profileWindow re-tries sooner when the last result had no picture, the user
 // may have just set one, or the relay that had it was slow.
 func profileWindow(e profEntry) time.Duration {
 	if e.prof.Picture == "" {

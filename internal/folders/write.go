@@ -53,7 +53,7 @@ func (f Folder) Address(pubkey string) string {
 	return fmt.Sprintf("%d:%s:%s", FolderKind, pubkey, f.Identifier)
 }
 
-// Subtree returns the folder at path plus every descendant folder — the set a
+// Subtree returns the folder at path plus every descendant folder, the set a
 // recursive delete must remove. path must be a real folder path (not "").
 func Subtree(fs []Folder, path string) []Folder {
 	path = strings.Trim(path, "/")

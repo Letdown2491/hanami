@@ -56,7 +56,7 @@ func uploadPref(r *http.Request) (set map[string]bool, present bool) {
 
 // Upload stores a file to the built-in server (when the signed-in user is a
 // member) and replicates it to the user's declared Blossom servers via their
-// signer. Plain multipart form target — works without JS.
+// signer. Plain multipart form target, works without JS.
 func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSession(w)
 	if !ok {
@@ -92,7 +92,7 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 		filename = n
 	}
 	// Privacy: strip EXIF/XMP/comments from JPEGs before they leave the device
-	// (opt-out in Settings → Uploads). Lossless — pixels are untouched — but it
+	// (opt-out in Settings → Uploads). Lossless, pixels are untouched, but it
 	// changes the bytes, so the content hash is computed on the cleaned image.
 	stripped := false
 	if readPrefs(r).StripMeta && imgstrip.IsJPEG(body) {
@@ -113,7 +113,7 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 
 	// Which destinations the user chose. The upload form sends a checkbox per
 	// target plus a "tsel" marker; an absent marker (API/legacy) keeps the old
-	// behaviour — replicate everywhere.
+	// behaviour, replicate everywhere.
 	chosen := r.PostForm["target"]
 	explicit := r.PostFormValue("tsel") == "1"
 	if explicit && len(chosen) == 0 {
@@ -175,7 +175,7 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 			rows = append(rows, transferRow{Label: hostOf(srv), OK: err == nil, Note: okNote(err, "uploaded")})
 		}
 	} else if len(sess.Servers) > 0 && wants(sess.Servers[0]) {
-		rows = append(rows, transferRow{Label: "your servers", OK: false, Note: "read-only — sign in with a bunker to replicate"})
+		rows = append(rows, transferRow{Label: "your servers", OK: false, Note: "read-only, sign in with a bunker to replicate"})
 	}
 
 	// Attach the file's name + NIP-94 metadata as a public kind:30065 event

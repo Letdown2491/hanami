@@ -21,7 +21,7 @@ type uploadModalData struct {
 
 // UploadModal renders the upload dialog: pick a file, name it, choose public or
 // private, select destination servers, and optionally file it into a folder. It
-// replaces the old cramped dropdown. Pure hypermedia — it posts to /app/upload
+// replaces the old cramped dropdown. Pure hypermedia, it posts to /app/upload
 // like before, just with more options.
 func (d *Dashboard) UploadModal(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSession(w)

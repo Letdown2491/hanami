@@ -1,7 +1,7 @@
 // Package privblob decrypts Bloom-format private blobs: AES-256-GCM with a
 // random 32-byte key and 12-byte IV (both stored base64 in the NIP-51 private
-// list). The ciphertext is WebCrypto's subtle.encrypt output — the raw
-// ciphertext with the 16-byte GCM tag appended — which is exactly the layout
+// list). The ciphertext is WebCrypto's subtle.encrypt output, the raw
+// ciphertext with the 16-byte GCM tag appended, which is exactly the layout
 // crypto/cipher's AEAD.Open expects. So blobs encrypted by the TypeScript
 // daemon decrypt here unchanged; this is the interop-critical seam of the
 // Go migration. See internal/privblob/privblob_test.go for the golden vector.
@@ -19,7 +19,7 @@ import (
 // producing ciphertext in the same layout Decrypt (and WebCrypto) expect: the
 // raw ciphertext with the 16-byte GCM tag appended. Returns the key and IV
 // (base64) to record in the private list, plus the ciphertext to store as the
-// content-addressed blob. Each file gets its own key — no reuse.
+// content-addressed blob. Each file gets its own key, no reuse.
 func Encrypt(plaintext []byte) (keyB64, ivB64 string, ciphertext []byte, err error) {
 	key := make([]byte, 32)
 	if _, err = rand.Read(key); err != nil {

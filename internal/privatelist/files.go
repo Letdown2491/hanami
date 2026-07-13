@@ -13,14 +13,14 @@ import (
 )
 
 // FileKind is the addressable per-file "private file reference" event defined in
-// docs/private-files.md — one event per encrypted file, replacing the legacy
+// docs/private-files.md, one event per encrypted file, replacing the legacy
 // single kind:30000 list. PROVISIONAL: pending a reserved kind number.
 const FileKind = 30064
 
 // FetchFileEvents returns the pubkey's current private-file reference events:
 // the newest event per d-tag with NIP-09 (kind:5) deletions applied client-side
 // (relays don't reliably honour addressable deletions). Events are NOT decrypted
-// here — DecodeFileEvent does that per event, so callers can cache by event ID
+// here, DecodeFileEvent does that per event, so callers can cache by event ID
 // and avoid re-decrypting unchanged files (each decrypt is a bunker round-trip).
 func FetchFileEvents(ctx context.Context, pool *nostr.SimplePool, relays []string, pubkey string) []*nostr.Event {
 	if pool == nil || len(relays) == 0 {
@@ -78,7 +78,7 @@ func assembleFiles(files, deletions []*nostr.Event, pubkey string, kind int) []*
 }
 
 // DecodeFileEvent NIP-44-decrypts one reference event and decodes its payload
-// into a PrivateEntry — the same shape as a legacy list entry, so the two
+// into a PrivateEntry, the same shape as a legacy list entry, so the two
 // formats merge transparently. hex key/nonce are re-encoded to base64 so the
 // existing AES-GCM serve path (privblob.DecryptB64) is unchanged. Returns nil on
 // a decrypt/parse failure or a missing blob address.

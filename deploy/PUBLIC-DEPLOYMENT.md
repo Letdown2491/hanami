@@ -24,7 +24,7 @@ allow_public_reads = true                    # false = fully private (member-gat
 members = []                                 # add npubs to let others upload to your server
 ```
 
-`owner_npub` is what claims the instance — there's no first-visitor race, because
+`owner_npub` is what claims the instance, there's no first-visitor race, because
 ownership is whatever you put here.
 
 ## 2. Front it with Caddy
@@ -55,9 +55,9 @@ Then open `https://files.example.com`, sign in with your `owner_npub` key
 
 | Surface | Exposure |
 | --- | --- |
-| Dashboard (`/`, `/app/*`, `/settings/*`, `/blob`, `/view`, …) | **Owner-only** — session cookie + `owner_npub` |
+| Dashboard (`/`, `/app/*`, `/settings/*`, `/blob`, `/view`, …) | **Owner-only**, session cookie + `owner_npub` |
 | Blossom `GET /<sha>` | Public if `allow_public_reads = true`, else member-gated |
-| Blossom `PUT /upload`, `DELETE` | **Members only** — per-request BUD-11 signature |
+| Blossom `PUT /upload`, `DELETE` | **Members only**, per-request BUD-11 signature |
 
 Defense-in-depth already in place: CSRF (same-origin) checks on mutations, a Host
 allowlist (DNS-rebinding), a strict CSP + `nosniff`, SSRF-guarded outbound fetches,
@@ -65,9 +65,9 @@ content-addressed path validation, and image-decode/upload size caps.
 
 ## Hardening you still own
 
-- **Rate limiting.** Caddy has none built in — use the `caddy-ratelimit` plugin,
+- **Rate limiting.** Caddy has none built in, use the `caddy-ratelimit` plugin,
   nftables per-source connection caps, or an nginx front. Pair with fail2ban.
 - **Storage.** Public/member uploads consume disk. Watch `data_dir`; there's no
   hard quota yet.
 - **Backups.** `data_dir/blobs` + `data_dir/index.json`. Note `session.json` holds
-  a durable bunker credential (file-perm protected) — treat it as key-equivalent.
+  a durable bunker credential (file-perm protected), treat it as key-equivalent.

@@ -2,7 +2,7 @@ package dashboard
 
 // transferModalHTML is the in-app dialog shared by Copy-to-servers and Upload:
 // a destination picker (with live per-server status) or, after acting, an
-// inline per-target result — both in the #modal layer, styled like the app, no
+// inline per-target result, both in the #modal layer, styled like the app, no
 // full-page navigation.
 const transferModalHTML = `
 <a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>

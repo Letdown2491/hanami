@@ -4,7 +4,7 @@ import "net/http"
 
 // themeCookie holds the user's explicit light/dark override. Absent = follow the
 // OS (prefers-color-scheme). Server-stamped onto <html data-theme> so there's no
-// flash and no client JS — the same cookie-driven, HATEOAS approach as uploads.
+// flash and no client JS, the same cookie-driven, HATEOAS approach as uploads.
 const themeCookie = "hanami_theme"
 
 // themeAttr returns "light", "dark", or "" (follow system) from the cookie.
@@ -31,7 +31,7 @@ func (d *Dashboard) SetTheme(w http.ResponseWriter, r *http.Request) {
 			Name: themeCookie, Value: choice, Path: "/",
 			MaxAge: 365 * 24 * 60 * 60, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		})
-	default: // auto — clear the override
+	default: // auto, clear the override
 		http.SetCookie(w, &http.Cookie{Name: themeCookie, Value: "", Path: "/", MaxAge: -1})
 	}
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)

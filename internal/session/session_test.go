@@ -11,7 +11,7 @@ import (
 )
 
 func TestReadOnlyConnectAndDisconnect(t *testing.T) {
-	// Stub discoverer — no network.
+	// Stub discoverer, no network.
 	stubServers := []string{"https://blossom.example.com"}
 	m := session.NewManager(func(ctx context.Context, pubkey string) ([]string, []string) {
 		return stubServers, []string{"wss://relay.example.com"}

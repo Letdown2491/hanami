@@ -19,7 +19,7 @@ func (d *Dashboard) publish(ctx context.Context, sess *session.Session, ev nostr
 		return errors.New("sign in with a bunker to publish")
 	}
 	if len(sess.Relays) == 0 {
-		return errors.New("no relays known for your account — none accepted the change")
+		return errors.New("no relays known for your account, none accepted the change")
 	}
 	if d.pool == nil {
 		return errors.New("relay pool unavailable")

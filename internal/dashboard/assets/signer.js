@@ -1,7 +1,7 @@
 // NIP-07 browser-signer loop. When the session signs via the browser extension
 // (the server marks the page with <meta name="hanami-browser-signer">), this
 // long-polls the daemon for signing/NIP-44 jobs, performs them with window.nostr,
-// and posts the result back — making the extension a signer the daemon can call,
+// and posts the result back, making the extension a signer the daemon can call,
 // so every action works like it does with a bunker. No-op for bunker sessions.
 (function () {
   var meta = document.querySelector('meta[name="hanami-browser-signer"]');

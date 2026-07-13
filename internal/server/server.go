@@ -31,7 +31,7 @@ func New(cfg *config.Config, store *blobstore.Store) (*khatru.Relay, *blossom.Bl
 
 	// The trusted-group gate. khatru has already verified the BUD-11 auth event's
 	// signature, id, and expiration before these run, so membership is all that's
-	// left — torii's private-membership model as khatru/blossom hooks.
+	// left, torii's private-membership model as khatru/blossom hooks.
 	memberGate := func(auth *nostr.Event) (reject bool, reasonMsg string, code int) {
 		if auth == nil {
 			return true, "authorization required: sign a Blossom (kind 24242) event", 401

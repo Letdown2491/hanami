@@ -19,7 +19,7 @@ const styleCSS = `
   --bg:#15140f;--panel:#1e1c16;--panel-2:#26241c;--text:#e9e3d6;--muted:#6e695f;
   --line:#322e25;--accent:#df6a4f;--good:#8a9a7b;--warn:#d0a03f;
 }
-/* Explicit light — beats the prefers-color-scheme:dark block so a user on a dark
+/* Explicit light, beats the prefers-color-scheme:dark block so a user on a dark
    OS can still force the parchment theme. */
 :root[data-theme="light"]{
   --bg:#e3dac4;--panel:#d9cfb5;--panel-2:#cec2a4;--text:#191714;--muted:#8b8275;
@@ -88,7 +88,7 @@ html[data-nostr-busy] .nip07btn{opacity:.6;pointer-events:none}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
 `
 
-// signInHTML: minimal, torii-style — a NIP-07 "Sign in with Nostr" button and a
+// signInHTML: minimal, torii-style, a NIP-07 "Sign in with Nostr" button and a
 // bunker fallback. No read-only npub. No server stats.
 // htmlHead is the shared document head (doctype → open <body>) for every page.
 // Callers pass the CSS bundle their page needs; all pages share the same title,
@@ -129,14 +129,14 @@ var signInHTML = htmlHead(styleCSS) + `
     <div class="or">or connect a bunker</div>
   </div>
 
-  <!-- Bunker: the zero-JS baseline — a plain POST, works with scripts off.
+  <!-- Bunker: the zero-JS baseline, a plain POST, works with scripts off.
        enhance.js reveals a connecting caption on submit; without JS it just
        navigates. -->
   <form class="bunker" method="post" action="/connect">
     <input name="id" placeholder="bunker://…" autocomplete="off" spellcheck="false">
     <button type="submit">Connect</button>
   </form>
-  <div class="signin-status bunker-status" aria-live="polite" hidden><span class="spin"></span>Connecting — approve the request in your signer app…</div>
+  <div class="signin-status bunker-status" aria-live="polite" hidden><span class="spin"></span>Connecting, approve the request in your signer app…</div>
 
   {{if .Error}}<div class="login-err" role="alert">{{.Error}}</div>{{end}}
   <div class="login-fine">Sign in with your NIP-07 extension (Alby, nos2x, …) or a NIP-46 bunker. Only members of this server can sign in.</div>

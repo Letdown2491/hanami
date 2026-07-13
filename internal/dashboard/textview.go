@@ -10,7 +10,7 @@ import (
 	"hanami/internal/markdown"
 )
 
-// textPreviewMax caps how much of a text file we render inline — enough to read,
+// textPreviewMax caps how much of a text file we render inline, enough to read,
 // bounded so a giant log can't bloat the modal.
 const textPreviewMax = 512 << 10 // 512 KiB
 
@@ -90,7 +90,7 @@ func (d *Dashboard) TextView(w http.ResponseWriter, r *http.Request) {
 		body.WriteString(`</pre>`)
 	}
 	if truncated {
-		body.WriteString(`<div class="txt-more">Preview truncated — download the file for the rest.</div>`)
+		body.WriteString(`<div class="txt-more">Preview truncated, download the file for the rest.</div>`)
 	}
 
 	w.Header().Set("content-type", "text/html; charset=utf-8")

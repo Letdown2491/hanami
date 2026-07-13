@@ -77,7 +77,7 @@ func (d *Dashboard) SetRedundancy(w http.ResponseWriter, r *http.Request) {
 }
 
 // ServeSettings shows the signed-in user's discovered relays + Blossom servers
-// and the server's own configuration — so discovery is visible and diagnosable.
+// and the server's own configuration, so discovery is visible and diagnosable.
 func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 	sess := d.sessions.Current()
 	if sess == nil {

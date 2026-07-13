@@ -1,6 +1,6 @@
 package dashboard
 
-// newFolderModalHTML — create a folder under the current location. Posts to
+// newFolderModalHTML, create a folder under the current location. Posts to
 // /app/folder-new, which publishes a fresh kind-30000 event and opens it.
 const newFolderModalHTML = `
 <a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
@@ -21,7 +21,7 @@ const newFolderModalHTML = `
   </form>
 </div>`
 
-// renameModalHTML — edit a file's name. Saving posts to /app/rename, which
+// renameModalHTML, edit a file's name. Saving posts to /app/rename, which
 // writes the name onto the file's own reference event (kind:30065 public /
 // kind:30064 private) and reloads the current view via H-Redirect. Works for any
 // file, foldered or not. Pure hypermedia; no project JS.
@@ -35,7 +35,7 @@ const renameModalHTML = `
     <input type="hidden" name="back" value="{{.Back}}">
     <label class="modal-lbl" for="rn">Name</label>
     <input id="rn" class="modal-input" type="text" name="name" value="{{.Name}}" autofocus autocomplete="off" placeholder="e.g. sunset.jpg">
-    <div class="modal-note">The bytes are addressed by hash — this only changes the file's name.{{if .Private}} It's re-encrypted into your private index.{{end}}</div>
+    <div class="modal-note">The bytes are addressed by hash, this only changes the file's name.{{if .Private}} It's re-encrypted into your private index.{{end}}</div>
     <div class="modal-actions">
       <a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Cancel</a>
       <button class="btn-go" type="submit">Save name</button>
@@ -43,7 +43,7 @@ const renameModalHTML = `
   </form>
 </div>`
 
-// uploadModalHTML — the upload dialog: pick a file, name it, choose public or
+// uploadModalHTML, the upload dialog: pick a file, name it, choose public or
 // private, select destination servers, and optionally file it into a folder.
 // Posts multipart to /app/upload (returns the transfer-result modal). The one
 // line of inline JS mirrors the file's name into the Name field so it's editable
@@ -68,8 +68,8 @@ const uploadModalHTML = `
     {{if .CanEncrypt}}
     <div class="modal-lbl">Visibility</div>
     <div class="up-vis">
-      <label><input type="radio" name="private" value="0" checked> <b>Public</b> — stored as-is</label>
-      <label><input type="radio" name="private" value="1"> {{icoLock}} <b>Private</b> — encrypted</label>
+      <label><input type="radio" name="private" value="0" checked> <b>Public</b>, stored as-is</label>
+      <label><input type="radio" name="private" value="1"> {{icoLock}} <b>Private</b>, encrypted</label>
     </div>
     {{else}}<input type="hidden" name="private" value="0">{{end}}
 
@@ -81,7 +81,7 @@ const uploadModalHTML = `
     {{if .Folders}}
     <label class="modal-lbl" for="up-folder">File into <span class="up-opt">(optional)</span></label>
     <select id="up-folder" class="modal-input" name="folder">
-      <option value="">— No folder —</option>
+      <option value="">No folder</option>
       {{range .Folders}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
     </select>
     {{end}}
@@ -93,7 +93,7 @@ const uploadModalHTML = `
   </form>
 </div>`
 
-// moveModalHTML — file a blob into one of the user's folders. Each target posts
+// moveModalHTML, file a blob into one of the user's folders. Each target posts
 // to /app/move (add-to-target, remove-from-source). Reloads the view on success.
 const moveModalHTML = `
 <a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
@@ -126,7 +126,7 @@ const moveModalHTML = `
     {{end}}
   </div>
   {{else}}
-  <p class="modal-note">You don't have any folders yet — make one to file this into.</p>
+  <p class="modal-note">You don't have any folders yet, make one to file this into.</p>
   {{end}}
   <div class="mv2-div"></div>
   <button class="mv2-new" type="button" h-get="{{.NewFolderHref}}" h-target="#modal" h-swap="inner"><span class="mv2-lead">＋</span><span class="mv2-name">New folder…</span></button>

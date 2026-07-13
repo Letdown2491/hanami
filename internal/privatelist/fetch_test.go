@@ -9,7 +9,7 @@ import (
 	"hanami/internal/signer"
 )
 
-// Decode a NIP-44 self-encrypted private list using a real signer — the bunker/
+// Decode a NIP-44 self-encrypted private list using a real signer, the bunker/
 // local-key path. Encrypt-to-self then decode must recover the entries.
 func TestDecodeNIP44SelfEncrypted(t *testing.T) {
 	sk := nostr.GeneratePrivateKey()

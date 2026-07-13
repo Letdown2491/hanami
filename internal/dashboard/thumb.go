@@ -22,7 +22,7 @@ import (
 const thumbMax = 256 // longest edge, px
 
 // maxImagePixels bounds a full image decode. A few-KB file can declare enormous
-// dimensions (e.g. 30000×30000 → ~3.6 GB RGBA) — a decompression bomb. We read
+// dimensions (e.g. 30000×30000 → ~3.6 GB RGBA), a decompression bomb. We read
 // the header first (DecodeConfig) and refuse anything above this before
 // allocating the pixel buffer.
 const maxImagePixels = 40_000_000 // 40 megapixels
@@ -55,9 +55,9 @@ func (d *Dashboard) ClearThumbCache(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/settings?p=storage", http.StatusSeeOther)
 }
 
-// Thumb serves a small JPEG preview of a public blob. It fetches the blob —
+// Thumb serves a small JPEG preview of a public blob. It fetches the blob,
 // local store first, otherwise healing across the session's servers, so the
-// browser never contacts a remote host (no IP/referrer leak) — resizes it, and
+// browser never contacts a remote host (no IP/referrer leak), resizes it, and
 // caches the result on disk. Non-images 415.
 func (d *Dashboard) Thumb(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSession(w)
@@ -93,8 +93,8 @@ func (d *Dashboard) Thumb(w http.ResponseWriter, r *http.Request) {
 	cacheAndServe(w, r, cp, sha+".jpg", buf.Bytes())
 }
 
-// servedFromCache serves an already-generated image from path — its Content-Type
-// deduced from name's extension — and reports whether the file existed.
+// servedFromCache serves an already-generated image from path, its Content-Type
+// deduced from name's extension, and reports whether the file existed.
 func servedFromCache(w http.ResponseWriter, r *http.Request, path, name string) bool {
 	f, err := os.Open(path)
 	if err != nil {
@@ -105,7 +105,7 @@ func servedFromCache(w http.ResponseWriter, r *http.Request, path, name string) 
 	return true
 }
 
-// cacheAndServe writes b to path (best-effort — a failed write just means the
+// cacheAndServe writes b to path (best-effort, a failed write just means the
 // next request regenerates) and serves it.
 func cacheAndServe(w http.ResponseWriter, r *http.Request, path, name string, b []byte) {
 	_ = os.MkdirAll(filepath.Dir(path), 0o700)

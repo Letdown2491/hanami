@@ -106,7 +106,7 @@ func ListServer(ctx context.Context, server, pubkey string, s signer.Signer) ([]
 }
 
 // HasBlob checks whether a server currently holds a blob via HEAD /<sha256>
-// (BUD-01) — the mandatory, universal presence check. Unlike /list (BUD-12
+// (BUD-01), the mandatory, universal presence check. Unlike /list (BUD-12
 // marks it optional and "unrecommended", so many servers omit it), every
 // conformant server answers HEAD, making this the reliable basis for durability
 // verification. It also returns the advertised Sunset time (BUD-01), zero if
@@ -114,7 +114,7 @@ func ListServer(ctx context.Context, server, pubkey string, s signer.Signer) ([]
 //
 // The three outcomes are distinct on purpose: (present, _, nil) it's there;
 // (false, _, nil) the server answered and does NOT have it (a real gap); and
-// (false, _, err) the server was unreachable (unknown — do not treat as a gap).
+// (false, _, err) the server was unreachable (unknown, do not treat as a gap).
 func HasBlob(ctx context.Context, server, sha256 string) (present bool, sunset time.Time, err error) {
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
@@ -180,7 +180,7 @@ func Upload(ctx context.Context, server string, body []byte, contentType string,
 
 // Mirror tells a target server to pull a blob it doesn't have from sourceURL
 // (BUD-04 PUT /mirror), authorized by an upload-scoped BUD-11 token carrying the
-// blob's hash. The blob's bytes never pass through hanami — the server fetches
+// blob's hash. The blob's bytes never pass through hanami, the server fetches
 // them directly, so this is a cheap way to replicate across servers.
 func Mirror(ctx context.Context, target, sourceURL, sha256 string, s signer.Signer) error {
 	ctx, cancel := context.WithTimeout(ctx, uploadTimeout)

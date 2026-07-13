@@ -31,7 +31,7 @@ type legacyCacheEntry struct {
 // loadPrivate is the dual-read: it merges the legacy kind:30000 list with the
 // new per-file kind:30064 events (docs/private-files.md), unioned by ciphertext
 // sha, so nothing is stranded during migration. New-format entries win on
-// conflict. File events are NIP-44-decrypted through an event-ID cache — each
+// conflict. File events are NIP-44-decrypted through an event-ID cache, each
 // decrypt is a bunker round-trip, so unchanged files aren't re-decrypted every
 // 30s refresh.
 func (d *Dashboard) loadPrivate(ctx context.Context, relays []string, pubkey string, decrypt privatelist.DecryptFunc, passKey []byte) privatelist.PrivateList {
@@ -108,7 +108,7 @@ func seenEvent(events []*nostr.Event, id string) bool {
 // encryptPrivateList re-encrypts a serialized list, preserving the event's
 // existing lock mode: a passphrase envelope stays passphrase-locked (rewritten
 // as Argon2id v3 when we hold the passphrase, else the existing envelope's key),
-// and everything else uses NIP-44 self-encryption — the strong default for a new
+// and everything else uses NIP-44 self-encryption, the strong default for a new
 // list. Shared by the upload, delete, and bulk-delete write paths.
 func (d *Dashboard) encryptPrivateList(ctx context.Context, sess *session.Session, list privatelist.PrivateList, existingContent string) (string, error) {
 	payload, err := privatelist.Serialize(list)
@@ -134,7 +134,7 @@ func (d *Dashboard) uploadPrivate(w http.ResponseWriter, r *http.Request, sess *
 	}
 	sha := blossom.SHA256Hex(ciphertext)
 
-	// Store the ciphertext (generic type — the server must not infer anything).
+	// Store the ciphertext (generic type, the server must not infer anything).
 	var stored []string
 	var rows []transferRow
 	if d.cfg.IsMember(sess.Pubkey) && wants(localTarget) {
@@ -259,7 +259,7 @@ func (d *Dashboard) deleteFileEvent(ctx context.Context, sess *session.Session, 
 // there. It reuses the cached decrypted list (from loadPrivate) so a delete
 // doesn't hinge on a second, flaky bunker decrypt; it only falls back to a fresh
 // fetch+decrypt when nothing is cached. No-op (nil) when there's no legacy list,
-// it's locked, or sha isn't in it — so it composes with deleteFileEvent to cover
+// it's locked, or sha isn't in it, so it composes with deleteFileEvent to cover
 // both formats.
 func (d *Dashboard) removeFromLegacyList(ctx context.Context, sess *session.Session, sha string) error {
 	d.mu.Lock()
@@ -300,11 +300,11 @@ func (d *Dashboard) removeFromLegacyList(ctx context.Context, sess *session.Sess
 // encryptedUploadNote turns a raw upload error into a clear result-row note,
 // translating the common case where a media-restricted server refuses an opaque
 // encrypted blob (encrypted files can only live on servers that accept arbitrary
-// uploads — the built-in store, or a Blossom server without a media allowlist).
+// uploads, the built-in store, or a Blossom server without a media allowlist).
 func encryptedUploadNote(err error) string {
 	low := strings.ToLower(err.Error())
 	if strings.Contains(low, "415") || strings.Contains(low, "unsupported media") {
-		return "rejected — accepts media types only, can’t store encrypted files"
+		return "rejected, accepts media types only, can’t store encrypted files"
 	}
 	return err.Error()
 }

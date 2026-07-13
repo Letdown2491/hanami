@@ -96,7 +96,7 @@ func (g *gzipResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return nil, nil, errors.New("gzip: underlying ResponseWriter is not a Hijacker")
 }
 
-// compressibleType reports whether a Content-Type is worth gzipping — text-ish
+// compressibleType reports whether a Content-Type is worth gzipping, text-ish
 // formats only. Binary types (images, video, fonts, octet-stream) are already
 // compressed, so gzip would burn CPU for nothing.
 func compressibleType(ct string) bool {

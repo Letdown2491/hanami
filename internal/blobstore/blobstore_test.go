@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// A traversal "sha" must never become a filesystem path — StoreBlob/LoadBlob/
+// A traversal "sha" must never become a filesystem path, StoreBlob/LoadBlob/
 // DeleteBlob reject anything that isn't 64-char lowercase hex.
 func TestStoreRejectsTraversalSHA(t *testing.T) {
 	dir := t.TempDir()

@@ -19,7 +19,7 @@ import (
 
 // Full Go client ↔ Go server loop, entirely in-process: boot the real hanami
 // Blossom server over httptest, then drive it with the Go client. Proves the
-// allowlist gate, upload/list/fetch, and the local-store fast-path — offline and
+// allowlist gate, upload/list/fetch, and the local-store fast-path, offline and
 // deterministic.
 func TestClientServerRoundTrip(t *testing.T) {
 	dir := t.TempDir()

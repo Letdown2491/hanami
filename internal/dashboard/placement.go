@@ -5,8 +5,8 @@ import "sync"
 // verifiedPlacement overlays HEAD-verified truth onto the /list-derived library
 // view. BUD-12 marks /list optional and unreliable, so a server can hold a blob
 // without listing it (under-report) or keep listing one it dropped (over-report).
-// Every HEAD hanami already performs — during a copy, a durability scrub, or
-// repair-on-read — records the ground truth here, and the library view corrects
+// Every HEAD hanami already performs, during a copy, a durability scrub, or
+// repair-on-read, records the ground truth here, and the library view corrects
 // its copy counts with it. In-memory and best-effort: it only ever makes counts
 // MORE accurate than /list alone, and refreshes whenever a blob is touched again.
 type verifiedPlacement struct {

@@ -13,7 +13,7 @@ import (
 
 const nip98Kind = 27235
 
-// NIP-07 sign-in is the HATEOAS signing dance from hext.js — zero project JS:
+// NIP-07 sign-in is the HATEOAS signing dance from hext.js, zero project JS:
 //
 //  1. The browser POSTs /nip07 (a plain helm h-post form).
 //  2. The server replies with H-Nostr-Sign + an unsigned NIP-98 template (below).
@@ -23,7 +23,7 @@ const nip98Kind = 27235
 // The server authors the event and the continuation URL; the browser only signs
 // the exact bytes it's handed. The key never touches this process.
 
-// signRequestBody marshals the template and escapes &, <, > as \uXXXX — the
+// signRequestBody marshals the template and escapes &, <, > as \uXXXX, the
 // "please sign" body flows through helm's HTML-oriented response processing,
 // which would otherwise corrupt the JSON the extension signs (hard obligation
 // from the hext.js wire contract).
@@ -93,7 +93,7 @@ func verifyNIP98(r *http.Request, body []byte) (string, bool) {
 }
 
 // NIP07Verify is the continuation: it receives the signed event, verifies it,
-// and — if the signer is a member — establishes the session. Non-members are
+// and, if the signer is a member, establishes the session. Non-members are
 // turned away (no read-only path). Redirects flow back through helm.
 func (d *Dashboard) NIP07Verify(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {

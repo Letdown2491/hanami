@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// Golden vector produced by Node's WebCrypto (subtle.encrypt, AES-256-GCM) —
+// Golden vector produced by Node's WebCrypto (subtle.encrypt, AES-256-GCM),
 // the exact code path that encrypted existing users' private blobs in the
 // TypeScript daemon. Decrypting it here proves the Go port is byte-for-byte
 // interoperable with data already on users' Blossom servers. Mirrors

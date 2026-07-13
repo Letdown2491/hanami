@@ -3,8 +3,8 @@ package dashboard
 import "html/template"
 
 // iconFuncs exposes a few inline SVG glyphs to the library template so the
-// action bar reads as line-art (currentColor, 1.4px strokes) rather than emoji
-// — quieter, and consistent across platforms. Pure markup, no client JS.
+// action bar reads as line-art (currentColor, 1.4px strokes) rather than emoji:
+// quieter, and consistent across platforms. Pure markup, no client JS.
 var iconFuncs = template.FuncMap{
 	"icoEye": func() template.HTML {
 		return svg(`<path d="M1 8s2.6-4.5 7-4.5S15 8 15 8s-2.6 4.5-7 4.5S1 8 1 8Z"/><circle cx="8" cy="8" r="1.9"/>`)
@@ -15,7 +15,7 @@ var iconFuncs = template.FuncMap{
 	"icoDots": func() template.HTML {
 		return svg(`<circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/>`)
 	},
-	// Toolbar glyphs — same 16px line-art frame as the action bar, replacing the
+	// Toolbar glyphs, same 16px line-art frame as the action bar, replacing the
 	// old unicode symbols (▦ ☰ ⇅ ＋ ↑) so the header matches the rest of the app.
 	"icoGrid": func() template.HTML {
 		return svg(`<rect x="2.3" y="2.3" width="4.5" height="4.5" rx="1"/><rect x="9.2" y="2.3" width="4.5" height="4.5" rx="1"/><rect x="2.3" y="9.2" width="4.5" height="4.5" rx="1"/><rect x="9.2" y="9.2" width="4.5" height="4.5" rx="1"/>`)
@@ -23,7 +23,7 @@ var iconFuncs = template.FuncMap{
 	"icoList": func() template.HTML {
 		return svg(`<path d="M5.5 4h8.4M5.5 8h8.4M5.5 12h8.4"/><circle cx="2.7" cy="4" r=".55" fill="currentColor" stroke="none"/><circle cx="2.7" cy="8" r=".55" fill="currentColor" stroke="none"/><circle cx="2.7" cy="12" r=".55" fill="currentColor" stroke="none"/>`)
 	},
-	// Directional sort glyphs — an arrow plus size-graded bars, so the button
+	// Directional sort glyphs, an arrow plus size-graded bars, so the button
 	// itself shows which way the list is ordered (ascending / descending).
 	"icoSortAsc": func() template.HTML {
 		return svg(`<path d="M4.3 12.8V3.6M4.3 3.6 2.2 5.7M4.3 3.6l2.1 2.1"/><path d="M9 5h2M9 8h3.2M9 11h4.6"/>`)
@@ -47,7 +47,7 @@ var iconFuncs = template.FuncMap{
 		return svg(`<circle cx="8" cy="8" r="2"/><path d="M8 1.9v1.5M8 12.6v1.5M14.1 8h-1.5M3.4 8H1.9M12.3 3.7l-1.1 1.1M4.8 11.2l-1.1 1.1M12.3 12.3l-1.1-1.1M4.8 4.8 3.7 3.7"/>`)
 	},
 	// The empty-state mark: an ensō (円相), the single open brush circle of zen
-	// sumi-e — the app's own visual world, standing in for "nothing here yet."
+	// sumi-e, the app's own visual world, standing in for "nothing here yet."
 	// Its own viewBox/scale (CSS sizes it); the gap sits at the top.
 	"icoEnso": func() template.HTML {
 		return template.HTML(`<svg viewBox="0 0 100 100" width="80" height="80" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" aria-hidden="true"><path d="M58 10.8 A40 40 0 1 1 42 10.8"/></svg>`)

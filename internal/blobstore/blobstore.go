@@ -3,7 +3,7 @@
 // plus the descriptor metadata that /list returns) is persisted as JSON at
 // <dir>/index.json. The Store both implements khatru/blossom.BlobIndex and
 // supplies the StoreBlob/LoadBlob/DeleteBlob byte operations the BlossomServer
-// calls — the two halves khatru keeps separate (metadata vs. bytes).
+// calls, the two halves khatru keeps separate (metadata vs. bytes).
 //
 // This is deliberately filesystem-first to match hanami's design: a blob is
 // identified by its sha256 and dedupes for free. A future revision can swap the
@@ -25,7 +25,7 @@ import (
 
 // validSHA reports whether s is a 64-char lowercase-hex content address. Every
 // byte operation gates on it so a traversal string (e.g. "../../etc/cron.d/x")
-// can never become a filesystem path via blobPath — defense in depth behind the
+// can never become a filesystem path via blobPath, defense in depth behind the
 // handlers' own isSHA256 checks, and the backstop for shas that arrive from a
 // remote server's /list response (which the dashboard handlers don't pre-validate).
 func validSHA(s string) bool {
@@ -131,7 +131,7 @@ type StoredBlob struct {
 	Owners   []string
 }
 
-// All returns every stored blob, newest first — the dashboard's in-process read
+// All returns every stored blob, newest first, the dashboard's in-process read
 // of the local store (the torii "dashboard reads the store directly" pattern).
 func (s *Store) All() []StoredBlob {
 	s.mu.RLock()

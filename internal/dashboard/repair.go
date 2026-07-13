@@ -79,7 +79,7 @@ func humanAgo(d time.Duration) string {
 }
 
 // repairOne tops a single blob up toward target across reachable servers + the
-// built-in store, adding copies on the highest-priority servers first — BUD-03
+// built-in store, adding copies on the highest-priority servers first, BUD-03
 // orders the user's server list most-reliable-first, and `up` preserves that
 // order, so the loop fills the best servers before the rest.
 //
@@ -87,7 +87,7 @@ func humanAgo(d time.Duration) string {
 // ones. A copy on a server advertising an imminent Sunset is deliberately left
 // out of it.Servers (though it stays in sources), so a blob that's "on 3 servers
 // but one is expiring" reads as 2 durable copies and gets topped up before the
-// expiring copy drops. sources is every server that holds the blob right now —
+// expiring copy drops. sources is every server that holds the blob right now,
 // valid to pull bytes from, expiring or not, since it's still serving until it
 // expires. Returns true if it added at least one copy.
 func (d *Dashboard) repairOne(ctx context.Context, sess *session.Session, it *library.Item, sources, up []string, target int) bool {
@@ -121,7 +121,7 @@ func (d *Dashboard) repairOne(ctx context.Context, sess *session.Session, it *li
 		if added >= need {
 			break
 		}
-		// Skip servers that already hold it — whether it's a durable copy
+		// Skip servers that already hold it, whether it's a durable copy
 		// (it.Servers) or a still-serving expiring one (sources).
 		if slices.Contains(it.Servers, srv) || slices.Contains(sources, srv) {
 			continue

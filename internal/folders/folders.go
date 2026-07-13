@@ -21,7 +21,7 @@ import (
 const (
 	// FolderKind is the NIP-51 addressable list kind folders ride on.
 	FolderKind = 30000
-	// FolderPrefix is the on-wire d-tag prefix. DO NOT rename — it identifies
+	// FolderPrefix is the on-wire d-tag prefix. DO NOT rename, it identifies
 	// existing folders on relays and is shared with the Bloom client.
 	FolderPrefix = "bloom-folder:"
 	rootID       = FolderPrefix + "__root__"
@@ -42,7 +42,7 @@ type Folder struct {
 	Files      []FolderFile
 	Visibility string // "public" | "private"
 	// Raw is the source event, kept so edits (rename/move) republish a modified
-	// copy of the *original* tags — preserving folder/share-policy and any other
+	// copy of the *original* tags, preserving folder/share-policy and any other
 	// tags the parser doesn't model. nil for synthesised folders.
 	Raw *nostr.Event
 }

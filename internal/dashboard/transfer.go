@@ -37,7 +37,7 @@ type transferData struct {
 
 // uploadRefreshHref builds the page-1 partial URL for the view the upload came
 // from (its "back" field), so the result modal can refresh the grid + counts in
-// place once it appears — showing the newly-uploaded file.
+// place once it appears, showing the newly-uploaded file.
 func uploadRefreshHref(r *http.Request) string {
 	back := backOf(r)
 	if strings.Contains(back, "?") {
@@ -91,7 +91,7 @@ func (d *Dashboard) Copy(w http.ResponseWriter, r *http.Request) {
 
 // Mirror copies a blob to the chosen destinations (BUD-04 for servers; an
 // in-process pull for the built-in store), then renders per-target results in
-// the same modal — no full-page navigation.
+// the same modal, no full-page navigation.
 func (d *Dashboard) Mirror(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSigner(w, "copy")
 	if !ok {
@@ -161,7 +161,7 @@ func (d *Dashboard) Mirror(w http.ResponseWriter, r *http.Request) {
 
 // replicateTo makes a real, HEAD-verified copy of a blob onto target. It first
 // tries the cheap BUD-04 mirror (target pulls from a source URL it can reach),
-// then verifies with HEAD — because many servers 200 a /mirror request without
+// then verifies with HEAD, because many servers 200 a /mirror request without
 // ever storing the blob (and /list can under-report a blob that IS there). If it
 // hasn't landed, it falls back to fetching the bytes and doing a full BUD-02
 // upload, then verifies again. Returns nil only when a HEAD confirms the blob is

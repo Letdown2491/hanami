@@ -210,7 +210,7 @@ func TestUploadHonorsTargetSelection(t *testing.T) {
 
 	data := []byte("selective replication 🌸")
 	sha := blossom.SHA256Hex(data)
-	// Choose only url1 — not the built-in store, not url2.
+	// Choose only url1, not the built-in store, not url2.
 	body, ctype := multipartUpload(t, "note.txt", "text/plain", data, map[string][]string{
 		"tsel":   {"1"},
 		"target": {url1},

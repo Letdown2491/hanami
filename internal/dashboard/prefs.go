@@ -5,7 +5,7 @@ import (
 	"net/url"
 )
 
-// uiPrefs are the browsing defaults — view mode, sort field, direction — kept in
+// uiPrefs are the browsing defaults, view mode, sort field, direction, kept in
 // a cookie so the library opens the way you last left it (sticky, per-browser,
 // like the theme). URL params always override; an explicit param also updates
 // the cookie so the choice sticks.

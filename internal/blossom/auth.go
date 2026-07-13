@@ -2,7 +2,7 @@
 // servers (list, upload, delete, fetch) as a generic client, plus a local
 // fast-path that reads blobs straight from the built-in store in-process. It is
 // the counterpart to the server half (which uses khatru/blossom); this package
-// never imports it — the two only meet over the wire, keeping the client
+// never imports it, the two only meet over the wire, keeping the client
 // honestly generic against any Blossom server.
 package blossom
 
@@ -37,7 +37,7 @@ var authContent = map[string]string{
 // also carry the blob hash in `x`. Ports src/blossom/auth.ts.
 //
 // Encoding note: BUD-11's text says the token MUST be Base64url without padding,
-// but that is ahead of the reference stack — khatru's server (which hanami runs)
+// but that is ahead of the reference stack, khatru's server (which hanami runs)
 // decodes with StdEncoding, and hzrd149's blossom-client-sdk emits StdEncoding.
 // Standard base64 is therefore the universally-accepted form; a Base64url token
 // is rejected by khatru-based servers. We deliberately match the deployed

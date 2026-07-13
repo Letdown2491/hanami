@@ -43,7 +43,7 @@ body{min-height:100%;overflow:auto;background:var(--panel-2);padding:1.6rem}
 .vt-sort::-webkit-details-marker{display:none}
 .sortmenu[open] .vt-sort{background:var(--panel-2);color:var(--text)}
 /* collapsible search: a magnifier that expands to an input on focus (or when a
-   query is active). Pure CSS — :focus-within + a server-set .open class, no JS. */
+   query is active). Pure CSS, :focus-within + a server-set .open class, no JS. */
 .tb-search{display:inline-flex}
 .tb-search-btn{display:inline-flex;align-items:center;gap:.2rem;height:31px;padding:0 .5rem;cursor:text;
   border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--muted)}
@@ -61,7 +61,7 @@ body{min-height:100%;overflow:auto;background:var(--panel-2);padding:1.6rem}
   padding:.32rem .78rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);white-space:nowrap}
 .tb-btn svg{width:15px;height:15px}
 .tb-btn:hover{background:var(--panel-2);border-color:var(--muted)}
-/* Upload is the toolbar's one primary action — accent-filled, labeled. */
+/* Upload is the toolbar's one primary action, accent-filled, labeled. */
 .tb-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .tb-btn.primary:hover{background:var(--accent);border-color:var(--accent);color:#fff;filter:brightness(1.08)}
 summary.tb-btn{list-style:none}
@@ -115,7 +115,7 @@ a.sb-item:hover{background:var(--panel-2);text-decoration:none}
 /* main scroll area */
 .main{flex:1;overflow-y:auto;padding:1.3rem 1.4rem 3rem}
 
-/* themed scrollbars — thin floating pills, sumi ink, adapt to light/dark */
+/* themed scrollbars, thin floating pills, sumi ink, adapt to light/dark */
 .main,.sidebar,body{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .main::-webkit-scrollbar,.sidebar::-webkit-scrollbar,body::-webkit-scrollbar{width:12px;height:12px}
 .main::-webkit-scrollbar-track,.sidebar::-webkit-scrollbar-track,body::-webkit-scrollbar-track{background:transparent}
@@ -156,14 +156,14 @@ a.sb-item:hover{background:var(--panel-2);text-decoration:none}
 /* an unnamed file shows its hash id as a clearly-secondary mono label, not a title */
 .cardname.unnamed{font-family:var(--mono);font-size:.76rem;color:var(--muted);letter-spacing:.01em;
   -webkit-line-clamp:1;line-clamp:1}
-/* copy count lives here for every card; color (+ a leading dot) encodes health —
+/* copy count lives here for every card; color (+ a leading dot) encodes health,
    one durability signal, never a second corner badge */
 .cardmeta .sep{opacity:.4;margin:0 .12rem}
 .cardmeta .cnt{color:var(--muted);white-space:nowrap}
 .cardmeta .cnt.h-atrisk{color:var(--warn)}
 .cardmeta .cnt.h-critical,.cardmeta .cnt.h-missing{color:var(--accent)}
 .list .nm-t.unnamed{font-family:var(--mono);font-size:.82rem;color:var(--muted)}
-/* encrypted (private) indicator — a small line-art lock in the meta line */
+/* encrypted (private) indicator, a small line-art lock in the meta line */
 .enc{display:inline-flex;align-items:center;color:var(--accent)}
 .cardmeta .enc{vertical-align:-2px;margin-left:.3rem}
 .cardmeta .enc svg{width:11px;height:11px}
@@ -173,7 +173,7 @@ a.sb-item:hover{background:var(--panel-2);text-decoration:none}
 .cell{position:relative;display:flex;flex-direction:column}
 .cell .card{flex:1;cursor:pointer}
 
-/* a single ⋯ menu per item — always visible, identical on desktop and touch */
+/* a single ⋯ menu per item, always visible, identical on desktop and touch */
 .cmenu{position:relative;display:inline-flex}
 .cmenu-btn{width:26px;height:26px;padding:0;border:none;border-radius:7px;background:none;color:var(--muted);
   cursor:pointer;display:inline-flex;align-items:center;justify-content:center;list-style:none;transition:background .12s,color .12s}
@@ -188,13 +188,13 @@ a.sb-item:hover{background:var(--panel-2);text-decoration:none}
 
 /* Action menu. It must escape .main's overflow clip (a plain absolute dropdown
    can't), so it's position:fixed. A transparent full-viewport layer catches the
-   next click to dismiss (via the summary toggle) and blocks click-through — no
+   next click to dismiss (via the summary toggle) and blocks click-through, no
    dimming, so it reads as a context menu, not a modal. */
 .cmenu[open]>.cmenu-btn::after{content:"";position:fixed;inset:0;z-index:60}
 .ab-menu{position:fixed;z-index:61;min-width:210px;max-width:92vw;display:flex;flex-direction:column;padding:.4rem;
   background:var(--panel);border:1px solid var(--line);border-radius:12px;
   box-shadow:0 18px 48px -14px rgba(0,0,0,.55);text-align:left}
-/* Fallback (no anchor positioning): centre it — unclipped but detached. */
+/* Fallback (no anchor positioning): centre it, unclipped but detached. */
 .ab-menu{left:50%;top:50%;transform:translate(-50%,-50%)}
 /* Modern: pin it to the ⋯ button so it's clearly attached to that file, still
    fixed so it can't be clipped, flipping up/left only at the viewport edge.
@@ -262,7 +262,7 @@ summary.upbtn::-webkit-details-marker{display:none}
 .badge{font-family:var(--mono);font-size:.68rem;color:var(--muted);border:1px solid var(--line);border-radius:20px;padding:.05rem .5rem;white-space:nowrap}
 .badge.lock{color:var(--accent);border-color:var(--accent)}
 
-/* durability health — a dot shown only when a file is below target */
+/* durability health, a dot shown only when a file is below target */
 .hdot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:0 0 auto;vertical-align:middle}
 .hdot.h-atrisk{background:var(--warn)}
 .hdot.h-critical{background:var(--accent)}
@@ -398,10 +398,10 @@ label.xfer-row:hover{background:var(--panel-2)}
 .pager .pg{color:var(--muted)}
 .pager .off{color:var(--line)}
 
-/* empty state — an invitation, not an error */
+/* empty state, an invitation, not an error */
 .empty-fold{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
   color:var(--muted);padding:4rem 1rem 4.5rem;gap:.5rem}
-/* the ensō brush mark — a quiet cinnabar focal point */
+/* the ensō brush mark, a quiet cinnabar focal point */
 .empty-mark{color:var(--accent);opacity:.55;line-height:0;margin-bottom:.5rem}
 .empty-mark svg{width:78px;height:78px}
 .empty-fold .big{font-family:var(--serif);font-size:1.5rem;color:var(--text);letter-spacing:-.01em}
@@ -415,13 +415,13 @@ label.xfer-row:hover{background:var(--panel-2)}
 @keyframes enso{to{stroke-dashoffset:0}}
 
 /* seal line (status bar): counts on the left, durability + freshness on the
-   right. Purely informational now — settings/sign-out moved to the header gear. */
+   right. Purely informational now, settings/sign-out moved to the header gear. */
 .sealline{flex:0 0 auto;display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.42rem 1rem;
   border-top:1px solid var(--line);background:var(--panel);font-family:var(--mono);font-size:.72rem;color:var(--muted)}
 .seal-count{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sealid{display:flex;align-items:center;gap:.8rem;flex:0 0 auto}
 .seal-fresh{color:var(--muted);opacity:.85}
-/* durability status: a compact distribution meter + a severity-led label —
+/* durability status: a compact distribution meter + a severity-led label,
    "N at risk of loss" (single-copy files) reads as an action, not an abstract
    "3% protected". Whole thing links to the check-&-repair panel. */
 .dura-foot{display:inline-flex;align-items:center;gap:.45rem;color:var(--muted)}
@@ -441,11 +441,11 @@ label.xfer-row:hover{background:var(--panel-2)}
 }
 
 /* Loading feedback. helm.js sets [data-h-busy] on <html> for the duration of any
-   user-initiated request (click/submit) and clears it when done — it excludes
+   user-initiated request (click/submit) and clears it when done, it excludes
    background triggers (every-poll, intersect scroll), so this fires only for real
    actions: copy, delete, move, rename, upload, folder ops, and page navigation. */
 
-/* Layer 1 — a thin terracotta ink-sweep across the top edge of the window. */
+/* Layer 1, a thin terracotta ink-sweep across the top edge of the window. */
 .finder::before{content:"";position:absolute;inset-block-start:0;inset-inline:0;height:2px;z-index:80;
   pointer-events:none;opacity:0;transition:opacity .25s ease;
   background:linear-gradient(90deg,transparent,var(--accent) 40%,var(--accent) 60%,transparent);
@@ -453,7 +453,7 @@ label.xfer-row:hover{background:var(--panel-2)}
 html[data-h-busy] .finder::before{opacity:1;animation:h-sweep 1.05s ease-in-out infinite}
 @keyframes h-sweep{from{background-position:-40% 0}to{background-position:140% 0}}
 
-/* Layer 2 — modal primary buttons carry an inline spinner while a request runs
+/* Layer 2, modal primary buttons carry an inline spinner while a request runs
    (the modal covers the top bar, so the action button itself shows progress). */
 html[data-h-busy] .btn-go,html[data-h-busy] .btn-go2{color:transparent!important;pointer-events:none;position:relative}
 html[data-h-busy] .btn-go::after,html[data-h-busy] .btn-go2::after{content:"";position:absolute;inset:0;margin:auto;

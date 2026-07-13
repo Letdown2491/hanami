@@ -112,7 +112,7 @@ func (d *Dashboard) recordMigrate(kind string) {
 // legacyToMigrate returns the private files that don't yet have a kind:30064
 // event. It reuses the already-decrypted merged list from cachedView (the same
 // one the library renders, so no fresh/flaky bunker decrypt) and subtracts the
-// shas that already have a new-format event — leaving exactly the legacy-only
+// shas that already have a new-format event, leaving exactly the legacy-only
 // files to republish. errMsg is set when the list can't be read (locked).
 func (d *Dashboard) legacyToMigrate(ctx context.Context, sess *session.Session) ([]privatelist.PrivateEntry, string) {
 	_, priv, _ := d.cachedView(ctx, sess)
@@ -136,7 +136,7 @@ func (d *Dashboard) legacyToMigrate(ctx context.Context, sess *session.Session) 
 	return out, ""
 }
 
-// ciphertextReachable reports whether a blob can be fetched — from the built-in
+// ciphertextReachable reports whether a blob can be fetched, from the built-in
 // store or any reachable server (the entry's + the session's). Used to skip
 // legacy files whose encrypted bytes are gone before minting a dead reference.
 func (d *Dashboard) ciphertextReachable(ctx context.Context, sess *session.Session, sha string, servers []string) bool {

@@ -46,7 +46,7 @@ func hostAllowed(hostport string, allowed map[string]bool) bool {
 		return false
 	}
 	if net.ParseIP(host) != nil {
-		return true // direct IP access — not a DNS-rebinding vector
+		return true // direct IP access, not a DNS-rebinding vector
 	}
 	return allowed[host]
 }
@@ -55,7 +55,7 @@ func hostAllowed(hostport string, allowed map[string]bool) bool {
 // same-origin. The daemon has no per-request auth token, so an attacker page the
 // operator visits could otherwise auto-submit a form to the loopback/Tailscale
 // port and act as the operator. Browser requests must carry a same-origin Origin
-// (or a same-origin Referer as a fallback — kept alive by Referrer-Policy:
+// (or a same-origin Referer as a fallback, kept alive by Referrer-Policy:
 // same-origin). The Blossom wire protocol authenticates every mutating request
 // with a BUD-11 `Authorization: Nostr …` header and isn't reachable by a CSRF
 // form, so it is exempt.
@@ -63,7 +63,7 @@ func csrfGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace:
-			// safe methods — no state change
+			// safe methods, no state change
 		default:
 			if !sameOriginRequest(r) {
 				http.Error(w, "cross-origin request blocked", http.StatusForbidden)
@@ -78,7 +78,7 @@ func csrfGuard(next http.Handler) http.Handler {
 // BUD-11-authenticated Blossom wire call).
 func sameOriginRequest(r *http.Request) bool {
 	if strings.HasPrefix(r.Header.Get("Authorization"), "Nostr ") {
-		return true // Blossom wire client — per-request signed auth, not CSRF-able
+		return true // Blossom wire client, per-request signed auth, not CSRF-able
 	}
 	if o := r.Header.Get("Origin"); o != "" {
 		return urlHost(o) == r.Host

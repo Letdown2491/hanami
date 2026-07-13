@@ -11,7 +11,7 @@ import (
 
 const testSHA = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 
-// identity "decrypt" — the reference event's content IS the plaintext payload.
+// identity "decrypt", the reference event's content IS the plaintext payload.
 func identity(_, c string) (string, error) { return c, nil }
 
 func TestDecodeFileEvent(t *testing.T) {

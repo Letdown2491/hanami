@@ -47,7 +47,7 @@ func (d *Dashboard) clearSessionCookie(w http.ResponseWriter) {
 	})
 }
 
-// requestIsHTTPS reports whether the external connection is HTTPS — directly, or
+// requestIsHTTPS reports whether the external connection is HTTPS, directly, or
 // via X-Forwarded-Proto from a trusted proxy (Caddy on loopback, or a configured
 // trusted_proxies entry). Drives the cookie Secure flag.
 func (d *Dashboard) requestIsHTTPS(r *http.Request) bool {

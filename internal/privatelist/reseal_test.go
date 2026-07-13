@@ -3,7 +3,7 @@ package privatelist
 import "testing"
 
 // Re-sealing a v3 (Argon2id) envelope must keep it v3 and stay decryptable with
-// the same derived key — regression for the silent v3→v2/iter=0 downgrade.
+// the same derived key, regression for the silent v3→v2/iter=0 downgrade.
 func TestReencryptPreservesV3(t *testing.T) {
 	pass := "correct horse battery staple"
 	orig, err := EncryptEnvelopeV3(`{"version":1,"entries":[]}`, pass)

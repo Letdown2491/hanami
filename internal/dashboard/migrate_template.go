@@ -27,7 +27,7 @@ const migrateModalHTML = `
     {{if .Pending}}
     <div class="modal-note">{{.Pending}} file{{if ne .Pending 1}}s{{end}} can move to the new per-file format (kind 30064). Files whose encrypted bytes can't be fetched are skipped. Your legacy list is left untouched.</div>
     {{else if not .Status.Done}}
-    <div class="modal-note">Nothing to migrate — your private files are already on the new format.</div>
+    <div class="modal-note">Nothing to migrate, your private files are already on the new format.</div>
     {{end}}
   {{end}}
 

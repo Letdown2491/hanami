@@ -1,8 +1,8 @@
-// Package markdown is a small, owned CommonMark-subset renderer — a Go port of
+// Package markdown is a small, owned CommonMark-subset renderer, a Go port of
 // the parser in satori-hateoas (src/nostr/markdown.ts), kept dependency-free on
 // purpose. It handles headings, paragraphs, lists, blockquotes, fenced code,
 // rules, and inline bold/italic/code/links/autolinks; unknown syntax degrades to
-// plain text. Everything is HTML-escaped — the only raw tag honored is a bare
+// plain text. Everything is HTML-escaped, the only raw tag honored is a bare
 // <br>. Images are rendered as inert alt text (never an <img>), so a preview
 // never fetches a remote host.
 package markdown
@@ -234,7 +234,7 @@ func has(m []int, n int) bool {
 }
 
 // writeLink emits an anchor with a scheme-guarded href (only http/https/mailto/
-// relative survive; anything else — javascript:, data: — degrades to plain text).
+// relative survive; anything else, javascript:, data:, degrades to plain text).
 func writeLink(b *strings.Builder, text, href string) {
 	if !safeHref(href) {
 		b.WriteString(html.EscapeString(text))
@@ -262,7 +262,7 @@ func writeInertImage(b *strings.Builder, alt string) {
 // safeHref reports whether an href may be emitted as a link. Only http/https/
 // mailto and scheme-relative URLs pass; anything else (javascript:, data:, …) is
 // rejected. Leading/embedded C0 control bytes and whitespace are stripped before
-// the scheme is read, because browsers ignore them when resolving a scheme — so
+// the scheme is read, because browsers ignore them when resolving a scheme, so
 // "\x01\x02javascript:" must not slip past as a "relative" URL.
 func safeHref(href string) bool {
 	h := stripControl(href)

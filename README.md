@@ -1,40 +1,40 @@
 # hanami
 
-A self-hosted **Blossom server with a UI on top** — and a generic client for
+A self-hosted **Blossom server with a UI on top**: and a generic client for
 *any* Blossom server. One Go binary: run your own content-addressed blob store
 for a trusted group of npubs, and browse your blobs across every server you
 declare, from a server-rendered interface.
 
 Sibling to [torii](https://github.com/Letdown2491) ("a relay with a UI on top"):
-same shape, same sumi-e identity, same stances — **keyless** (your nsec never
+same shape, same sumi-e identity, same stances, **keyless** (your nsec never
 touches the daemon), private-by-default, thin, dependency-light, ~zero JS.
 
 ## What it does
 
-- **Built-in Blossom server** — `khatru/blossom` over a content-addressed
+- **Built-in Blossom server**: `khatru/blossom` over a content-addressed
   filesystem store, gated to a trusted allowlist of npubs (BUD-01/02/04:
   upload / get / list / delete / mirror). The same module [haven](https://github.com/bitvora/haven)
   runs in production.
-- **Keyless sign-in** — a NIP-07 browser extension (Alby, nos2x, …) or a NIP-46
+- **Keyless sign-in**: a NIP-07 browser extension (Alby, nos2x, …) or a NIP-46
   bunker; your key never touches the daemon. Single-owner: only the configured
   `owner_npub` may sign into the dashboard. The session **persists** across
   restarts and reconnects without re-approval.
-- **Cross-server library** — lists your blobs across every server in your
+- **Cross-server library**: lists your blobs across every server in your
   `kind-10063` list, deduped by hash, each showing **where it lives** (local
   and/or how many servers), corrected with HEAD-verified placement. The built-in
   store is folded in in-process.
-- **Folders** (NIP-51 `bloom-folder:` lists) — create, rename, move, and
+- **Folders** (NIP-51 `bloom-folder:` lists): create, rename, move, and
   recursively delete (NIP-09), with drill-down navigation and a folder-tree move
   picker. **Private files** are encrypted on your device before upload (the
   server only ever stores ciphertext); passphrase- or NIP-44-unlock, and
   decrypt-and-serve with Range support for media seeking.
-- **Upload / delete / bulk actions** — store on the built-in server and
+- **Upload / delete / bulk actions**: store on the built-in server and
   replicate to your declared servers via your signer; multi-select for batch
   delete, copy, move, and zip download.
-- **Durability** — keep every file on at least N locations; a HEAD-verified
+- **Durability**: keep every file on at least N locations; a HEAD-verified
   check-&-repair scrub adds copies to under-replicated files, with an
   at-a-glance "N at risk of loss" status.
-- **Inline preview** — images (proxied, resized thumbnails) and text / Markdown
+- **Inline preview**: images (proxied, resized thumbnails) and text / Markdown
   / code, rendered with an owned CommonMark-subset renderer (no extra
   dependencies).
 
@@ -79,17 +79,17 @@ allow_public_reads = true
 redundancy_target = 3
 ```
 
-- **`owner_npub`** — the single operator who can sign into the dashboard. Only
+- **`owner_npub`**: the single operator who can sign into the dashboard. Only
   this key is accepted; everyone else is turned away. Also implicitly a member.
-- **`members`** — additional npubs allowed to upload/delete/list on the built-in
+- **`members`**: additional npubs allowed to upload/delete/list on the built-in
   Blossom server over the wire (BUD-11). Empty = owner-only.
-- **`allow_public_reads`** — when `false`, `GET /<sha>` is member-gated too
+- **`allow_public_reads`**: when `false`, `GET /<sha>` is member-gated too
   (a fully private instance). Blobs are content-addressed, so public reads are
   the common default.
-- **`redundancy_target`** — keep each file on at least this many locations
+- **`redundancy_target`**: keep each file on at least this many locations
   (built-in store + declared servers); drives the durability status and repair.
 - For a public instance set `allowed_hosts` and `trusted_proxies` and put it
-  behind a TLS-terminating reverse proxy — see
+  behind a TLS-terminating reverse proxy, see
   [deploy/PUBLIC-DEPLOYMENT.md](deploy/PUBLIC-DEPLOYMENT.md). Otherwise bind to
   loopback and reach it over Tailscale/Tor.
 
@@ -102,7 +102,7 @@ internal/
   blobstore           content-addressed filesystem store + BlobIndex
   dashboard           server-rendered UI (sumi-e), embeds helm.js
   session             single-user sign-in; bunker/npub; persistence; lazy discovery
-  signer              Signer interface — LocalSigner + NIP-46 BunkerSigner
+  signer              Signer interface, LocalSigner + NIP-46 BunkerSigner
   blossom             client: BUD-11 auth, list/upload/delete, FetchBlob (local fast-path + healing)
   library             cross-server assembly (dedupe by hash, replication tracking)
   discovery           NIP-65 relays + kind-10063 servers + profile
@@ -125,7 +125,7 @@ go test -race ./...    # data-race check (hanami's own code)
 
 The crypto is vector-verified: private-blob and passphrase-envelope decryption
 run against golden vectors produced by WebCrypto, and NIP-44 runs the official
-paulmillr/nip44 reference set — so the on-wire formats stay byte-compatible with
+paulmillr/nip44 reference set, so the on-wire formats stay byte-compatible with
 existing data.
 
 ## History

@@ -60,7 +60,7 @@ func TestSignInPageWhenSignedOut(t *testing.T) {
 }
 
 // Signed in (read-only, no remote servers): "/" renders the library with the
-// local store's blobs, marked local. No network — servers list is empty.
+// local store's blobs, marked local. No network, servers list is empty.
 func TestLibraryViewWhenSignedIn(t *testing.T) {
 	sessions := session.NewManager(func(ctx context.Context, pk string) ([]string, []string) { return nil, nil })
 	d, store := testDash(t, sessions)
@@ -147,7 +147,7 @@ func TestLogoutClearsSession(t *testing.T) {
 		t.Errorf("logout status = %d, want 303", rec.Code)
 	}
 
-	// GET must not mutate — it's CSRF-triggerable via <img src>.
+	// GET must not mutate, it's CSRF-triggerable via <img src>.
 	sessions.Adopt(&session.Session{Pubkey: pk})
 	rec = httptest.NewRecorder()
 	d.Logout(rec, httptest.NewRequest(http.MethodGet, "/logout", nil))

@@ -1,6 +1,6 @@
 // Progressive enhancement via delegated listeners, so the Content-Security-Policy
 // can forbid inline script entirely (no `on*=` attributes anywhere). Everything
-// here is a nicety — the app works without it.
+// here is a nicety, the app works without it.
 (function () {
   // Select-all when focusing a read-only field (a copy affordance for the
   // Direct URL / Blossom link / npub inputs). focus doesn't bubble → capture.

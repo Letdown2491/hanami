@@ -8,7 +8,7 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 )
 
-// PublicFileKind is the addressable per-file "public file reference" event — the
+// PublicFileKind is the addressable per-file "public file reference" event, the
 // plaintext twin of FileKind (kind:30064) defined in docs/private-files.md. It
 // carries a file's NIP-94 metadata (name, type, size, dim, alt, placement) in
 // plaintext tags, keyed by the blob hash (`d = x`), so any file can be renamed
@@ -29,7 +29,7 @@ type FileMeta struct {
 }
 
 // FetchPublicFiles returns the pubkey's current public-file reference events,
-// decoded — the newest event per d-tag with NIP-09 deletions applied. Unlike the
+// decoded, the newest event per d-tag with NIP-09 deletions applied. Unlike the
 // private twin these need no decrypt (plaintext tags), so they are decoded
 // inline without an event-ID cache.
 func FetchPublicFiles(ctx context.Context, pool *nostr.SimplePool, relays []string, pubkey string) []FileMeta {

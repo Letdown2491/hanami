@@ -55,14 +55,14 @@ func (d *Dashboard) persistDurability() {
 // copies it has (declared servers + the built-in store) against the redundancy
 // target, so silent rot on a churned server surfaces as a health signal instead
 // of a 404 you discover by clicking. The repair loop (see repair.go) acts on the
-// same buckets. This is pure Blossom placement accounting — no events, no
+// same buckets. This is pure Blossom placement accounting, no events, no
 // registry: "how many copies" is re-derived from the cross-server listing hanami
 // already fetches each render.
 
 const (
 	healthHealthy  = "healthy"  // ≥ target copies
 	healthAtRisk   = "atrisk"   // more than one copy, but below target
-	healthCritical = "critical" // a single copy — one churn from loss
+	healthCritical = "critical" // a single copy, one churn from loss
 	healthMissing  = "missing"  // no live copy found (recoverable only if local)
 )
 

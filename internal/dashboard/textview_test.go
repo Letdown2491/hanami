@@ -79,7 +79,7 @@ func TestTextViewMarkdownRenders(t *testing.T) {
 	}
 }
 
-// A private (encrypted) text file is decrypted in-place and rendered — the
+// A private (encrypted) text file is decrypted in-place and rendered, the
 // ciphertext never reaches the output.
 func TestTextViewPrivateDecrypts(t *testing.T) {
 	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })

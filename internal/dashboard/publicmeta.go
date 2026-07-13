@@ -25,7 +25,7 @@ func imageDim(body []byte) string {
 }
 
 // publishPublicMeta writes (or replaces) a file's kind:30065 public reference
-// event (docs/private-files.md) — the addressable, plaintext-tagged carrier of a
+// event (docs/private-files.md), the addressable, plaintext-tagged carrier of a
 // public file's name and NIP-94 metadata. `d = x = sha`, so a rename or a
 // placement change replaces in place. No-op error when there's no signer.
 func (d *Dashboard) publishPublicMeta(ctx context.Context, sess *session.Session, m privatelist.FileMeta) error {

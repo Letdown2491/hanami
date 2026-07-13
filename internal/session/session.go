@@ -1,4 +1,4 @@
-// Package session holds hanami's single-user sign-in state — the one in-memory
+// Package session holds hanami's single-user sign-in state, the one in-memory
 // session the daemon serves (matching the TypeScript daemon's model: one user,
 // no cookies). A session is either read-only (an npub, no signer) or signing
 // (a NIP-46 bunker). On connect it discovers the user's Blossom servers so the
@@ -115,7 +115,7 @@ func (m *Manager) Current() *Session {
 }
 
 // ForRequest returns a snapshot of the active session only when r carries the
-// matching session cookie — the per-request authentication gate. A missing or
+// matching session cookie, the per-request authentication gate. A missing or
 // mismatched cookie yields nil, even though a session exists server-side.
 func (m *Manager) ForRequest(r *http.Request) *Session {
 	c, err := r.Cookie(CookieName)
@@ -175,7 +175,7 @@ func (m *Manager) SetRelays(relays []string) {
 }
 
 // discoverAsync resolves the pubkey's servers in the background and folds them
-// into the current session — so sign-in and startup never block on relays.
+// into the current session, so sign-in and startup never block on relays.
 func (m *Manager) discoverAsync(pubkey string) {
 	done := make(chan struct{})
 	m.mu.Lock()
@@ -302,7 +302,7 @@ func (m *Manager) Restore(ctx context.Context, pool *nostr.SimplePool) error {
 		m.discoverAsync(p.Pubkey)
 		return nil
 	case "npub":
-		// Legacy read-only sessions are no longer supported — clear it so the
+		// Legacy read-only sessions are no longer supported, clear it so the
 		// user signs in with a real signer (bunker/NIP-07) instead of being
 		// trapped signer-less (which makes every authed /list fail).
 		_ = m.persist.Clear()

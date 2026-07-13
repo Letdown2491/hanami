@@ -43,7 +43,7 @@ func TestPrivateBlobDecryptsAndServesWithRange(t *testing.T) {
 	cfg := &config.Config{ServiceURL: "http://local", AllowPublicReads: true}
 
 	// Encrypt a payload; its content address is the sha of the ciphertext.
-	plain := []byte("private media payload — 0123456789")
+	plain := []byte("private media payload, 0123456789")
 	ct, key, iv := encryptGCM(t, plain)
 	sum := sha256.Sum256(ct)
 	sha := hex.EncodeToString(sum[:])

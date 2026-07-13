@@ -109,7 +109,7 @@ func TestRepairMirrorsUnderTarget(t *testing.T) {
 
 // A copy on a server advertising an imminent Sunset counts as a byte source but
 // NOT toward the durable target, so repair tops up pre-emptively before it
-// expires — and never wastes a mirror re-pushing to a server that already has it.
+// expires, and never wastes a mirror re-pushing to a server that already has it.
 func TestRepairPreEmptiveOnSunset(t *testing.T) {
 	memberSK := nostr.GeneratePrivateKey()
 	memberPK, _ := nostr.GetPublicKey(memberSK)

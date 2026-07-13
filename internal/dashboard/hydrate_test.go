@@ -18,7 +18,7 @@ import (
 )
 
 // The library view renders folders and private files supplied by the (injected)
-// hydrator — proving the fetch → parse → render pipeline for both, offline.
+// hydrator, proving the fetch → parse → render pipeline for both, offline.
 func TestLibraryRendersFoldersAndPrivate(t *testing.T) {
 	sessions := session.NewManager(func(ctx context.Context, pk string) ([]string, []string) { return nil, nil })
 	d, _ := testDash(t, sessions)
@@ -54,8 +54,8 @@ func TestLibraryRendersFoldersAndPrivate(t *testing.T) {
 	}
 }
 
-// The Private view (?kind=private) lists encrypted files — including one filed
-// into a folder — and does NOT render folder cards (regression: it used to fall
+// The Private view (?kind=private) lists encrypted files, including one filed
+// into a folder, and does NOT render folder cards (regression: it used to fall
 // through to root behavior, showing folders and hiding foldered private files).
 func TestPrivateViewShowsFolderedFiles(t *testing.T) {
 	sessions := session.NewManager(func(ctx context.Context, pk string) ([]string, []string) { return nil, nil })
@@ -119,7 +119,7 @@ func TestClearHrefWellFormedAtRoot(t *testing.T) {
 }
 
 // A page-1 partial (Clear / refreshGrid) is an in-place grid reset, so it must
-// still include folder cells — an infinite-scroll append (page ≥ 2) does not.
+// still include folder cells, an infinite-scroll append (page ≥ 2) does not.
 func TestPartialPageOneKeepsFolders(t *testing.T) {
 	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
 	d, store := testDash(t, sessions)

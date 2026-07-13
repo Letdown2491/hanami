@@ -11,7 +11,7 @@ import (
 
 // BunkerSigner signs via a remote NIP-46 bunker. hanami holds only an ephemeral
 // client key and relays signing / NIP-44 requests to the user's bunker, which
-// holds the nsec — the keyless path central to hanami's identity (the same
+// holds the nsec, the keyless path central to hanami's identity (the same
 // stance as torii: "never holds your key"). It satisfies Signer, so the rest of
 // the client is oblivious to whether it's talking to a local key or a bunker.
 type BunkerSigner struct {
@@ -37,7 +37,7 @@ func ConnectBunker(ctx context.Context, clientSecretHex, bunkerURL string, pool 
 
 // RestoreBunker rebuilds a signer from a persisted session WITHOUT re-sending
 // the NIP-46 `connect` request (no re-approval). The bunker still recognises the
-// stored client key, so signing works immediately — mirroring the TS
+// stored client key, so signing works immediately, mirroring the TS
 // restoreBunker. Used on daemon startup so a restart keeps the user signed in.
 func RestoreBunker(ctx context.Context, clientSecretHex, bunkerURL string, pool *nostr.SimplePool) (*BunkerSigner, error) {
 	parsed, err := url.Parse(bunkerURL)

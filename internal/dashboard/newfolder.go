@@ -19,7 +19,7 @@ type newFolderData struct {
 
 // NewFolder renders the create-folder modal. The folder is created under the
 // current location (or a folder's "New subfolder…"). When sha(s) are present the
-// modal creates the folder and files those blobs into it in one step — the move
+// modal creates the folder and files those blobs into it in one step, the move
 // modals' inline "＋ New folder" (one sha from single-file move, many gathered by
 // h-include from a batch selection).
 func (d *Dashboard) NewFolder(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +55,7 @@ func (d *Dashboard) NewFolderApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.ContainsAny(name, "/\\") {
-		opError(w, "Folder names can't contain slashes — create nested folders with “New subfolder…”.")
+		opError(w, "Folder names can't contain slashes, create nested folders with “New subfolder…”.")
 		return
 	}
 	child := name
@@ -70,7 +70,7 @@ func (d *Dashboard) NewFolderApply(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// If file(s) are riding along (the move modals' inline "＋ New folder"), add
-	// them as members of the new folder in the same event — no re-fetch, no race.
+	// them as members of the new folder in the same event, no re-fetch, no race.
 	ev := folders.NewFolderEvent(child)
 	shas := cleanShaList(r.PostForm["sha"])
 	moveInto := len(shas) > 0
@@ -110,7 +110,7 @@ func (d *Dashboard) NewFolderApply(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeleteFolder removes a folder and every descendant via NIP-09 (kind 5),
-// suppressing them locally at once. Blobs are untouched — only the folder lists.
+// suppressing them locally at once. Blobs are untouched, only the folder lists.
 func (d *Dashboard) DeleteFolder(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSigner(w, "delete folders")
 	if !ok {

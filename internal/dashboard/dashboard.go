@@ -149,7 +149,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 	d.redTarget.Store(int64(cfg.RedundancyTarget))
 	d.loadDurabilityPrefs() // a saved override wins over the config default
 	// NIP-07 sign-in gets a browser-bridge signer so the daemon can request
-	// signatures/NIP-44 from the extension — full parity with a bunker.
+	// signatures/NIP-44 from the extension, full parity with a bunker.
 	d.signHub = browsersign.NewHub()
 	sessions.WithBrowserSigner(func(pk string) session.SignerAny { return d.signHub.NewSigner(pk) })
 	return d
@@ -292,7 +292,7 @@ func (d *Dashboard) filterDeleted(pubkey string, fs []folders.Folder) []folders.
 
 // ServeIndex dispatches: the library when signed in, otherwise the sign-in page.
 func (d *Dashboard) ServeIndex(w http.ResponseWriter, r *http.Request) {
-	// The library is shown only to a request carrying the session cookie — a
+	// The library is shown only to a request carrying the session cookie, a
 	// server-side session without the cookie (e.g. someone else hitting the port)
 	// gets the sign-in page, not your files.
 	if sess := d.sessions.ForRequest(r); sess != nil {
@@ -308,9 +308,9 @@ func signInErr(r *http.Request) string {
 	case "member":
 		return "That key isn't the owner of this instance."
 	case "setup":
-		return "No owner is set yet — add owner_npub to the config to claim this instance, then sign in."
+		return "No owner is set yet, add owner_npub to the config to claim this instance, then sign in."
 	case "auth":
-		return "Sign-in verification failed — try again."
+		return "Sign-in verification failed, try again."
 	}
 	return ""
 }
@@ -339,7 +339,7 @@ type navFolder struct {
 	Active  bool
 }
 
-// navServer is a sidebar server — your sovereign storage locations, with a
+// navServer is a sidebar server, your sovereign storage locations, with a
 // liveness dot. Clickable to filter the library to that server's files.
 type navServer struct {
 	Label  string
@@ -516,8 +516,8 @@ func uploadOptsFor(d *Dashboard, sess *session.Session, r *http.Request) []uploa
 	return d.uploadOpts(sess, pref, has)
 }
 
-// uploadOpts lists the upload destinations — the built-in store (members only)
-// plus each declared server — pre-checked from the remembered preference, or all
+// uploadOpts lists the upload destinations, the built-in store (members only)
+// plus each declared server, pre-checked from the remembered preference, or all
 // checked when there's no preference yet.
 func (d *Dashboard) uploadOpts(sess *session.Session, pref map[string]bool, hasPref bool) []uploadOpt {
 	checked := func(v string) bool { return !hasPref || pref[v] }
@@ -532,7 +532,7 @@ func (d *Dashboard) uploadOpts(sess *session.Session, pref map[string]bool, hasP
 }
 
 // folderedShas is the set of blob hashes that belong to at least one named
-// folder — used to keep the root view showing only loose files (a file lives in
+// folder, used to keep the root view showing only loose files (a file lives in
 // one place, not duplicated at root and inside its folder).
 func folderedShas(fs []folders.Folder) map[string]bool {
 	m := map[string]bool{}
@@ -667,7 +667,7 @@ func kindLabel(k string) string {
 	return k
 }
 
-// privateKind is the pseudo-kind that filters the library to encrypted files —
+// privateKind is the pseudo-kind that filters the library to encrypted files,
 // an orthogonal axis to the content kinds (image/video/…), so it's its own view.
 const privateKind = "private"
 
@@ -717,11 +717,11 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		path = strings.Trim(r.URL.Query().Get("path"), "/")
 	}
 	// kind filters the file list to one display kind (image/video/…). When set,
-	// the view goes flat — subfolders are hidden, like a search result.
+	// the view goes flat, subfolders are hidden, like a search result.
 	kind := r.URL.Query().Get("kind")
 	privateView := kind == privateKind // show only encrypted files
 	// Keep the "private" pseudo-kind (it's a valid view, just not a content kind).
-	// Resetting it would make the Private view fall through to root behavior —
+	// Resetting it would make the Private view fall through to root behavior,
 	// rendering folders and hiding foldered private files.
 	if !validKind(kind) && !privateView {
 		kind = ""
@@ -819,7 +819,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 
 	pred := blossom.ParseQuery(query)
 
-	// Subfolders (navigation) show above the files — but not in a server view,
+	// Subfolders (navigation) show above the files, but not in a server view,
 	// which is a flat list of that server's blobs.
 	canWrite := sess.CanUpload() || d.cfg.IsMember(sess.Pubkey)
 	// The "back" URL (where move/rename/delete redirect to) must be the real view,
@@ -847,7 +847,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	}
 
 	// kindCounts tallies files per display kind across ALL of your files, not just
-	// the current location — so the sidebar Kinds match what clicking one shows:
+	// the current location, so the sidebar Kinds match what clicking one shows:
 	// the global firehose of that type across every folder and server. Populated
 	// below, once privateShas is known.
 	kindCounts := map[string]int{}
@@ -867,7 +867,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	}
 	// A private file's ciphertext is content-addressed like any blob, so it can
 	// surface in the public listing (notably once stored in the built-in server,
-	// which lists every blob it holds). It must never render as a public file — it
+	// which lists every blob it holds). It must never render as a public file, it
 	// belongs only to the private view, keyed by the same sha.
 	privateShas := make(map[string]bool, len(priv.Entries))
 	for _, e := range priv.Entries {
@@ -980,7 +980,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			Kind: itemKind, Ext: ext, Size: humanBytes(size),
 			Open: open, Thumb: thumb, Private: true,
 			Local: local, Servers: copies, Copies: copies, Health: hs,
-			// Renaming re-encrypts the name into the file's kind:30064 event —
+			// Renaming re-encrypts the name into the file's kind:30064 event,
 			// no folder needed. (Move/Copy stay public-only.)
 			RenameHref: opHref("/rename", e.SHA256, path, backURI),
 			// Deleting a private file rewrites the encrypted list, so it needs a
@@ -994,7 +994,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	sortFileItems(fileItems, sortBy, dir)
 
 	// Load files in pages, appended as you scroll (infinite scroll) rather than
-	// discrete numbered pages — a responsive grid can never fill its last row at
+	// discrete numbered pages, a responsive grid can never fill its last row at
 	// a page boundary, so there is no boundary. Folders show once, above page 1.
 	totalFiles := len(fileItems)
 	page := 1
@@ -1010,7 +1010,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		end = totalFiles
 	}
 	partial := r.URL.Query().Get("partial") == "1"
-	// An infinite-scroll append (partial, page ≥ 2) is files-only — folders were
+	// An infinite-scroll append (partial, page ≥ 2) is files-only, folders were
 	// already drawn on page 1. But a page-1 partial is an in-place GRID RESET
 	// (Clear-selection, or refreshGrid after a delete), which replaces the whole
 	// grid, so it must include the folder cells or they'd vanish until a reload.
@@ -1026,7 +1026,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		moreHref = pageHref(view, path, server, query, kind, page+1) + "&partial=1"
 	}
 	// Clear-selection re-renders page 1's grid in place (resets checkboxes). Build
-	// the query separator correctly — at the root view pageHref returns a bare "/"
+	// the query separator correctly, at the root view pageHref returns a bare "/"
 	// with no "?", so a naive "&partial=1" would be a malformed path.
 	clearBase := pageHref(view, path, server, query, kind, 1)
 	clearSep := "?"
@@ -1036,7 +1036,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	clearHref := clearBase + clearSep + "partial=1"
 
 	// Sidebar: your top-level folders (stable), marking the active branch. Kind
-	// is cleared here — picking a folder is a browse, not a filtered result.
+	// is cleared here, picking a folder is a browse, not a filtered result.
 	navFolders := make([]navFolder, 0)
 	for _, f := range folders.ChildFolders(folderList, "") {
 		navFolders = append(navFolders, navFolder{
@@ -1047,7 +1047,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		})
 	}
 
-	// Sidebar: Kinds — one row per display kind you own, with global counts. A
+	// Sidebar: Kinds, one row per display kind you own, with global counts. A
 	// Kind is a cross-cutting type filter, so clicking it clears the folder/server
 	// scope and shows every file of that type (matching the count); clicking the
 	// active kind clears the filter.
@@ -1189,7 +1189,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		// Just the next batch of cells + a fresh sentinel, to append in place.
 		_ = d.library.ExecuteTemplate(w, "page", data)
 		// A page-1 partial is an in-place GRID RESET (Clear / refreshGrid after a
-		// delete), so also refresh the sidebar + seal-line counts out-of-band —
+		// delete), so also refresh the sidebar + seal-line counts out-of-band,
 		// helm swaps them by id, leaving scroll intact. Infinite-scroll appends
 		// (page ≥ 2) don't touch counts, so skip the OOB there.
 		if page == 1 {
@@ -1201,7 +1201,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 }
 
 // Connect signs in from the pasted id: a bunker:// URI (full signing) or an
-// npub (read-only). Networked — it discovers the user's servers.
+// npub (read-only). Networked, it discovers the user's servers.
 func (d *Dashboard) Connect(w http.ResponseWriter, r *http.Request) {
 	if !requirePost(w, r) {
 		return
@@ -1231,7 +1231,7 @@ func (d *Dashboard) Connect(w http.ResponseWriter, r *http.Request) {
 		d.sessions.Disconnect()
 		msg := "That key isn't the owner of this instance."
 		if _, ok := d.cfg.OwnerPubkey(); !ok {
-			msg = "No owner is set yet — add owner_npub to the config to claim this instance, then sign in."
+			msg = "No owner is set yet, add owner_npub to the config to claim this instance, then sign in."
 		}
 		d.serveSignIn(w, r, msg)
 		return
@@ -1319,7 +1319,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 
 	// Protected: every data/settings/mutation route requires a valid session
 	// cookie (d.authed). This is the per-request auth gate that makes public
-	// deployment safe — reaching the port is not, by itself, authentication.
+	// deployment safe, reaching the port is not, by itself, authentication.
 	mux.HandleFunc("/settings", d.authed(d.ServeSettings))
 	mux.HandleFunc("/settings/durability", d.authed(d.SetRedundancy))
 	mux.HandleFunc("/settings/theme", d.authed(d.SetTheme))
@@ -1394,7 +1394,7 @@ func whereLabel(local bool, servers int) string {
 	case servers > 0:
 		return fmt.Sprintf("%d server%s", servers, plural(servers))
 	default:
-		return "—"
+		return "-"
 	}
 }
 
@@ -1421,7 +1421,7 @@ func shortNpub(npub string) string {
 
 func orDash(s string) string {
 	if s == "" {
-		return "—"
+		return "-"
 	}
 	return s
 }

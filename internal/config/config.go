@@ -28,7 +28,7 @@ type Config struct {
 	ownerPubkey   string          // decoded from OwnerNpub
 }
 
-// Load reads the config file. A missing file is not fatal — hanami boots on
+// Load reads the config file. A missing file is not fatal, hanami boots on
 // defaults (and warns that no members means every upload is rejected).
 func Load(path string) (*Config, error) {
 	cfg := &Config{
@@ -85,7 +85,7 @@ func (c *Config) IsMember(pubkey string) bool { return c.memberPubkeys[pubkey] }
 func (c *Config) OwnerPubkey() (string, bool) { return c.ownerPubkey, c.ownerPubkey != "" }
 
 // IsOwner reports whether a pubkey (hex) is the configured dashboard owner. When
-// no owner is set, no one is the owner (the dashboard can't be signed into) —
+// no owner is set, no one is the owner (the dashboard can't be signed into),
 // callers treat "no owner configured" as a setup state.
 func (c *Config) IsOwner(pubkey string) bool { return c.ownerPubkey != "" && pubkey == c.ownerPubkey }
 

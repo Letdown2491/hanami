@@ -24,7 +24,7 @@ const (
 	passphraseKDF = "PBKDF2-SHA256" // v2 envelope (Bloom legacy; readable, not written)
 	argon2KDF     = "Argon2id"      // v3 envelope (hanami; memory-hard, written for new lists)
 
-	// defaultPBKDF2Iter is OWASP's 2023 floor for PBKDF2-SHA256 — used only if a
+	// defaultPBKDF2Iter is OWASP's 2023 floor for PBKDF2-SHA256, used only if a
 	// v2 envelope is ever written; new passphrase lists use Argon2id (v3).
 	defaultPBKDF2Iter = 600_000
 
@@ -51,8 +51,8 @@ type Envelope struct {
 	Data  string `json:"data"`            // base64 (ciphertext‖GCM tag)
 }
 
-// IsPassphraseEnvelope reports whether content is a passphrase envelope — v2
-// PBKDF2 (Bloom) or v3 Argon2id (hanami) — as opposed to NIP-44 self-encrypted
+// IsPassphraseEnvelope reports whether content is a passphrase envelope, v2
+// PBKDF2 (Bloom) or v3 Argon2id (hanami), as opposed to NIP-44 self-encrypted
 // content, which the signer decrypts.
 func IsPassphraseEnvelope(content string) bool {
 	if !strings.HasPrefix(strings.TrimLeft(content, " \t\r\n"), "{") {
@@ -88,7 +88,7 @@ func deriveEnvelopeKey(env Envelope, passphrase string, salt []byte) ([]byte, er
 }
 
 // ResealEnvelope re-encrypts plaintext under an already-derived key, preserving
-// the source envelope's KDF version, parameters, and salt — only the IV and data
+// the source envelope's KDF version, parameters, and salt, only the IV and data
 // change. This is how a passphrase-locked list is rewritten without re-deriving
 // from the passphrase, and it fixes the prior bug where a v3 (Argon2id) list was
 // silently rewritten as v2 PBKDF2 with iter=0 (an unrecoverable lockout).
@@ -114,7 +114,7 @@ func ResealEnvelope(env Envelope, plaintext string, key []byte) (string, error) 
 
 // EncryptEnvelopeV3 seals a plaintext payload under an Argon2id-derived key,
 // producing a fresh v3 envelope. This is what hanami writes for new
-// passphrase-locked lists — memory-hard, unlike the v2 PBKDF2 it can still read.
+// passphrase-locked lists, memory-hard, unlike the v2 PBKDF2 it can still read.
 func EncryptEnvelopeV3(plaintext, passphrase string) (string, error) {
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {

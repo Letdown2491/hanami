@@ -36,7 +36,7 @@ func TestAuthHeaderIsBUD11Compliant(t *testing.T) {
 		t.Fatalf("scheme = %q, want 'Nostr '", hdr[:6])
 	}
 	tok := strings.TrimPrefix(hdr, "Nostr ")
-	// Standard base64 — the form the reference server (khatru) + client
+	// Standard base64, the form the reference server (khatru) + client
 	// (blossom-client-sdk) use. See the encoding note in auth.go.
 	raw, err := base64.StdEncoding.DecodeString(tok)
 	if err != nil {

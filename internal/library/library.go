@@ -1,9 +1,9 @@
-// Package library assembles the unified, cross-server view of a user's blobs —
+// Package library assembles the unified, cross-server view of a user's blobs,
 // the heart of hanami's "powerful generic client for any Blossom server". It
 // lists every server the user declares, dedupes by content hash, and records
 // which servers hold each blob (Blossom's whole point: content replicated
-// across many hosts). The built-in store is folded in directly, in-process — no
-// HTTP self-call — so a blob hanami hosts appears instantly and is marked local.
+// across many hosts). The built-in store is folded in directly, in-process, no
+// HTTP self-call, so a blob hanami hosts appears instantly and is marked local.
 //
 // Ports the dedupe/merge core of loadLibrary in src/server.ts.
 package library
@@ -63,7 +63,7 @@ func isHexSHA(s string) bool {
 func Load(ctx context.Context, local *blobstore.Store, servers []string, pubkey string, s signer.Signer) Library {
 	bySha := map[string]*Item{}
 	// ensure returns the item for a sha, creating it on first sight. It rejects
-	// any sha that isn't a 64-char lowercase-hex content address — critical
+	// any sha that isn't a 64-char lowercase-hex content address, critical
 	// because remote /list responses are attacker-controlled, and a traversal
 	// sha ("../../…") would otherwise flow into StoreBlob during repair/scrub.
 	ensure := func(sha string) *Item {
@@ -78,7 +78,7 @@ func Load(ctx context.Context, local *blobstore.Store, servers []string, pubkey 
 		return it
 	}
 
-	// Local store first — read in-process, no network.
+	// Local store first, read in-process, no network.
 	if local != nil {
 		for _, b := range local.All() {
 			it := ensure(b.SHA256)

@@ -4,7 +4,7 @@ import "net/http"
 
 // appCSP is the dashboard's Content-Security-Policy. Notes on the non-obvious
 // directives:
-//   - script-src 'self': no 'unsafe-inline' — all behaviour lives in the served
+//   - script-src 'self': no 'unsafe-inline', all behaviour lives in the served
 //     /helm.js, /hext.js, /enhance.js (no inline on* handlers), so an injected
 //     inline <script> can't run.
 //   - style-src 'unsafe-inline': the stylesheet is inlined in each page's <head>.

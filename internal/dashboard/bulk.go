@@ -90,8 +90,8 @@ func (d *Dashboard) BulkCopy(w http.ResponseWriter, r *http.Request) {
 	_ = d.bulkCopy.Execute(w, bulkCopyData{Count: len(shas), Shas: shas, Servers: servers})
 }
 
-// BulkCopyRun copies every selected file to every chosen destination — reusing
-// the HEAD-verified replicateTo — and renders a per-destination summary.
+// BulkCopyRun copies every selected file to every chosen destination, reusing
+// the HEAD-verified replicateTo, and renders a per-destination summary.
 func (d *Dashboard) BulkCopyRun(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSigner(w, "copy")
 	if !ok {
@@ -402,8 +402,8 @@ func (d *Dashboard) reRenderView(w http.ResponseWriter, r *http.Request, sess *s
 	d.serveLibrary(w, r2, sess)
 }
 
-// BulkDelete deletes every selected file — public blobs everywhere, and private
-// files via a single re-encrypted private-list rewrite — then re-renders the
+// BulkDelete deletes every selected file, public blobs everywhere, and private
+// files via a single re-encrypted private-list rewrite, then re-renders the
 // grid so the removed tiles disappear in place.
 func (d *Dashboard) BulkDelete(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSigner(w, "delete files")

@@ -7,7 +7,7 @@ import (
 )
 
 // requireSession returns the current session, or writes a 403 ("sign in first")
-// and reports false — the standard read-path guard.
+// and reports false, the standard read-path guard.
 func (d *Dashboard) requireSession(w http.ResponseWriter) (*session.Session, bool) {
 	sess := d.sessions.Current()
 	if sess == nil {
@@ -31,7 +31,7 @@ func requirePost(w http.ResponseWriter, r *http.Request) bool {
 
 // requireSigner returns the current session only when it can sign (a bunker),
 // otherwise writes a 403 naming the action ("sign in with a bunker to <verb>")
-// and reports false — the standard write-path guard.
+// and reports false, the standard write-path guard.
 func (d *Dashboard) requireSigner(w http.ResponseWriter, verb string) (*session.Session, bool) {
 	sess := d.sessions.Current()
 	if sess == nil || sess.Signer == nil {

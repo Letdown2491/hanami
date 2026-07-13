@@ -1,7 +1,7 @@
 // Command hanami runs a self-hosted Blossom server for a trusted group of
 // npubs, with a server-rendered UI: sign in with a bunker (or npub), browse your
 // blobs across every server you declare, and operate the built-in store. The
-// Blossom surface is khatru/blossom — the same module haven runs in production —
+// Blossom surface is khatru/blossom, the same module haven runs in production,
 // backed by hanami's content-addressed store. "A Blossom server with a UI on
 // top", mirroring torii's "a relay with a UI on top".
 package main
@@ -26,7 +26,7 @@ import (
 	"hanami/internal/session"
 )
 
-// healthProbe hits the local HTTP port and reports 0 (up) or 1 (down) — used by
+// healthProbe hits the local HTTP port and reports 0 (up) or 1 (down), used by
 // the container HEALTHCHECK so no curl/wget is needed in the image.
 func healthProbe(listenAddr string) int {
 	_, port, err := net.SplitHostPort(listenAddr)
@@ -58,7 +58,7 @@ func main() {
 		os.Exit(healthProbe(cfg.ListenAddr))
 	}
 	if cfg.MemberCount() == 0 {
-		log.Printf("WARNING: no members configured — every upload will be rejected. "+
+		log.Printf("WARNING: no members configured, every upload will be rejected. "+
 			"Add your npub to %s.", *configPath)
 	}
 

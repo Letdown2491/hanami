@@ -17,7 +17,7 @@ import (
 	"hanami/internal/netguard"
 )
 
-const avatarMax = 96 // longest edge, px — displayed ~28px, 2× for hi-dpi
+const avatarMax = 96 // longest edge, px, displayed ~28px, 2× for hi-dpi
 
 func (d *Dashboard) avatarPath(pk, ver string) string {
 	return filepath.Join(d.cfg.DataDir, "avatars", pk+"-"+ver+".png")
@@ -25,7 +25,7 @@ func (d *Dashboard) avatarPath(pk, ver string) string {
 
 // Avatar serves the signed-in user's profile picture. The picture URL comes from
 // their kind:0 metadata; the image itself is fetched here and proxied + cached
-// on disk, so the browser never contacts the remote avatar host — the same
+// on disk, so the browser never contacts the remote avatar host, the same
 // privacy rule as blob thumbnails (no IP/referrer leak). When there's no picture
 // or it can't be fetched/decoded, a deterministic identicon is served instead,
 // so the header chip always renders something.
@@ -94,7 +94,7 @@ func (d *Dashboard) serveIdenticon(w http.ResponseWriter, pk string) {
 	_, _ = io.WriteString(w, identiconSVG(pk))
 }
 
-// identiconSVG renders a deterministic 5×5 mirrored blockie from the pubkey —
+// identiconSVG renders a deterministic 5×5 mirrored blockie from the pubkey,
 // stable per identity, no external data, themable hue.
 func identiconSVG(pk string) string {
 	sum := sha256.Sum256([]byte(pk))

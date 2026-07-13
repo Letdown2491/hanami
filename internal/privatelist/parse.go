@@ -22,7 +22,7 @@ type PrivateEntry struct {
 	Encryption *Encryption
 	Servers    []string
 	// NIP-94 file metadata carried on the kind:30064/30065 reference events
-	// (docs/private-files.md). PlainSHA is `ox` — the plaintext hash, distinct
+	// (docs/private-files.md). PlainSHA is `ox`, the plaintext hash, distinct
 	// from SHA256 (the ciphertext hash) for private files; Dim is `WxH` for
 	// images; Alt is accessibility text. Not persisted in the legacy list.
 	PlainSHA string

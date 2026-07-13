@@ -5,7 +5,7 @@
 // Two implementations satisfy Signer:
 //   - LocalSigner holds a secret key directly (simplest, for a daemon that
 //     keeps its own key).
-//   - BunkerSigner (bunker.go) relays to a remote NIP-46 signer — the keyless
+//   - BunkerSigner (bunker.go) relays to a remote NIP-46 signer, the keyless
 //     path, where the nsec never touches this process.
 //
 // Methods take a context because a bunker signature is a network round-trip

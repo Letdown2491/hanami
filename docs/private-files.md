@@ -1,21 +1,21 @@
-# File references — content-addressed metadata for Blossom files
+# File references, content-addressed metadata for Blossom files
 
 **Status:** Draft (candidate for a Blossom BUD / coordination with [NIP-94 PR #1947](https://github.com/nostr-protocol/nips/pull/1947))
-**Kinds:** `30064` (private, encrypted) and `30065` (public) — both **PROVISIONAL**, must be reserved via a `nostr-protocol/nips` PR before release
+**Kinds:** `30064` (private, encrypted) and `30065` (public), both **PROVISIONAL**, must be reserved via a `nostr-protocol/nips` PR before release
 **Supersedes (in hanami):** the Bloom-era `kind:30000 d="private"` single encrypted list, and folder-embedded filenames for public files
 
 ## Abstract
 
 A convention for attaching **application-independent, content-addressed
-metadata** — a real filename, MIME type, size, placement, and (for private
-files) a decryption key — to files stored on Blossom. It defines **two twin
+metadata**, a real filename, MIME type, size, placement, and (for private
+files) a decryption key, to files stored on Blossom. It defines **two twin
 addressable events**, one per file:
 
-- **`kind:30064` — private.** The blob is an **encrypted** ciphertext,
+- **`kind:30064`, private.** The blob is an **encrypted** ciphertext,
   content-addressed by `SHA-256(ciphertext)`, and the reference event's metadata
   (including the per-file key) is **NIP-44-encrypted to the author**. Servers and
   relays learn nothing about the plaintext.
-- **`kind:30065` — public.** The blob is a normal Blossom blob, content-addressed
+- **`kind:30065`, public.** The blob is a normal Blossom blob, content-addressed
   by `SHA-256(bytes)`, and the reference event carries the same metadata as
   **plaintext tags** (queryable, NIP-94-idiomatic). No encryption; no key.
 
@@ -24,7 +24,7 @@ keyed by the blob hash** (`d = x`) carrying **NIP-94 file metadata**. Private
 puts the metadata in NIP-44-encrypted `content`; public puts it in plaintext
 tags. A single implementation handles both (fetch → assemble newest-per-`d` minus
 NIP-09 deletions → render), and the public sibling is what lets **any** file be
-**renamed without belonging to a folder** — the name lives on the file, not in a
+**renamed without belonging to a folder**, the name lives on the file, not in a
 folder's member list.
 
 For private files this replaces packing an entire library into one encrypted
@@ -37,11 +37,11 @@ already define.
 
 ## Terminology
 
-- **Plaintext** — the user's original file bytes.
-- **Ciphertext** — the plaintext encrypted with a per-file AES-256-GCM key.
-- **Blob address** (`x`) — `SHA-256(ciphertext)`, lowercase hex. This is the
+- **Plaintext**, the user's original file bytes.
+- **Ciphertext**, the plaintext encrypted with a per-file AES-256-GCM key.
+- **Blob address** (`x`), `SHA-256(ciphertext)`, lowercase hex. This is the
   Blossom address the ciphertext is stored under.
-- **Reference event** — the Nostr event described here that points at a blob and
+- **Reference event**, the Nostr event described here that points at a blob and
   carries its (encrypted) metadata + decryption key.
 
 ## The encrypted blob (Blossom side)
@@ -51,11 +51,11 @@ already define.
 - The stored bytes are the raw ciphertext with the **16-byte GCM tag appended**
   (WebCrypto `subtle.encrypt` layout; interoperable with `crypto/cipher`).
 - The ciphertext is uploaded to Blossom as a normal blob (BUD-02), with a
-  **generic** content type (`application/octet-stream`) — the server MUST learn
+  **generic** content type (`application/octet-stream`), the server MUST learn
   nothing about the plaintext type.
 - Its address is `x = SHA-256(ciphertext)`.
 
-## `kind:30064` — the private reference event
+## `kind:30064`, the private reference event
 
 One **addressable (parameterized-replaceable) event per file.**
 
@@ -63,11 +63,11 @@ One **addressable (parameterized-replaceable) event per file.**
 | --- | --- |
 | `kind` | `30064` (provisional) |
 | `pubkey` | the owner |
-| `tags` | `[ ["d", "<x>"] ]` — the blob address, and **the only public tag** |
+| `tags` | `[ ["d", "<x>"] ]`, the blob address, and **the only public tag** |
 | `content` | NIP-44 (v2) encryption, to the author's own pubkey, of a **stringified JSON array of tags** (the NIP-51 private-items convention) |
 
 Using `d = x` makes the event address `30064:<pubkey>:<x>` **unique per blob**,
-so the relay enforces exactly one reference per ciphertext — dedup for free,
+so the relay enforces exactly one reference per ciphertext, dedup for free,
 including across the user's devices. No other public tag is emitted.
 
 ### Encrypted payload (inside `content`)
@@ -79,8 +79,8 @@ the NIP-94 / `kind:15` vocabulary:
 [
   ["x", "9f86d0818854...b1a5"],
   ["encryption-algorithm", "aes-gcm"],
-  ["decryption-key", "<64 hex chars — the 32-byte AES-256 key>"],
-  ["decryption-nonce", "<24 hex chars — the 12-byte GCM nonce>"],
+  ["decryption-key", "<64 hex chars, the 32-byte AES-256 key>"],
+  ["decryption-nonce", "<24 hex chars, the 12-byte GCM nonce>"],
   ["m", "image/png"],
   ["size", "482113"],
   ["name", "vacation.png"],
@@ -103,16 +103,16 @@ the NIP-94 / `kind:15` vocabulary:
 | `size` | ✅ | Plaintext size in bytes. |
 | `name` | ✅ | Original filename. |
 | `ox` | ✅ | `SHA-256` of the **plaintext**; lets a client verify the decrypt. (Distinct from `x`, which hashes the ciphertext. In the encrypted `content`, so it does not leak a plaintext fingerprint.) |
-| `dim` | images | Pixel dimensions `WxH` — populated for image types. |
+| `dim` | images | Pixel dimensions `WxH`, populated for image types. |
 | `alt` | ✅ | Accessibility text; defaults to `name`. |
-| `server` | ✅ | One or more Blossom servers known to hold the ciphertext. Placement **hints** — content-addressed, so any server holding `x` works. |
+| `server` | ✅ | One or more Blossom servers known to hold the ciphertext. Placement **hints**, content-addressed, so any server holding `x` works. |
 | `folder` | ◻︎ | Organizational path (slash-delimited). Private files carry membership here (they are not in public folder events). |
 
 **Encoding note:** key/nonce are **hex** to match NIP-94 PR #1947. (The legacy
 Bloom list used base64 for the same bytes; migration re-encodes.)
 
 **Populated vs. reserved.** hanami writes every ✅ tag on every event, plus `dim`
-for images — that is the whole "compliant to our own spec" contract: no defined
+for images, that is the whole "compliant to our own spec" contract: no defined
 tag goes unwritten. `blurhash`, `thumb`, and `image` are **reserved** (see Open
 items), not emitted, because doing them right needs a dependency or a stored
 thumbnail blob and buys little over hanami's on-demand `/thumb`.
@@ -127,13 +127,13 @@ Two independent layers, both standard:
    uses for private list items.
 
 Per PR #1947: encrypted files SHOULD only be published when the event is
-protected by access control — here the whole payload (including the key) is
+protected by access control, here the whole payload (including the key) is
 NIP-44-encrypted, so it satisfies that.
 
-## `kind:30065` — the public reference event
+## `kind:30065`, the public reference event
 
 The public twin. Same **addressable, `d = x`** shape, but the blob is stored in
-the clear and the metadata is **plaintext tags** — no `content` encryption, no
+the clear and the metadata is **plaintext tags**, no `content` encryption, no
 key. This is what carries a file's **name** independently of any folder, so a
 file can be renamed whether or not it belongs to one.
 
@@ -165,10 +165,10 @@ file can be renamed whether or not it belongs to one.
 | Tag | Req. | Meaning |
 | --- | --- | --- |
 | `d` / `x` | ✅ | Blob address = `SHA-256(bytes)`. `d` MUST equal `x`. |
-| `name` | ✅ | Filename — the canonical display name for the blob. |
+| `name` | ✅ | Filename, the canonical display name for the blob. |
 | `m` | ✅ | MIME type (NIP-94). |
 | `size` | ✅ | Size in bytes. |
-| `dim` | images | Pixel dimensions `WxH` — populated for image types. |
+| `dim` | images | Pixel dimensions `WxH`, populated for image types. |
 | `alt` | ✅ | Accessibility text; defaults to `name`. |
 | `server` | ✅ | One or more Blossom placement hints. |
 
@@ -181,7 +181,7 @@ reference event holds file facts only.
 
 A file's display name resolves in order:
 
-1. its `kind:30065` `name` (canonical — this is what **rename** writes);
+1. its `kind:30065` `name` (canonical, this is what **rename** writes);
 2. the name embedded in a folder's member entry (**legacy fallback**, and what
    other clients may still read);
 3. `short(x)` (the truncated hash) when nothing else is known.
@@ -202,7 +202,7 @@ the place a name must live.
   then healing across `server` hints and the user's server list), AES-256-GCM
   decrypt with `decryption-key`/`decryption-nonce`, optionally verify `ox`.
 - **Update placement.** When the ciphertext is copied to another server,
-  **re-publish the same event** (`d = x`) with an added `server` tag — the
+  **re-publish the same event** (`d = x`) with an added `server` tag, the
   addressable replace keeps it a single reference.
 - **Rename.** Set `name` (and `alt`) and re-publish the same event (`d = x`).
   For public files this is the whole rename path; for private files the new
@@ -236,7 +236,7 @@ Because `d = x` and the event is addressable, the coordinate
 - Re-referencing the same ciphertext (another device, a re-add) **replaces**
   rather than duplicates.
 - Two *different* encryptions of the same plaintext produce different `x` (random
-  key) and are therefore distinct files — expected; there is no cross-file dedup
+  key) and are therefore distinct files, expected; there is no cross-file dedup
   of independently-encrypted content.
 
 ## Migration from the legacy `kind:30000` list
@@ -247,7 +247,7 @@ is **non-destructive** and safe by default:
 
 1. **Dual-read (always on).** A client reads **both** the legacy list **and**
    `kind:30064` events, unioning by `x`. Every existing private file stays
-   visible and openable with zero user action — nothing can be stranded.
+   visible and openable with zero user action, nothing can be stranded.
 2. **New writes → `kind:30064` only.**
 3. **Opt-in bulk migration.** A "migrate library" action re-publishes each legacy
    entry as a `kind:30064` event (re-encoding key/nonce base64 → hex). It does
@@ -257,7 +257,7 @@ is **non-destructive** and safe by default:
    a `kind:5` for a `30064` event, and/or a targeted rewrite of the legacy list
    (the O(n) cost applies only to not-yet-migrated files).
 5. **Optional, guarded cleanup.** A separate explicit action empties/deletes the
-   legacy `kind:30000` event (`kind:5`) — offered only after migration and only
+   legacy `kind:30000` event (`kind:5`), offered only after migration and only
    when the user confirms nothing else reads the old format.
 
 Dual-write (keeping the legacy list in sync on every change) is **not** done: it
@@ -274,8 +274,8 @@ escape.
   the Blossom server already learns from the authenticated upload
   (`npub ↔ x`). The trade buys relay-enforced dedup. A future keyed-`d`
   variant (`d = HMAC(secret, x)`) could hide the hashes while keeping dedup, but
-  requires a stable per-user secret — available in passphrase mode, **not** under
-  a NIP-46 bunker — so it is out of scope for v1.
+  requires a stable per-user secret, available in passphrase mode, **not** under
+  a NIP-46 bunker, so it is out of scope for v1.
 - **Cardinality/timing leak (accepted).** One event per file reveals the file
   count and add times (not content). Padding/decoys could hide this later.
 - **Trust boundary.** Decryption may be done server-side (by the user's own
@@ -308,12 +308,12 @@ be reserved/standardized.
    encrypted-NIP-94 work; fall back to a Blossom BUD).
 3. **`blurhash` (reserved).** A compact image placeholder. Not emitted: needs a
    dependency (or a hand-rolled encoder) and buys little for hanami's
-   proxied/cached thumbnails — and nothing for private files, whose viewer
+   proxied/cached thumbnails, and nothing for private files, whose viewer
    already holds the key. Revisit if cross-client previews become a goal.
 4. **`thumb` / `image` (reserved).** A separate, replicated thumbnail blob
    (encrypted with the same key/nonce for private files, per `kind:15`). Real
    work; hanami's on-demand `/thumb` covers its own UI. Deferred.
-5. **Keyed `d`** for passphrase-mode private lists — deferred.
+5. **Keyed `d`** for passphrase-mode private lists, deferred.
 6. **Erasure-coding extension (Blossom-RAID).** The payload is EC-ready: an
    optional `ec` marker plus `shard` tags may describe a Reed-Solomon layout for
    the ciphertext, keyed by the same `x`. Because `x = SHA-256(ciphertext)` is

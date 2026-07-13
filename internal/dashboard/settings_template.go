@@ -16,7 +16,7 @@ var settingsFuncs = template.FuncMap{
 	},
 }
 
-// settingsCSS: a macOS System Settings-style two-pane layout — a category
+// settingsCSS: a macOS System Settings-style two-pane layout, a category
 // sidebar and a wide content pane of grouped cards. Each setting is a full-width
 // row (label + description on the left, control on the right), so the pane fills
 // its width instead of stranding controls in the top-left.
@@ -109,7 +109,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + `
 {{if .BrowserSign}}<meta name="hanami-browser-signer" content="1">{{end}}
 <div class="finder" h-boost>
   <div class="toolbar">
-    <a class="brand" href="/" title="hanami" aria-label="hanami — home">` + brandSVG + `</a>
+    <a class="brand" href="/" title="hanami" aria-label="hanami, home">` + brandSVG + `</a>
     <nav class="crumbs"><a href="/">Home</a><span class="sep">/</span><span class="here">Settings</span></nav>
     <div class="tools">
       <a class="tb-btn" href="/">← Library</a>
@@ -193,15 +193,15 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + `
         <div class="scard">
           <div class="scard-h">Privacy</div>
           <div class="srow">
-            <div class="srow-main"><div class="srow-label">Strip image metadata</div><div class="srow-desc">Removes GPS, camera model, and timestamps from JPEGs. Lossless — the image is untouched.</div></div>
+            <div class="srow-main"><div class="srow-label">Strip image metadata</div><div class="srow-desc">Removes GPS, camera model, and timestamps from JPEGs. Lossless, the image is untouched.</div></div>
             <div class="srow-ctl">{{template "onoff" dict "Action" "/settings/uploads" "Name" "strip" "On" .PrefStripMeta}}</div>
           </div>
         </div>
 
       {{else if eq .Pane "storage"}}
         <h2 class="pane-title">Storage</h2>
-        <div class="pane-sub">Where your files live and how safely they're kept — your Blossom servers, this instance's built-in store, and the redundancy target.</div>
-        {{if eq .Err "publish"}}<div class="sbanner">Couldn't publish to your relays — the change wasn't saved.</div>{{end}}
+        <div class="pane-sub">Where your files live and how safely they're kept, your Blossom servers, this instance's built-in store, and the redundancy target.</div>
+        {{if eq .Err "publish"}}<div class="sbanner">Couldn't publish to your relays, the change wasn't saved.</div>{{end}}
         <div class="scard">
           <div class="scard-h">Redundancy <span class="aside">{{.LocationCount}} location{{if ne .LocationCount 1}}s{{end}}</span></div>
           <div class="srow">
@@ -213,7 +213,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + `
             {{if .CanWrite}}<div class="srow-ctl"><button class="btn-go2" type="button" h-get="/durability" h-target="#modal" h-swap="inner">Check &amp; repair…</button></div>{{end}}
           </div>
           {{if .CanWrite}}<div class="srow">
-            <div class="srow-main"><div class="srow-label">Keep every file on at least</div><div class="srow-desc">A higher target means more copies — and more local disk for the built-in store.</div></div>
+            <div class="srow-main"><div class="srow-label">Keep every file on at least</div><div class="srow-desc">A higher target means more copies, and more local disk for the built-in store.</div></div>
             <div class="srow-ctl"><form method="post" action="/settings/durability" h-boost="false"><select class="sselect" name="target" data-autosubmit aria-label="Redundancy target">{{range .TargetOptions}}<option value="{{.}}"{{if eq . $.Target}} selected{{end}}>{{.}} location{{if ne . 1}}s{{end}}</option>{{end}}</select></form></div>
           </div>{{end}}
         </div>
@@ -226,17 +226,17 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + `
           <div class="scard-h">This server <span class="aside">built-in</span></div>
           <div class="srow"><div class="srow-label">{{.BuiltinURL}}</div><div class="srow-ctl srow-val">{{.BlobCount}} blobs · {{.TotalBytes}}</div></div>
           <div class="srow"><div class="srow-main"><div class="srow-label">Thumbnail cache</div><div class="srow-desc">Cached previews on disk. Cleared caches regenerate on demand.</div></div><div class="srow-ctl"><form method="post" action="/settings/clear-thumbs" h-boost="false"><button class="sbtn" type="submit">Clear cache</button></form></div></div>
-          {{if .BuiltinWarn}}<div class="scard-foot"><span class="swarn">⚠ service_url points at a local address — blob URLs won't be reachable by other clients. Set it to your public/Tailscale URL in config.toml.</span></div>{{end}}
+          {{if .BuiltinWarn}}<div class="scard-foot"><span class="swarn">⚠ service_url points at a local address, blob URLs won't be reachable by other clients. Set it to your public/Tailscale URL in config.toml.</span></div>{{end}}
         </div>
         {{if .CanWrite}}<div class="scard">
           <div class="scard-h">Private files <span class="aside">format</span></div>
-          <div class="srow"><div class="srow-main"><div class="srow-label">Encrypted-file format</div><div class="srow-desc">Move your private library to the per-file scheme (kind 30064) — scalable and spec-aligned. Non-destructive: your legacy list is left intact.</div></div><div class="srow-ctl"><button class="sbtn" type="button" h-get="/migrate-private" h-target="#modal" h-swap="inner">Migrate…</button></div></div>
+          <div class="srow"><div class="srow-main"><div class="srow-label">Encrypted-file format</div><div class="srow-desc">Move your private library to the per-file scheme (kind 30064), scalable and spec-aligned. Non-destructive: your legacy list is left intact.</div></div><div class="srow-ctl"><button class="sbtn" type="button" h-get="/migrate-private" h-target="#modal" h-swap="inner">Migrate…</button></div></div>
         </div>{{end}}
 
       {{else if eq .Pane "relays"}}
         <h2 class="pane-title">Relays</h2>
         <div class="pane-sub">Your Nostr relays (NIP-65). hanami reads your folders, private list, and server list from these. Changes republish your <span class="mono">kind:10002</span>.</div>
-        {{if eq .Err "publish"}}<div class="sbanner">Couldn't publish to your relays — the change wasn't saved.</div>{{end}}
+        {{if eq .Err "publish"}}<div class="sbanner">Couldn't publish to your relays, the change wasn't saved.</div>{{end}}
         <div class="scard">
           <div class="scard-h">Your relays <span class="n">{{len .RelayRows}}</span> <span class="aside">NIP-65</span></div>
           {{if .RelayRows}}<ul class="elist">{{range .RelayRows}}<li><span class="elabel">{{.URL}}</span>{{if $.CanWrite}}<span class="row-acts">{{template "reorder" dict "Action" "/settings/relays" "URL" .URL "First" .First "Last" .Last}}</span>{{end}}</li>{{end}}</ul>{{else}}<p class="sempty">None yet. Add one below to get started.</p>{{end}}
@@ -253,7 +253,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + `
           <div class="srow"><div class="srow-label">listen_addr</div><div class="srow-val">{{.ListenAddr}}</div></div>
           <div class="srow"><div class="srow-label">data_dir</div><div class="srow-val">{{.DataDir}}</div></div>
           <div class="srow"><div class="srow-label">public reads</div><div class="srow-val">{{.PublicReads}}</div></div>
-          <div class="srow"><div class="srow-label">members</div><div class="srow-val">{{if .Members}}{{range $i, $m := .Members}}{{if $i}}, {{end}}{{$m}}{{end}}{{else}}none — uploads disabled{{end}}</div></div>
+          <div class="srow"><div class="srow-label">members</div><div class="srow-val">{{if .Members}}{{range $i, $m := .Members}}{{if $i}}, {{end}}{{$m}}{{end}}{{else}}none, uploads disabled{{end}}</div></div>
         </div>
       {{end}}
       </div>

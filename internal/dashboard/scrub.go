@@ -52,7 +52,7 @@ func (s scrubStatus) Pct() int {
 type scrubTarget struct{ Sha, Type string }
 
 // RunBackgroundScrub starts a periodic scrub on the configured interval (no-op
-// when scrub_interval_min is 0). It fires only while a signing session is live —
+// when scrub_interval_min is 0). It fires only while a signing session is live,
 // a bunker that's disconnected simply skips that tick. Meant to be launched once
 // at startup; it runs until ctx is cancelled.
 func (d *Dashboard) RunBackgroundScrub(ctx context.Context) {
@@ -137,7 +137,7 @@ func (d *Dashboard) runScrub(ctx context.Context, sess *session.Session) {
 // answers (churn-aware): have = present now; durable = present and NOT expiring
 // within sunsetSoon; reachable = answered at all (so it's a valid mirror target,
 // not a confirmed gap); earliest = the nearest imminent Sunset (zero if none).
-// The built-in store is folded in by callers — it never sunsets.
+// The built-in store is folded in by callers, it never sunsets.
 func probePlacement(ctx context.Context, sess *session.Session, sha string) (have, durable, reachable []string, earliest time.Time) {
 	for _, srv := range sess.Servers {
 		present, sunset, err := blossom.HasBlob(ctx, srv, sha)
@@ -153,7 +153,7 @@ func probePlacement(ctx context.Context, sess *session.Session, sha string) (hav
 			if earliest.IsZero() || sunset.Before(earliest) {
 				earliest = sunset
 			}
-			continue // present but expiring soon — not a durable copy
+			continue // present but expiring soon, not a durable copy
 		}
 		durable = append(durable, srv)
 	}
@@ -176,7 +176,7 @@ func (d *Dashboard) scrubOne(ctx context.Context, sess *session.Session, t scrub
 	}
 	sunsetting := !earliest.IsZero()
 
-	// Repair when the durable copy count is below target — even if a soon-to-
+	// Repair when the durable copy count is below target, even if a soon-to-
 	// expire copy still makes the raw count look safe (the pre-emptive case).
 	repaired := false
 	if rawCopies >= 1 && durableCopies < target && d.underRepairCap() {
@@ -214,7 +214,7 @@ func (d *Dashboard) recordScrub(state string, sunsetting, repaired bool) {
 	}
 }
 
-// repairOnRead tops up a single blob's replicas when it's opened — a passive,
+// repairOnRead tops up a single blob's replicas when it's opened, a passive,
 // deduplicated self-heal that needs no background loop for anything you view.
 // HEAD-verified and churn-aware, like the scrub, but it never touches the scrub
 // counters. No-op without a signer or when the target is 1.
@@ -249,8 +249,8 @@ func (d *Dashboard) repairOnRead(sess *session.Session, sha, typ string) {
 	}
 }
 
-// hashUniverse is every blob the user owns worth protecting — the union of the
-// cross-server library, the private list, and folder membership — so the scrub
+// hashUniverse is every blob the user owns worth protecting, the union of the
+// cross-server library, the private list, and folder membership, so the scrub
 // covers blobs even on servers that don't implement /list.
 func (d *Dashboard) hashUniverse(ctx context.Context, sess *session.Session) []scrubTarget {
 	folderList, priv, lib := d.cachedView(ctx, sess)
