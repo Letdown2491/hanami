@@ -1,8 +1,22 @@
+# VCS & tooling
 .git
 .github
+.gitignore
+.dockerignore
+.claude
+
+# Runtime data & build output
 .data
+/hanami
+*.log
+.env
+
+# Local config — the image bakes config.docker.toml.example as its default
 config.toml
 config.docker.toml
-.env
-*.log
-README.md
+
+# Docs (not needed to build the binary)
+*.md
+docs
+deploy
+LICENSE

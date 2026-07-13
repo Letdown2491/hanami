@@ -15,17 +15,28 @@ touches the daemon), private-by-default, thin, dependency-light, ~zero JS.
   filesystem store, gated to a trusted allowlist of npubs (BUD-01/02/04:
   upload / get / list / delete / mirror). The same module [haven](https://github.com/bitvora/haven)
   runs in production.
-- **Keyless sign-in** — a NIP-46 bunker (full signing) or an npub (read-only).
-  The daemon holds only an ephemeral client key; the session **persists** across
+- **Keyless sign-in** — a NIP-07 browser extension (Alby, nos2x, …) or a NIP-46
+  bunker; your key never touches the daemon. Single-owner: only the configured
+  `owner_npub` may sign into the dashboard. The session **persists** across
   restarts and reconnects without re-approval.
 - **Cross-server library** — lists your blobs across every server in your
   `kind-10063` list, deduped by hash, each showing **where it lives** (local
-  and/or how many servers). The built-in store is folded in in-process.
-- **Folders** (NIP-51 `bloom-folder:` lists) with drill-down navigation, and
-  **private files** (browse, passphrase- or NIP-44-unlock, and decrypt-and-serve
-  with Range support for media seeking).
-- **Upload / delete** — stored on the built-in server and replicated to your
-  declared servers via your signer.
+  and/or how many servers), corrected with HEAD-verified placement. The built-in
+  store is folded in in-process.
+- **Folders** (NIP-51 `bloom-folder:` lists) — create, rename, move, and
+  recursively delete (NIP-09), with drill-down navigation and a folder-tree move
+  picker. **Private files** are encrypted on your device before upload (the
+  server only ever stores ciphertext); passphrase- or NIP-44-unlock, and
+  decrypt-and-serve with Range support for media seeking.
+- **Upload / delete / bulk actions** — store on the built-in server and
+  replicate to your declared servers via your signer; multi-select for batch
+  delete, copy, move, and zip download.
+- **Durability** — keep every file on at least N locations; a HEAD-verified
+  check-&-repair scrub adds copies to under-replicated files, with an
+  at-a-glance "N at risk of loss" status.
+- **Inline preview** — images (proxied, resized thumbnails) and text / Markdown
+  / code, rendered with an owned CommonMark-subset renderer (no extra
+  dependencies).
 
 ## Run
 
@@ -43,8 +54,8 @@ go build -o hanami ./cmd/hanami
 ./hanami -config config.toml
 ```
 
-Open <http://127.0.0.1:8787> and sign in with a `bunker://…` URI (full access)
-or an `npub1…` (read-only).
+Open <http://127.0.0.1:8787> and sign in with your NIP-07 browser extension or a
+`bunker://…` URI. Only the configured `owner_npub` can sign into the dashboard.
 
 ## Docker
 
@@ -62,17 +73,25 @@ Binds to loopback by default. Set `HANAMI_BIND` (e.g. a Tailscale IP) in a
 listen_addr = "127.0.0.1:8787"
 data_dir = ".data"
 service_url = "http://127.0.0.1:8787"
-members = ["npub1youruploadernpub…"]
+owner_npub = "npub1youownernpub…"   # the only key that can sign into the dashboard
+members = []                         # extra npubs allowed to store blobs
 allow_public_reads = true
+redundancy_target = 3
 ```
 
-- **`members`** — npubs allowed to upload/delete/list on the built-in server
-  (the trusted group). Everyone else's signed request is rejected.
+- **`owner_npub`** — the single operator who can sign into the dashboard. Only
+  this key is accepted; everyone else is turned away. Also implicitly a member.
+- **`members`** — additional npubs allowed to upload/delete/list on the built-in
+  Blossom server over the wire (BUD-11). Empty = owner-only.
 - **`allow_public_reads`** — when `false`, `GET /<sha>` is member-gated too
   (a fully private instance). Blobs are content-addressed, so public reads are
   the common default.
-- Bind to loopback and reach it over Tailscale/Tor, or put it behind a
-  TLS-terminating reverse proxy for a public instance.
+- **`redundancy_target`** — keep each file on at least this many locations
+  (built-in store + declared servers); drives the durability status and repair.
+- For a public instance set `allowed_hosts` and `trusted_proxies` and put it
+  behind a TLS-terminating reverse proxy — see
+  [deploy/PUBLIC-DEPLOYMENT.md](deploy/PUBLIC-DEPLOYMENT.md). Otherwise bind to
+  loopback and reach it over Tailscale/Tor.
 
 ## Layout
 
@@ -91,6 +110,10 @@ internal/
   privatelist         private library: NIP-44 + passphrase (PBKDF2→AES-GCM) envelopes
   privblob            AES-256-GCM private-blob decrypt (WebCrypto-compatible)
   nip44check          NIP-44 v2 conformance against the reference vectors
+  browsersign         NIP-07 browser-signer bridge (long-poll, zero project JS)
+  netguard            SSRF-guarded HTTP clients (dial-time IP policy for fetches)
+  markdown            owned CommonMark-subset renderer (text/Markdown preview)
+  imgstrip            image thumbnailing with a bounded decode guard
 ```
 
 ## Test
@@ -112,3 +135,9 @@ riskiest migration seams, then was rewritten in Go for a single static binary,
 native crypto, and consistency with the Go-based infrastructure in the same
 ecosystem. The TypeScript tree has been retired; its behaviour lives on in the
 Go packages above, which carry `// Ports …` attribution to their origins.
+
+See [CHANGELOG.md](CHANGELOG.md) for notable changes.
+
+## License
+
+[MIT](LICENSE) © 2026 Letdown2491

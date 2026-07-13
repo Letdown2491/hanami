@@ -1,4 +1,30 @@
-node_modules/
-*.log
-.env
+# Build output
+/hanami
+*.exe
+
+# Runtime data
 .data/
+
+# Local config (only the *.example files are committed)
+config.toml
+config.docker.toml
+
+# Environment & logs
+.env
+*.log
+
+# Go test / coverage artifacts
+*.test
+*.out
+coverage.*
+
+# Editor / OS / tooling
+.claude/
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.tmp
+
+# Retired TypeScript pilot
+node_modules/
