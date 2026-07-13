@@ -173,22 +173,33 @@ func (d *Dashboard) cachedView(ctx context.Context, sess *session.Session) ([]fo
 		sgn := sess.Signer
 		decrypt = func(peer, ct string) (string, error) { return sgn.NIP44Decrypt(ctx, peer, ct) }
 	}
+	// A NIP-07 (browser-signer) session can't sign during the very render that
+	// boots the signing loop, so both the private-list decrypt AND the per-server
+	// /list tokens fail on the first paint. Capture that before hydrating so we
+	// know not to cache the incomplete view.
+	signerReady := d.signerReady(sess)
 	fs, pl := d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt)
 	lib := library.Load(ctx, d.store, sess.Servers, sess.Pubkey, sess.Signer)
 	pubMeta := d.fetchPublicMeta(ctx, sess.Relays, sess.Pubkey)
 
 	d.mu.Lock()
-	// A NIP-07 (browser-signer) session can't decrypt the private list during the
-	// very render that loads the signing loop, so it comes back Locked on the
-	// first paint. Don't cache that transient locked view — re-attempt on the next
-	// render, by which time the browser is polling and the decrypt succeeds.
-	if usesBrowserSigner(sess) && pl.Locked {
-		delete(d.cache, sess.Pubkey)
+	if !signerReady {
+		delete(d.cache, sess.Pubkey) // rebuilt by the auto-unlock re-fetch once polling
 	} else {
 		d.cache[sess.Pubkey] = hydrateEntry{folders: fs, priv: pl, lib: lib, pubMeta: pubMeta, at: time.Now(), passKeyLen: len(sess.PassKey)}
 	}
 	d.mu.Unlock()
 	return fs, pl, lib
+}
+
+// signerReady reports whether the session can sign right now: always true for a
+// bunker/local signer, and for a NIP-07 browser signer only while its poll loop
+// is connected (so a first-paint render, before the loop is up, reads as false).
+func (d *Dashboard) signerReady(sess *session.Session) bool {
+	if !usesBrowserSigner(sess) {
+		return true
+	}
+	return d.signHub != nil && d.signHub.Polling()
 }
 
 // fetchPublicMeta loads the pubkey's public file-metadata events (kind:30065)
@@ -376,6 +387,7 @@ type libraryData struct {
 	CanWrite      bool
 	BrowserSign   bool   // session signs via the NIP-07 browser bridge → run signer.js
 	UnlockHref    string // set when the private list needs a post-load re-fetch to decrypt
+	Back          string // current view URL, for the passphrase-unlock redirect
 	ListView      bool
 	IconsHref     string
 	ListHref      string
@@ -714,15 +726,17 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		kind = ""
 	}
 
+	// A NIP-07 first paint can't sign, so both private files and the /list tokens
+	// fail. Capture readiness before the render, then once signer.js is polling
+	// re-fetch this view once (helm swaps it in without a full reload, so the poll
+	// loop survives) to reveal private files AND the server listings. ?unlock=1
+	// bounds it to a single retry.
+	signerReady := d.signerReady(sess)
 	folderList, priv, lib := d.cachedView(r.Context(), sess)
 	nameBySha := d.nameMap(r.Context(), sess, folderList)
 
-	// NIP-07 can't decrypt the private list during the render that boots the
-	// signing loop, so it comes back locked on first paint. Once signer.js is
-	// polling, re-fetch this view once (helm swaps it in without a full reload, so
-	// the poll loop survives) to reveal private files. Bounded by ?unlock=1.
 	unlockHref := ""
-	if usesBrowserSigner(sess) && priv.Locked && r.URL.Query().Get("unlock") == "" {
+	if usesBrowserSigner(sess) && !signerReady && r.URL.Query().Get("unlock") == "" {
 		q := r.URL.Query()
 		q.Set("unlock", "1")
 		unlockHref = r.URL.Path + "?" + q.Encode()
@@ -978,9 +992,13 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		end = totalFiles
 	}
 	partial := r.URL.Query().Get("partial") == "1"
+	// An infinite-scroll append (partial, page ≥ 2) is files-only — folders were
+	// already drawn on page 1. But a page-1 partial is an in-place GRID RESET
+	// (Clear-selection, or refreshGrid after a delete), which replaces the whole
+	// grid, so it must include the folder cells or they'd vanish until a reload.
 	var items []fileItem
-	if partial {
-		items = append(items, fileItems[start:end]...) // files only; folders already shown
+	if partial && page > 1 {
+		items = append(items, fileItems[start:end]...)
 	} else {
 		items = append(append([]fileItem{}, folderItems...), fileItems[start:end]...)
 	}
@@ -989,8 +1007,15 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	if end < totalFiles {
 		moreHref = pageHref(view, path, server, query, kind, page+1) + "&partial=1"
 	}
-	// Clear-selection re-renders page 1's cells in place (resets checkboxes).
-	clearHref := pageHref(view, path, server, query, kind, 1) + "&partial=1"
+	// Clear-selection re-renders page 1's grid in place (resets checkboxes). Build
+	// the query separator correctly — at the root view pageHref returns a bare "/"
+	// with no "?", so a naive "&partial=1" would be a malformed path.
+	clearBase := pageHref(view, path, server, query, kind, 1)
+	clearSep := "?"
+	if strings.Contains(clearBase, "?") {
+		clearSep = "&"
+	}
+	clearHref := clearBase + clearSep + "partial=1"
 
 	// Sidebar: your top-level folders (stable), marking the active branch. Kind
 	// is cleared here — picking a folder is a browse, not a filtered result.
@@ -1094,6 +1119,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		CanWrite:      sess.CanUpload() || d.cfg.IsMember(sess.Pubkey),
 		BrowserSign:   usesBrowserSigner(sess),
 		UnlockHref:    unlockHref,
+		Back:          backURI,
 		ListView:      view == "list",
 		IconsHref:     viewHref("icons", path, server, query, kind),
 		ListHref:      viewHref("list", path, server, query, kind),
@@ -1133,9 +1159,23 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		ClearHref:     clearHref,
 	}
 	w.Header().Set("content-type", "text/html; charset=utf-8")
+	// chrome=1: emit ONLY the out-of-band sidebar + seal-line (fresh counts), no
+	// grid. Used after a surgical single-item delete, which removes its own row
+	// via the main swap while these OOB fragments refresh the counts in place.
+	if r.URL.Query().Get("chrome") == "1" {
+		_ = d.library.ExecuteTemplate(w, "chrome-oob", data)
+		return
+	}
 	if partial {
 		// Just the next batch of cells + a fresh sentinel, to append in place.
 		_ = d.library.ExecuteTemplate(w, "page", data)
+		// A page-1 partial is an in-place GRID RESET (Clear / refreshGrid after a
+		// delete), so also refresh the sidebar + seal-line counts out-of-band —
+		// helm swaps them by id, leaving scroll intact. Infinite-scroll appends
+		// (page ≥ 2) don't touch counts, so skip the OOB there.
+		if page == 1 {
+			_ = d.library.ExecuteTemplate(w, "chrome-oob", data)
+		}
 		return
 	}
 	_ = d.library.Execute(w, data)

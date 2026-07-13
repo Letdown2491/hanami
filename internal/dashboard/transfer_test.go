@@ -36,7 +36,8 @@ func TestCopyPickerRenders(t *testing.T) {
 	rec := httptest.NewRecorder()
 	d.Copy(rec, httptest.NewRequest(http.MethodGet, "/copy?sha="+sha, nil))
 	body := rec.Body.String()
-	for _, want := range []string{"Copy", "This server", `type="checkbox"`, "/app/mirror", "has it"} {
+	for _, want := range []string{"Copy", "This server", `type="checkbox"`, "/app/mirror", "has it",
+		`name="refresh"`} { // carries the grid-refresh href through to the mirror result
 		if !strings.Contains(body, want) {
 			t.Errorf("copy picker missing %q\n%s", want, body)
 		}

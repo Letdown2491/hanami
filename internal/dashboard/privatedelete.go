@@ -7,6 +7,7 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 
 	"hanami/internal/blossom"
+	"hanami/internal/session"
 )
 
 // DeletePrivate removes a private file: it drops the entry from the encrypted
@@ -54,14 +55,15 @@ func (d *Dashboard) DeletePrivate(w http.ResponseWriter, r *http.Request) {
 		_ = d.store.Delete(ctx, sha, sess.Pubkey)
 	}
 	d.invalidateCache()
-	d.finishDelete(w, r)
+	d.finishDelete(w, r, sess)
 }
 
-// finishDelete ends a delete: an empty 200 lets helm outer-swap the item out of
-// the grid/list; a plain form falls back to a full reload.
-func (d *Dashboard) finishDelete(w http.ResponseWriter, r *http.Request) {
+// finishDelete ends a delete: for helm, the main swap removes the item row and
+// out-of-band fragments refresh the sidebar/seal-line counts; a plain form falls
+// back to a full reload.
+func (d *Dashboard) finishDelete(w http.ResponseWriter, r *http.Request, sess *session.Session) {
 	if r.Header.Get("H-Request") == "true" {
-		w.WriteHeader(http.StatusOK)
+		d.chromeOOB(w, r, sess)
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)

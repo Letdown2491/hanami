@@ -14,6 +14,7 @@ const transferModalHTML = `
   <form method="post" action="/app/mirror" h-post h-target="#modal" h-swap="inner">
     <input type="hidden" name="sha" value="{{.Sha}}">
     <input type="hidden" name="tsel" value="1">
+    <input type="hidden" name="refresh" value="{{.RefreshHref}}">
     <div class="xfer-list">
       {{range .Rows}}
       <label class="xfer-row{{if .Has}} there{{end}}">
@@ -40,4 +41,5 @@ const transferModalHTML = `
   </div>
   <div class="modal-actions"><a class="btn-go" href="/blank" h-get h-target="#modal" h-swap="inner">Done</a></div>
   {{end}}
+  {{if .RefreshHref}}<span h-get="{{.RefreshHref}}" h-trigger="load" h-target="#grid" h-swap="inner" style="display:none" aria-hidden="true"></span>{{end}}
 </div>`

@@ -40,6 +40,27 @@ type bulkDownloadData struct {
 }
 
 // bulkShas parses + validates the checked shas from a bulk request body.
+// dropPrivateShas removes encrypted-file shas from a selection. Copy/Move act on
+// public blobs (and public folder events); private files use their own paths, so
+// a private sha slipping into a mixed selection must not be replicated or filed
+// into a public folder.
+func dropPrivateShas(shas []string, priv privatelist.PrivateList) []string {
+	if len(priv.Entries) == 0 {
+		return shas
+	}
+	private := make(map[string]bool, len(priv.Entries))
+	for _, e := range priv.Entries {
+		private[e.SHA256] = true
+	}
+	out := make([]string, 0, len(shas))
+	for _, s := range shas {
+		if !private[s] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 func (d *Dashboard) bulkShas(r *http.Request) []string {
 	_ = r.ParseMultipartForm(bulkMaxForm)
 	return cleanShaList(r.PostForm["sha"])
@@ -82,7 +103,12 @@ func (d *Dashboard) BulkCopyRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	_, _, lib := d.cachedView(ctx, sess)
+	_, priv, lib := d.cachedView(ctx, sess)
+	shas = dropPrivateShas(shas, priv) // copy applies to public blobs only
+	if len(shas) == 0 {
+		d.blankModal(w)
+		return
+	}
 	typeOf := map[string]string{}
 	for _, it := range lib.Items {
 		typeOf[it.SHA256] = it.Type
@@ -119,7 +145,7 @@ func (d *Dashboard) BulkCopyRun(w http.ResponseWriter, r *http.Request) {
 	}
 	d.invalidateCache()
 	w.Header().Set("content-type", "text/html; charset=utf-8")
-	_ = d.transferModal.Execute(w, transferData{Title: "Copied " + itoa(len(shas)) + " file" + plural(len(shas)), Rows: rows, Picker: false})
+	_ = d.transferModal.Execute(w, transferData{Title: "Copied " + itoa(len(shas)) + " file" + plural(len(shas)), Rows: rows, Picker: false, RefreshHref: viewPartialHref(r)})
 }
 
 // copyToLocal stores a blob into the built-in store (for a bulk copy to "This
@@ -182,7 +208,12 @@ func (d *Dashboard) BulkMoveRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	folderList, _, _ := d.cachedView(ctx, sess)
+	folderList, priv, _ := d.cachedView(ctx, sess)
+	shas = dropPrivateShas(shas, priv) // move applies to public blobs only
+	if len(shas) == 0 {
+		d.blankModal(w)
+		return
+	}
 	names := folders.BuildNameMap(folderList)
 
 	target := folderByID(folderList, to)
@@ -340,13 +371,27 @@ func cleanShaList(raw []string) []string {
 // the bulk form (the .batchctx hidden inputs); this replays it as a GET so the
 // existing serveLibrary path does all the work.
 func (d *Dashboard) refreshGrid(w http.ResponseWriter, r *http.Request, sess *session.Session) {
+	d.reRenderView(w, r, sess, "partial")
+}
+
+// chromeOOB re-renders only the sidebar + seal-line counts out of band, so a
+// surgical single-item delete refreshes the tallies while the item's own row is
+// removed by the main swap (scroll preserved). The view context arrives via the
+// delete button's h-include=".batchctx".
+func (d *Dashboard) chromeOOB(w http.ResponseWriter, r *http.Request, sess *session.Session) {
+	d.reRenderView(w, r, sess, "chrome")
+}
+
+// reRenderView calls serveLibrary with the current view context (from the form)
+// plus a mode flag (partial | chrome), for in-place refreshes.
+func (d *Dashboard) reRenderView(w http.ResponseWriter, r *http.Request, sess *session.Session, mode string) {
 	q := url.Values{}
 	for _, k := range []string{"path", "server", "kind", "q", "view", "sort", "dir"} {
 		if v := r.FormValue(k); v != "" {
 			q.Set(k, v)
 		}
 	}
-	q.Set("partial", "1")
+	q.Set(mode, "1")
 	r2 := r.Clone(r.Context())
 	r2.Method = http.MethodGet
 	r2.URL.RawQuery = q.Encode()

@@ -63,3 +63,18 @@ func TestServeIndexHidesLibraryWithoutCookie(t *testing.T) {
 		t.Errorf("expected the sign-in page, got:\n%s", body)
 	}
 }
+
+// signerReady is true for a bunker/local signer, and false for a NIP-07 browser
+// signer whose poll loop isn't connected (the first-paint case).
+func TestSignerReady(t *testing.T) {
+	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
+	d, _ := testDash(t, sessions)
+
+	if !d.signerReady(&session.Session{Pubkey: "pk"}) {
+		t.Error("a non-browser signer session should always be ready")
+	}
+	bs := d.signHub.NewSigner("pk")
+	if d.signerReady(&session.Session{Pubkey: "pk", Signer: bs}) {
+		t.Error("a browser-signer session with no poller should not be ready")
+	}
+}

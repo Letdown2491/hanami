@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -27,10 +28,37 @@ type transferRow struct {
 }
 
 type transferData struct {
-	Title  string
-	Sha    string
-	Rows   []transferRow
-	Picker bool // true = choose-destinations form; false = per-target results
+	Title       string
+	Sha         string
+	Rows        []transferRow
+	Picker      bool   // true = choose-destinations form; false = per-target results
+	RefreshHref string // when set (after an upload), the result modal refreshes the grid + counts on load
+}
+
+// uploadRefreshHref builds the page-1 partial URL for the view the upload came
+// from (its "back" field), so the result modal can refresh the grid + counts in
+// place once it appears — showing the newly-uploaded file.
+func uploadRefreshHref(r *http.Request) string {
+	back := backOf(r)
+	if strings.Contains(back, "?") {
+		return back + "&partial=1"
+	}
+	return back + "?partial=1"
+}
+
+// viewPartialHref builds the page-1 partial URL for the view whose context (path/
+// server/kind/…) is on the request (query on GET, form on POST). Used to refresh
+// the grid + counts after a copy, where the file didn't move but its copy-count
+// and the destination server's tally changed.
+func viewPartialHref(r *http.Request) string {
+	q := url.Values{}
+	for _, k := range []string{"path", "server", "kind", "q", "view", "sort", "dir"} {
+		if v := r.FormValue(k); v != "" {
+			q.Set(k, v)
+		}
+	}
+	q.Set("partial", "1")
+	return "/?" + q.Encode()
 }
 
 // Copy renders the "Copy to servers" picker: each server + the built-in store
@@ -58,7 +86,7 @@ func (d *Dashboard) Copy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("content-type", "text/html; charset=utf-8")
-	_ = d.transferModal.Execute(w, transferData{Title: "Copy “" + name + "”", Sha: sha, Rows: rows, Picker: true})
+	_ = d.transferModal.Execute(w, transferData{Title: "Copy “" + name + "”", Sha: sha, Rows: rows, Picker: true, RefreshHref: viewPartialHref(r)})
 }
 
 // Mirror copies a blob to the chosen destinations (BUD-04 for servers; an
@@ -128,7 +156,7 @@ func (d *Dashboard) Mirror(w http.ResponseWriter, r *http.Request) {
 	d.invalidateCache()
 
 	w.Header().Set("content-type", "text/html; charset=utf-8")
-	_ = d.transferModal.Execute(w, transferData{Title: "Copy “" + name + "”", Sha: sha, Rows: rows, Picker: false})
+	_ = d.transferModal.Execute(w, transferData{Title: "Copy “" + name + "”", Sha: sha, Rows: rows, Picker: false, RefreshHref: r.PostFormValue("refresh")})
 }
 
 // replicateTo makes a real, HEAD-verified copy of a blob onto target. It first

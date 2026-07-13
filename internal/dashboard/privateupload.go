@@ -163,7 +163,7 @@ func (d *Dashboard) uploadPrivate(w http.ResponseWriter, r *http.Request, sess *
 	}
 	if len(stored) == 0 {
 		rows = append(rows, transferRow{Label: "Encrypted blob", OK: false, Note: "couldn't store it anywhere"})
-		d.renderTransfer(w, "Private upload failed", rows)
+		d.renderTransfer(w, "Private upload failed", rows, "")
 		return
 	}
 
@@ -182,7 +182,7 @@ func (d *Dashboard) uploadPrivate(w http.ResponseWriter, r *http.Request, sess *
 		rows = append([]transferRow{{Label: "Encrypted & indexed", OK: true, Note: "private"}}, rows...)
 	}
 	d.invalidateCache()
-	d.renderTransfer(w, "Uploaded “"+filename+"” privately", rows)
+	d.renderTransfer(w, "Uploaded “"+filename+"” privately", rows, uploadRefreshHref(r))
 }
 
 // publishFileEvent writes one private file as a kind:30064 addressable event
@@ -317,8 +317,9 @@ func b64ToHex(s string) string {
 	return hex.EncodeToString(b)
 }
 
-// renderTransfer writes a per-target result modal.
-func (d *Dashboard) renderTransfer(w http.ResponseWriter, title string, rows []transferRow) {
+// renderTransfer writes a per-target result modal. refreshHref, when non-empty,
+// makes the modal refresh the grid + counts on load (after a successful upload).
+func (d *Dashboard) renderTransfer(w http.ResponseWriter, title string, rows []transferRow, refreshHref string) {
 	w.Header().Set("content-type", "text/html; charset=utf-8")
-	_ = d.transferModal.Execute(w, transferData{Title: title, Rows: rows, Picker: false})
+	_ = d.transferModal.Execute(w, transferData{Title: title, Rows: rows, Picker: false, RefreshHref: refreshHref})
 }

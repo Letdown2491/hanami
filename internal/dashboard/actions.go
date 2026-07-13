@@ -217,6 +217,7 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.transferModal.Execute(w, transferData{
 		Title: "Uploaded “" + filename + "”", Sha: sha, Rows: rows, Picker: false,
+		RefreshHref: uploadRefreshHref(r),
 	})
 }
 
@@ -248,7 +249,9 @@ func (d *Dashboard) Delete(w http.ResponseWriter, r *http.Request) {
 	// helm request: return empty so the item's outer-swap removes it from the
 	// grid in place. Plain form (no JS): fall back to a full reload.
 	if r.Header.Get("H-Request") == "true" {
-		w.WriteHeader(http.StatusOK)
+		// The row is removed by the main swap (h-target=#i-sha); refresh the
+		// sidebar/seal-line counts out of band so they don't read stale.
+		d.chromeOOB(w, r, sess)
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)

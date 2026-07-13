@@ -61,9 +61,18 @@ func (d *Dashboard) Unlock(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Return to the view the user unlocked from (with an ?unlock=fail hint on a
+	// bad passphrase), rather than bouncing to root.
+	back := backOf(r)
+	failURL := back
+	if strings.Contains(failURL, "?") {
+		failURL += "&unlock=fail"
+	} else {
+		failURL += "?unlock=fail"
+	}
 	passphrase := r.PostFormValue("passphrase")
 	if passphrase == "" || d.pool == nil || len(sess.Relays) == 0 {
-		http.Redirect(w, r, "/?unlock=fail", http.StatusSeeOther)
+		http.Redirect(w, r, failURL, http.StatusSeeOther)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
@@ -71,11 +80,11 @@ func (d *Dashboard) Unlock(w http.ResponseWriter, r *http.Request) {
 	content := privatelist.FetchRaw(ctx, d.pool, sess.Relays, sess.Pubkey)
 	key, err := privatelist.Unlock(content, passphrase)
 	if err != nil {
-		http.Redirect(w, r, "/?unlock=fail", http.StatusSeeOther)
+		http.Redirect(w, r, failURL, http.StatusSeeOther)
 		return
 	}
 	d.sessions.SetPassKey(key)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, back, http.StatusSeeOther)
 }
 
 // findPrivateEntry returns the decrypted private entry for a ciphertext hash, or

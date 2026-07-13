@@ -148,6 +148,10 @@ func TestUploadNameOverride(t *testing.T) {
 	if b := rec.Body.String(); !strings.Contains(b, "pretty name.txt") {
 		t.Errorf("result should use the overridden name; got\n%s", b)
 	}
+	// The result modal refreshes the grid + counts on load so the new file shows.
+	if b := rec.Body.String(); !strings.Contains(b, `h-get="/?partial=1"`) || !strings.Contains(b, `h-trigger="load"`) {
+		t.Errorf("upload result should carry the grid-refresh trigger; got\n%s", b)
+	}
 }
 
 // The upload modal renders the file picker, name field, destinations, and the
@@ -284,15 +288,19 @@ func TestDeleteRemovesEverywhere(t *testing.T) {
 	sessions.Adopt(&session.Session{Pubkey: memberPK, Signer: sgn, Servers: []string{remoteURL}})
 	d := New(cfg, localStore, sessions, nil)
 
-	// helm request (H-Request) → empty 200 so the grid item swaps out in place.
+	// helm request (H-Request) → 200 with out-of-band count fragments; the item
+	// row itself is removed by the main swap (h-target=#i-sha).
 	req := httptest.NewRequest(http.MethodPost, "/app/delete", bytes.NewBufferString("sha="+sha))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("H-Request", "true")
 	rec := httptest.NewRecorder()
 	d.Delete(rec, req)
 
-	if rec.Code != http.StatusOK || rec.Body.Len() != 0 {
-		t.Fatalf("helm delete = %d, body %dB; want 200 empty", rec.Code, rec.Body.Len())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("helm delete = %d, want 200", rec.Code)
+	}
+	if body := rec.Body.String(); !strings.Contains(body, `id="sealline" h-oob`) {
+		t.Errorf("helm delete should emit OOB count fragments, got:\n%s", body)
 	}
 	if localStore.Has(sha) {
 		t.Error("blob should be gone from the built-in store")
