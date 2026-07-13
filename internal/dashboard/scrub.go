@@ -254,9 +254,10 @@ func (d *Dashboard) repairOnRead(sess *session.Session, sha, typ string) {
 // covers blobs even on servers that don't implement /list.
 func (d *Dashboard) hashUniverse(ctx context.Context, sess *session.Session) []scrubTarget {
 	folderList, priv, lib := d.cachedView(ctx, sess)
+	pubMeta := d.publicMeta(ctx, sess) // kind:30065 type, for blobs a server lists without one
 	seen := make(map[string]scrubTarget, len(lib.Items))
 	for _, it := range lib.Items {
-		seen[it.SHA256] = scrubTarget{Sha: it.SHA256, Type: it.Type}
+		seen[it.SHA256] = scrubTarget{Sha: it.SHA256, Type: effType(it.Type, pubMeta[it.SHA256].Type)}
 	}
 	for _, e := range priv.Entries {
 		if _, ok := seen[e.SHA256]; !ok {
@@ -266,7 +267,7 @@ func (d *Dashboard) hashUniverse(ctx context.Context, sess *session.Session) []s
 	for _, f := range folderList {
 		for _, sha := range f.SHAs {
 			if _, ok := seen[sha]; !ok {
-				seen[sha] = scrubTarget{Sha: sha}
+				seen[sha] = scrubTarget{Sha: sha, Type: pubMeta[sha].Type}
 			}
 		}
 	}

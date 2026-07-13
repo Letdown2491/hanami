@@ -67,6 +67,17 @@ func main() {
 		log.Fatalf("blobstore: %v", err)
 	}
 
+	// One-shot: backfill a sniffed content-type onto any stored blob that lacks
+	// one (an early durability repair could store a copy without a MIME, which
+	// then classified as "Other" with no preview). Off the hot path; safe to fail.
+	go func() {
+		if n, err := store.BackfillTypes(); err != nil {
+			log.Printf("type backfill failed: %v", err)
+		} else if n > 0 {
+			log.Printf("type backfill: detected a content-type for %d stored blob(s)", n)
+		}
+	}()
+
 	// Session discovery: resolve a signed-in user's Blossom servers + relays over
 	// their NIP-65 relays (networked). One shared pool for all lookups.
 	pool := nostr.NewSimplePool(context.Background())

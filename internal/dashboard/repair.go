@@ -103,15 +103,24 @@ func (d *Dashboard) repairOne(ctx context.Context, sess *session.Session, it *li
 	}
 	need := target - copies
 
+	// typ is the content-type to stamp on new copies. When the source metadata
+	// carried none (e.g. a blob discovered only via folder membership), sniffing
+	// the bytes keeps the built-in store from advertising a typeless copy, which
+	// would classify as "Other" and lose its preview.
+	typ := it.Type
+
 	added := 0
 	// Pull into the built-in store first when the user is a member and it isn't
 	// already local (in-process, no self-HTTP).
 	if added < need && d.cfg.IsMember(sess.Pubkey) && !it.Local {
 		if data, err := blossom.FetchBlob(ctx, d.store, sources, it.SHA256); err == nil {
+			if typ == "" {
+				typ = sniffType(data)
+			}
 			if err = d.store.StoreBlob(ctx, it.SHA256, "", data); err == nil {
 				_ = d.store.Keep(ctx, khatrublossom.BlobDescriptor{
 					URL: d.cfg.ServiceURL + "/" + it.SHA256, SHA256: it.SHA256,
-					Size: len(data), Type: it.Type, Uploaded: nostr.Now(),
+					Size: len(data), Type: typ, Uploaded: nostr.Now(),
 				}, sess.Pubkey)
 				added++
 			}
@@ -128,11 +137,26 @@ func (d *Dashboard) repairOne(ctx context.Context, sess *session.Session, it *li
 		}
 		// HEAD-verified mirror-or-upload: a bare /mirror 200 doesn't prove the
 		// blob landed, so this confirms placement (and uploads if it didn't).
-		if err := d.replicateTo(ctx, sess, srv, it.SHA256, it.Type, sources); err == nil {
+		if err := d.replicateTo(ctx, sess, srv, it.SHA256, typ, sources); err == nil {
 			added++
 		}
 	}
 	return added > 0
+}
+
+// sniffType detects a blob's content-type from its bytes, returning "" (rather
+// than the useless application/octet-stream) when it can't tell, so callers
+// don't stamp a misleading generic type.
+func sniffType(data []byte) string {
+	head := data
+	if len(head) > 512 {
+		head = head[:512]
+	}
+	t := http.DetectContentType(head)
+	if t == "application/octet-stream" {
+		return ""
+	}
+	return t
 }
 
 // summarize buckets the whole library (public + private) by health.

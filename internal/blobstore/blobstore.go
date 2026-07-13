@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -199,9 +200,61 @@ func (s *Store) Keep(ctx context.Context, blob blossom.BlobDescriptor, pubkey st
 		r = &record{Owners: map[string]bool{}}
 		s.index[blob.SHA256] = r
 	}
+	// Never downgrade a known content-type to empty (a repair that lacked the
+	// type would otherwise blank a good one, turning the file into "Other").
+	if blob.Type == "" && r.Descriptor.Type != "" {
+		blob.Type = r.Descriptor.Type
+	}
 	r.Descriptor = blob
 	r.Owners[pubkey] = true
 	return s.persist()
+}
+
+// BackfillTypes fills a content-type for any stored blob that lacks one (or has
+// the generic application/octet-stream) by sniffing its first bytes. Returns the
+// number updated. A one-time repair for blobs an earlier durability repair
+// stored without a MIME; encrypted private ciphertext sniffs as octet-stream, so
+// it's left untouched. Files are read without holding the lock.
+func (s *Store) BackfillTypes() (int, error) {
+	s.mu.RLock()
+	var candidates []string
+	for sha, r := range s.index {
+		if t := r.Descriptor.Type; t == "" || t == "application/octet-stream" {
+			candidates = append(candidates, sha)
+		}
+	}
+	s.mu.RUnlock()
+
+	detected := make(map[string]string, len(candidates))
+	for _, sha := range candidates {
+		f, err := os.Open(s.blobPath(sha))
+		if err != nil {
+			continue
+		}
+		head := make([]byte, 512)
+		n, _ := f.Read(head)
+		f.Close()
+		if t := http.DetectContentType(head[:n]); t != "" && t != "application/octet-stream" {
+			detected[sha] = t
+		}
+	}
+	if len(detected) == 0 {
+		return 0, nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for sha, t := range detected {
+		if r := s.index[sha]; r != nil && r.Descriptor.Type != t {
+			r.Descriptor.Type = t
+			n++
+		}
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	return n, s.persist()
 }
 
 // List streams the descriptors owned by pubkey.

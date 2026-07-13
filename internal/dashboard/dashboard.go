@@ -243,6 +243,28 @@ func (d *Dashboard) nameMap(ctx context.Context, sess *session.Session, folderLi
 	return m
 }
 
+// typeMap resolves each sha's MIME from its kind:30065 metadata (the m tag). It
+// backs a display fallback: when the cross-server listing carries no
+// content-type (a server that doesn't report one), the file's own reference
+// event still knows what it is, so it classifies correctly instead of "Other".
+func (d *Dashboard) typeMap(ctx context.Context, sess *session.Session) map[string]string {
+	m := map[string]string{}
+	for sha, meta := range d.publicMeta(ctx, sess) {
+		if meta.Type != "" {
+			m[sha] = meta.Type
+		}
+	}
+	return m
+}
+
+// effType returns t, or the metadata fallback when t is empty.
+func effType(t, fallback string) string {
+	if t != "" {
+		return t
+	}
+	return fallback
+}
+
 // WithHydrator overrides how folders/private are fetched (used in tests).
 func (d *Dashboard) WithHydrator(h Hydrator) *Dashboard {
 	d.hydrate = h
@@ -452,6 +474,19 @@ func buildCrumbs(path, view, kind string) []crumb {
 }
 
 // kindAndExt maps a mime type + filename to an icon kind and a short glyph label.
+// extKind maps a filename extension (uppercase, no dot) to a display kind, the
+// fallback used when a blob's MIME is missing or the generic
+// application/octet-stream (e.g. a hash-named file whose server didn't report a
+// type). A meaningful MIME always wins; this only fills the gap.
+var extKind = map[string]string{
+	"JPG": "image", "JPEG": "image", "PNG": "image", "GIF": "image", "WEBP": "image",
+	"BMP": "image", "SVG": "image", "AVIF": "image", "HEIC": "image", "TIFF": "image", "ICO": "image",
+	"MP4": "video", "MOV": "video", "WEBM": "video", "MKV": "video", "AVI": "video", "M4V": "video", "MPG": "video", "MPEG": "video",
+	"MP3": "audio", "WAV": "audio", "FLAC": "audio", "OGG": "audio", "M4A": "audio", "AAC": "audio", "OPUS": "audio",
+	"PDF": "doc", "TXT": "doc", "MD": "doc",
+	"ZIP": "archive", "TAR": "archive", "GZ": "archive", "TGZ": "archive", "7Z": "archive", "RAR": "archive", "BZ2": "archive", "XZ": "archive",
+}
+
 func kindAndExt(mime, name string) (kind, ext string) {
 	m := strings.ToLower(mime)
 	ext = strings.ToUpper(strings.TrimPrefix(path.Ext(name), "."))
@@ -464,9 +499,13 @@ func kindAndExt(mime, name string) (kind, ext string) {
 		kind = "audio"
 	case m == "application/pdf" || strings.HasPrefix(m, "text/"):
 		kind = "doc"
-	case strings.HasPrefix(m, "application/"):
+	case strings.HasPrefix(m, "application/") && m != "application/octet-stream":
 		kind = "archive"
 	default:
+		// MIME is missing or generic: classify by the filename extension instead.
+		kind = extKind[ext] // "" when the extension is unknown or absent
+	}
+	if kind == "" {
 		kind = "file"
 	}
 	if ext == "" {
@@ -735,6 +774,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	signerReady := d.signerReady(sess)
 	folderList, priv, lib := d.cachedView(r.Context(), sess)
 	nameBySha := d.nameMap(r.Context(), sess, folderList)
+	typeBySha := d.typeMap(r.Context(), sess) // kind:30065 type, a fallback when /list carries none
 
 	unlockHref := ""
 	if usesBrowserSigner(sess) && !signerReady && r.URL.Query().Get("unlock") == "" {
@@ -881,7 +921,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		if privateShas[lib.Items[i].SHA256] {
 			continue
 		}
-		k, _ := kindAndExt(lib.Items[i].Type, nameBySha[lib.Items[i].SHA256])
+		k, _ := kindAndExt(effType(lib.Items[i].Type, typeBySha[lib.Items[i].SHA256]), nameBySha[lib.Items[i].SHA256])
 		kindCounts[k]++
 	}
 	for _, e := range priv.Entries {
@@ -902,7 +942,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		if name == "" {
 			name = short(it.SHA256)
 		}
-		itemKind, ext := kindAndExt(it.Type, name)
+		itemKind, ext := kindAndExt(effType(it.Type, typeBySha[it.SHA256]), name)
 		if privateView || (kind != "" && itemKind != kind) {
 			continue // the Private view shows no public files
 		}
