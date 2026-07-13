@@ -121,10 +121,51 @@ func TestViewModalRendersDetails(t *testing.T) {
 	d.View(rec, httptest.NewRequest(http.MethodGet, "/view?sha="+sha, nil))
 
 	got := rec.Body.String()
-	for _, want := range []string{"modal-card", sha, "http://localhost:8787/" + sha, "Size"} {
+	// service_url is loopback (localhost:8787), so the built-in "This server"
+	// link falls back to the origin the request arrived on (httptest defaults the
+	// Host to example.com), guaranteeing a reachable link instead of a possibly
+	// stale/misconfigured service_url.
+	for _, want := range []string{"modal-card", sha, "This server", "http://example.com/" + sha, "Size"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("view modal missing %q\n%s", want, got)
 		}
+	}
+}
+
+// When service_url is a real public URL, the "This server" link uses it (the
+// canonical, shareable URL), not the per-request origin.
+func TestViewLocationUsesPublicServiceURL(t *testing.T) {
+	sessions := session.NewManager(func(ctx context.Context, pk string) ([]string, []string) { return nil, nil })
+	dir := t.TempDir()
+	store, err := blobstore.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{ServiceURL: "https://files.example.com", AllowPublicReads: true, RedundancyTarget: 3, DataDir: dir, AllowedHosts: []string{"example.com"}}
+	d := New(cfg, store, sessions, nil)
+
+	ctx := context.Background()
+	sha := "4444444444444444444444444444444444444444444444444444444444444444"
+	if err := store.StoreBlob(ctx, sha, "", []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
+	if err := store.Keep(ctx, khatrublossom.BlobDescriptor{SHA256: sha, Size: 1, Type: "text/plain"}, pk); err != nil {
+		t.Fatal(err)
+	}
+	npub, _ := nip19.EncodePublicKey(pk)
+	if err := sessions.ConnectReadOnly(ctx, npub); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	d.View(rec, httptest.NewRequest(http.MethodGet, "/view?sha="+sha, nil))
+	got := rec.Body.String()
+	if !strings.Contains(got, "https://files.example.com/"+sha) {
+		t.Errorf("public service_url not used for the This server link\n%s", got)
+	}
+	if strings.Contains(got, "http://example.com/"+sha) {
+		t.Error("used the request origin instead of a real public service_url")
 	}
 }
 

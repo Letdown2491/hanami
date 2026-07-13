@@ -14,7 +14,7 @@ const viewModalHTML = `
     <span><b>Where</b> {{.Where}}</span>
   </div>
   <div class="modal-hash"><b>Hash</b> <span class="mono">{{.Sha}}</span></div>
-  {{if .DirectURL}}<div class="modal-url"><b>Direct URL</b> <input class="mono" readonly value="{{.DirectURL}}"></div>{{end}}
+  {{range .Locations}}<div class="modal-url"><b>{{.Label}}</b> <input class="mono" readonly value="{{.URL}}"></div>{{end}}
   {{if .BlossomURI}}<div class="modal-url"><b title="Resolves across all your servers (BUD-10), not pinned to one">Blossom link</b> <input class="mono" readonly value="{{.BlossomURI}}"></div>{{end}}
   <div class="modal-preview">
     {{if eq .MediaKind "image"}}<img src="{{.MediaURL}}" alt="{{.Name}}">

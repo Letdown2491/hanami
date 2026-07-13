@@ -114,12 +114,32 @@ type viewData struct {
 	Type       string
 	Dim        string // "WxH" for images, from the file's kind:3006x metadata
 	Where      string
-	DirectURL  string
-	BlossomURI string // BUD-10 blossom: URI, resolves across servers, not pinned to one
+	Locations  []fileLocation // one copyable content-addressed URL per server holding the blob
+	BlossomURI string         // BUD-10 blossom: URI, resolves across servers, not pinned to one
 	MediaURL   string
 	MediaKind  string // image|video|audio|other
 	Private    bool
 	CanWrite   bool
+}
+
+// fileLocation is one server that holds the blob, with a directly-fetchable
+// content-addressed URL a human can copy or open.
+type fileLocation struct {
+	Label string // "This server", or the remote host
+	URL   string
+}
+
+// requestOrigin is the scheme://host the current request arrived on, i.e. the
+// address this user is actually reaching the instance at. Used for the built-in
+// server's copyable link so it always works from where they're browsing (and is
+// the public domain behind a TLS proxy), rather than a possibly-stale or
+// loopback service_url.
+func (d *Dashboard) requestOrigin(r *http.Request) string {
+	scheme := "http"
+	if d.requestIsHTTPS(r) {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
 }
 
 // blossomURI builds a BUD-10 `blossom:` reference: the hash + discovery hints
@@ -224,14 +244,26 @@ func (d *Dashboard) View(w http.ResponseWriter, r *http.Request) {
 	}
 
 	mediaURL := "/blob?sha=" + sha
-	directURL := ""
-	switch {
-	case private:
+	// A copyable content-addressed URL for every server that holds the blob, so
+	// the user can grab whichever they want (a public remote is often the best
+	// share link). Private files expose none: the raw blob is ciphertext.
+	var locations []fileLocation
+	if private {
 		mediaURL = "/app/private-blob?sha=" + sha
-	case local:
-		directURL = strings.TrimRight(d.cfg.ServiceURL, "/") + "/" + sha
-	case len(servers) > 0:
-		directURL = strings.TrimRight(servers[0], "/") + "/" + sha
+	} else {
+		if local {
+			// Prefer service_url when it's a real public URL; fall back to the
+			// origin this request arrived on when service_url is loopback or
+			// misconfigured, so the built-in link is always reachable.
+			base := strings.TrimRight(d.cfg.ServiceURL, "/")
+			if base == "" || isLoopbackHost(hostOf(d.cfg.ServiceURL)) {
+				base = d.requestOrigin(r)
+			}
+			locations = append(locations, fileLocation{Label: "This server", URL: base + "/" + sha})
+		}
+		for _, s := range servers {
+			locations = append(locations, fileLocation{Label: hostOf(s), URL: strings.TrimRight(s, "/") + "/" + sha})
+		}
 	}
 
 	kind, _ := kindAndExt(typ, name)
@@ -272,7 +304,7 @@ func (d *Dashboard) View(w http.ResponseWriter, r *http.Request) {
 		Type:       orDash(typ),
 		Dim:        dim,
 		Where:      where,
-		DirectURL:  directURL,
+		Locations:  locations,
 		BlossomURI: bURI,
 		MediaURL:   mediaURL,
 		MediaKind:  mediaKind,
