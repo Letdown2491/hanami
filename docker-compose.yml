@@ -1,0 +1,33 @@
+services:
+  hanami:
+    build:
+      context: .
+      # Match the container user to your host user so the bind-mounted config is
+      # writable. Override with UID=/GID= in a .env if needed.
+      args:
+        UID: "${UID:-1000}"
+        GID: "${GID:-1000}"
+    image: hanami
+    container_name: hanami
+    restart: unless-stopped
+    # Which host interface hanami is published on. Default 127.0.0.1 = localhost
+    # only (safest). Set HANAMI_BIND in a .env / the environment to open it up:
+    #   HANAMI_BIND=0.0.0.0      → reachable from your whole LAN
+    #   HANAMI_BIND=100.x.y.z    → a Tailscale IP only (recommended for remote)
+    # For a public instance, keep 127.0.0.1 and front it with a TLS reverse proxy.
+    # HANAMI_PORT sets the HOST port; the container always listens on 8787 (leave
+    # listen_addr in config.docker.toml alone — change the host port here).
+    ports:
+      - "${HANAMI_BIND:-127.0.0.1}:${HANAMI_PORT:-8787}:8787"
+    volumes:
+      # Blob store + persisted session live on a named volume.
+      - hanami-data:/data
+      # Your config (members, service_url, …).
+      - ./config.docker.toml:/etc/hanami/config.toml
+    networks: [hanami-net]
+
+volumes:
+  hanami-data:
+
+networks:
+  hanami-net:

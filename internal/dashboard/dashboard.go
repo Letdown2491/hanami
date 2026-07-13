@@ -1,0 +1,1381 @@
+// Package dashboard is hanami's server-rendered UI: a sign-in flow, a
+// cross-server library (your blobs across every server you declare, with the
+// built-in store folded in in-process), and an operator view of the local
+// store. Rendered in Go the way torii's dashboard is, reading state directly
+// rather than over the wire, and wearing the shared sumi-e identity. Ships
+// helm.js for hypermedia.
+package dashboard
+
+import (
+	"context"
+	"fmt"
+	"html/template"
+	"net/http"
+	"net/url"
+	"path"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	_ "embed"
+
+	"github.com/nbd-wtf/go-nostr"
+	"github.com/nbd-wtf/go-nostr/nip19"
+
+	"hanami/internal/blobstore"
+	"hanami/internal/blossom"
+	"hanami/internal/browsersign"
+	"hanami/internal/config"
+	"hanami/internal/folders"
+	"hanami/internal/library"
+	"hanami/internal/privatelist"
+	"hanami/internal/session"
+)
+
+//go:embed assets/helm.js
+var helmJS []byte
+
+//go:embed assets/hext.js
+var hextJS []byte
+
+//go:embed assets/enhance.js
+var enhanceJS []byte
+
+//go:embed assets/signer.js
+var signerJS []byte
+
+// Hydrator fetches a user's folders and private library from their relays.
+// Injectable so the library view can be rendered offline in tests.
+type Hydrator func(ctx context.Context, relays []string, pubkey string, decrypt privatelist.DecryptFunc) ([]folders.Folder, privatelist.PrivateList)
+
+// cacheTTL bounds how long a user's fetched folders/private list is reused
+// before a fresh networked fetch. Short enough to feel live, long enough that
+// browsing doesn't re-hit relays on every page.
+const cacheTTL = 30 * time.Second
+
+type hydrateEntry struct {
+	folders    []folders.Folder
+	priv       privatelist.PrivateList
+	lib        library.Library
+	pubMeta    map[string]privatelist.FileMeta // sha -> public kind:30065 metadata
+	at         time.Time
+	passKeyLen int // invalidate when a passphrase unlock changes the key
+}
+
+// Dashboard renders the UI over the config, store, and session manager.
+type Dashboard struct {
+	cfg             *config.Config
+	store           *blobstore.Store
+	sessions        *session.Manager
+	pool            *nostr.SimplePool
+	hydrate         Hydrator
+	signIn          *template.Template
+	library         *template.Template
+	settings        *template.Template
+	transferModal   *template.Template
+	viewModal       *template.Template
+	renameModal     *template.Template
+	moveModal       *template.Template
+	uploadModal     *template.Template
+	newFolder       *template.Template
+	durabilityModal *template.Template
+	migrateModal    *template.Template
+	bulkCopy        *template.Template
+	bulkMove        *template.Template
+	bulkDownload    *template.Template
+
+	mu             sync.Mutex
+	cache          map[string]hydrateEntry // pubkey -> folders/private
+	deletedFolders map[string]bool         // folder address -> deleted this session (NIP-09 suppression)
+
+	scrubMu     sync.Mutex
+	scrubSt     scrubStatus        // durability scrub progress/results (HEAD-verified)
+	scrubCancel context.CancelFunc // cancels an in-flight scrub
+	repairSeen  map[string]bool    // shas queued for repair-on-read (dedup)
+
+	profileMu sync.Mutex
+	profiles  map[string]profEntry // pubkey -> cached kind:0 profile (header chip)
+	profFetch map[string]bool      // single-flight guard for profile fetches
+
+	verified *verifiedPlacement // HEAD-verified placement overlay for /list counts
+
+	fileCache   map[string]privatelist.PrivateEntry // eventID -> decoded kind:30064 entry (NIP-44 decrypt cache)
+	legacyCache map[string]legacyCacheEntry         // pubkey -> last-decrypted legacy list + event (for edits)
+
+	migrateMu sync.Mutex    // guards migrateSt
+	migrateSt migrateStatus // legacy → kind:30064 migration progress
+
+	redTarget atomic.Int64 // runtime redundancy target (settings-adjustable; persisted)
+
+	signHub *browsersign.Hub // bridges NIP-07 browser signing to the Signer interface
+}
+
+// New builds a Dashboard. pool may be nil (folders/private fetch degrade to
+// empty), which is convenient for tests.
+func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, pool *nostr.SimplePool) *Dashboard {
+	d := &Dashboard{
+		cfg:             cfg,
+		store:           store,
+		sessions:        sessions,
+		pool:            pool,
+		signIn:          template.Must(template.New("signin").Parse(signInHTML)),
+		library:         template.Must(template.New("library").Funcs(iconFuncs).Parse(libraryHTML)),
+		settings:        template.Must(template.New("settings").Funcs(settingsFuncs).Parse(settingsHTML)),
+		transferModal:   template.Must(template.New("transfer").Parse(transferModalHTML)),
+		viewModal:       template.Must(template.New("view").Parse(viewModalHTML)),
+		renameModal:     template.Must(template.New("rename").Parse(renameModalHTML)),
+		moveModal:       template.Must(template.New("move").Parse(moveModalHTML)),
+		uploadModal:     template.Must(template.New("upload").Funcs(iconFuncs).Parse(uploadModalHTML)),
+		newFolder:       template.Must(template.New("newfolder").Parse(newFolderModalHTML)),
+		durabilityModal: template.Must(template.New("durability").Parse(durabilityModalHTML)),
+		migrateModal:    template.Must(template.New("migrate").Parse(migrateModalHTML)),
+		bulkCopy:        template.Must(template.New("bulkcopy").Parse(bulkCopyModalHTML)),
+		bulkMove:        template.Must(template.New("bulkmove").Parse(bulkMoveModalHTML)),
+		bulkDownload:    template.Must(template.New("bulkdl").Parse(bulkDownloadModalHTML)),
+		cache:           map[string]hydrateEntry{},
+		deletedFolders:  map[string]bool{},
+		repairSeen:      map[string]bool{},
+		profiles:        map[string]profEntry{},
+		profFetch:       map[string]bool{},
+		verified:        newVerifiedPlacement(),
+		fileCache:       map[string]privatelist.PrivateEntry{},
+		legacyCache:     map[string]legacyCacheEntry{},
+	}
+	d.hydrate = d.poolHydrate
+	d.redTarget.Store(int64(cfg.RedundancyTarget))
+	d.loadDurabilityPrefs() // a saved override wins over the config default
+	// NIP-07 sign-in gets a browser-bridge signer so the daemon can request
+	// signatures/NIP-44 from the extension — full parity with a bunker.
+	d.signHub = browsersign.NewHub()
+	sessions.WithBrowserSigner(func(pk string) session.SignerAny { return d.signHub.NewSigner(pk) })
+	return d
+}
+
+// cachedView returns the user's folders, private list, and cross-server blob
+// library, fetching over relays/servers only when the cache is stale or the
+// passphrase key changed. Caching matters especially with a bunker: each remote
+// /list needs a NIP-46-signed token, so re-listing every render would be slow.
+// Wraps the (injectable) hydrate so tests exercise the cache too.
+func (d *Dashboard) cachedView(ctx context.Context, sess *session.Session) ([]folders.Folder, privatelist.PrivateList, library.Library) {
+	d.mu.Lock()
+	if c, ok := d.cache[sess.Pubkey]; ok && time.Since(c.at) < cacheTTL && c.passKeyLen == len(sess.PassKey) {
+		d.mu.Unlock()
+		return c.folders, c.priv, c.lib
+	}
+	d.mu.Unlock()
+
+	var decrypt privatelist.DecryptFunc
+	if sess.Signer != nil {
+		sgn := sess.Signer
+		decrypt = func(peer, ct string) (string, error) { return sgn.NIP44Decrypt(ctx, peer, ct) }
+	}
+	fs, pl := d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt)
+	lib := library.Load(ctx, d.store, sess.Servers, sess.Pubkey, sess.Signer)
+	pubMeta := d.fetchPublicMeta(ctx, sess.Relays, sess.Pubkey)
+
+	d.mu.Lock()
+	// A NIP-07 (browser-signer) session can't decrypt the private list during the
+	// very render that loads the signing loop, so it comes back Locked on the
+	// first paint. Don't cache that transient locked view — re-attempt on the next
+	// render, by which time the browser is polling and the decrypt succeeds.
+	if usesBrowserSigner(sess) && pl.Locked {
+		delete(d.cache, sess.Pubkey)
+	} else {
+		d.cache[sess.Pubkey] = hydrateEntry{folders: fs, priv: pl, lib: lib, pubMeta: pubMeta, at: time.Now(), passKeyLen: len(sess.PassKey)}
+	}
+	d.mu.Unlock()
+	return fs, pl, lib
+}
+
+// fetchPublicMeta loads the pubkey's public file-metadata events (kind:30065)
+// into a sha-keyed map. Guarded so tests (nil pool) and read-only sessions get
+// an empty map rather than a fetch.
+func (d *Dashboard) fetchPublicMeta(ctx context.Context, relays []string, pubkey string) map[string]privatelist.FileMeta {
+	out := map[string]privatelist.FileMeta{}
+	if d.pool == nil || len(relays) == 0 {
+		return out
+	}
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	for _, m := range privatelist.FetchPublicFiles(ctx, d.pool, relays, pubkey) {
+		out[m.SHA256] = m
+	}
+	return out
+}
+
+// publicMeta returns the cached public metadata map, warming the view cache
+// first so callers that only need names don't have to thread it through
+// cachedView's signature.
+func (d *Dashboard) publicMeta(ctx context.Context, sess *session.Session) map[string]privatelist.FileMeta {
+	d.cachedView(ctx, sess) // ensure the cache (and its pubMeta) is warm
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c, ok := d.cache[sess.Pubkey]; ok {
+		return c.pubMeta
+	}
+	return nil
+}
+
+// nameMap resolves display names with the precedence from docs/private-files.md:
+// a file's kind:30065 name wins over a folder-hint name (the legacy fallback).
+func (d *Dashboard) nameMap(ctx context.Context, sess *session.Session, folderList []folders.Folder) map[string]string {
+	m := folders.BuildNameMap(folderList)
+	for sha, meta := range d.publicMeta(ctx, sess) {
+		if meta.Name != "" {
+			m[sha] = meta.Name
+		}
+	}
+	return m
+}
+
+// WithHydrator overrides how folders/private are fetched (used in tests).
+func (d *Dashboard) WithHydrator(h Hydrator) *Dashboard {
+	d.hydrate = h
+	return d
+}
+
+// poolHydrate is the real, networked hydrator: fetch folders + private list over
+// the user's relays, bounded so a slow relay can't stall the render.
+func (d *Dashboard) poolHydrate(ctx context.Context, relays []string, pubkey string, decrypt privatelist.DecryptFunc) ([]folders.Folder, privatelist.PrivateList) {
+	if d.pool == nil || len(relays) == 0 {
+		return nil, privatelist.PrivateList{}
+	}
+	var passKey []byte
+	if s := d.sessions.Current(); s != nil {
+		passKey = s.PassKey
+	}
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	fs := d.filterDeleted(pubkey, folders.Fetch(ctx, d.pool, relays, pubkey))
+	return fs, d.loadPrivate(ctx, relays, pubkey, decrypt, passKey)
+}
+
+// markFolderDeleted records a folder address as deleted this session, so it is
+// suppressed immediately even before the NIP-09 kind-5 propagates (relays don't
+// reliably honour deletions of addressable events).
+func (d *Dashboard) markFolderDeleted(addr string) {
+	d.mu.Lock()
+	d.deletedFolders[addr] = true
+	d.mu.Unlock()
+}
+
+// filterDeleted drops folders whose address was deleted this session.
+func (d *Dashboard) filterDeleted(pubkey string, fs []folders.Folder) []folders.Folder {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.deletedFolders) == 0 {
+		return fs
+	}
+	out := fs[:0]
+	for _, f := range fs {
+		if !d.deletedFolders[f.Address(pubkey)] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// ServeIndex dispatches: the library when signed in, otherwise the sign-in page.
+func (d *Dashboard) ServeIndex(w http.ResponseWriter, r *http.Request) {
+	// The library is shown only to a request carrying the session cookie — a
+	// server-side session without the cookie (e.g. someone else hitting the port)
+	// gets the sign-in page, not your files.
+	if sess := d.sessions.ForRequest(r); sess != nil {
+		d.serveLibrary(w, r, sess)
+		return
+	}
+	d.serveSignIn(w, r, signInErr(r))
+}
+
+// signInErr maps the ?e= hint from a failed NIP-07 round-trip to a message.
+func signInErr(r *http.Request) string {
+	switch r.URL.Query().Get("e") {
+	case "member":
+		return "That key isn't the owner of this instance."
+	case "setup":
+		return "No owner is set yet — add owner_npub to the config to claim this instance, then sign in."
+	case "auth":
+		return "Sign-in verification failed — try again."
+	}
+	return ""
+}
+
+type signInData struct {
+	Error string
+	Theme string
+}
+
+func (d *Dashboard) serveSignIn(w http.ResponseWriter, r *http.Request, errMsg string) {
+	w.Header().Set("content-type", "text/html; charset=utf-8")
+	_ = d.signIn.Execute(w, signInData{Error: errMsg, Theme: themeAttr(r)})
+}
+
+type crumb struct {
+	Label string
+	Href  string
+	Here  bool
+}
+
+// navFolder is a sidebar folder (Locations → your folder tree).
+type navFolder struct {
+	Name    string
+	Href    string
+	Private bool
+	Active  bool
+}
+
+// navServer is a sidebar server — your sovereign storage locations, with a
+// liveness dot. Clickable to filter the library to that server's files.
+type navServer struct {
+	Label  string
+	Host   string
+	Href   string
+	OK     bool
+	Local  bool
+	Active bool
+	Count  int
+}
+
+// fileItem is one thing in the current folder: a subfolder or a blob (public or
+// private). One shape drives both the icon grid and the list view.
+type fileItem struct {
+	Name       string
+	Sha        string
+	Short      string
+	Kind       string // folder|image|video|audio|doc|archive|file
+	Ext        string // short uppercase label for the glyph
+	Size       string
+	Open       string // where a click goes
+	Thumb      string // image src, or "" for a glyph
+	Direct     string // public direct URL (for share)
+	Private    bool
+	Local      bool
+	Servers    int
+	Copies     int    // live copies: declared servers + built-in store
+	Health     string // healthy|atrisk|critical|missing (empty for folders)
+	IsFolder   bool
+	CanWrite   bool   // member/uploader: show mirror + delete in the action bar
+	MoveHref   string // /move?… (empty to hide the menu item)
+	RenameHref string // /rename?…
+	FolderID   string // folder d-tag identifier (for delete); folders only
+	NewSubHref string // /folder/new?path=<this folder>… ; folders only
+	Back       string // current view URL, for folder delete's redirect
+
+	bytes    int64 // raw size, for sorting
+	uploaded int64 // upload time, for the "recent" sort
+}
+
+type libraryData struct {
+	Npub          string
+	NpubFull      string
+	CanUpload     bool
+	CanWrite      bool
+	BrowserSign   bool   // session signs via the NIP-07 browser bridge → run signer.js
+	UnlockHref    string // set when the private list needs a post-load re-fetch to decrypt
+	ListView      bool
+	IconsHref     string
+	ListHref      string
+	AllFilesHref  string
+	PrivateHref   string
+	PrivateActive bool
+	NewFolderHref string
+	UploadHref    string
+	UploadTargets []uploadOpt
+	Kinds         []navKind
+	Kind          string
+	Sort          string
+	SortLabel     string
+	Dir           string
+	SortOpts      []navSort
+	AscHref       string
+	DescHref      string
+	Health        durabilitySummary
+	VerifiedAgo   string // "3m ago" when a HEAD-verified scrub has run this session
+	AvatarVer     string // cache-busting token for /avatar ("0" when no picture)
+	ProfileName   string // display name from kind:0, for the account menu
+	Theme         string
+	AtRoot        bool
+	Query         string
+	Path          string
+	Server        string
+	Crumbs        []crumb
+	Folders       []navFolder
+	Servers       []navServer
+	Items         []fileItem
+	FileCount     int
+	PrivateCount  int
+	TotalBytes    string
+	Locked        bool
+	UnlockError   bool
+	MoreHref      string // infinite-scroll sentinel target ("" = no more)
+	ClearHref     string // re-render page 1 to clear the bulk selection
+}
+
+// buildCrumbs turns a folder path into breadcrumb links (Home / a / b),
+// preserving the current view so navigation keeps icons/list.
+func buildCrumbs(path, view, kind string) []crumb {
+	cr := []crumb{{Label: "Home", Href: viewHref(view, "", "", "", kind), Here: path == ""}}
+	if path == "" {
+		return cr
+	}
+	segs := strings.Split(path, "/")
+	acc := ""
+	for i, s := range segs {
+		if s == "" {
+			continue
+		}
+		if acc == "" {
+			acc = s
+		} else {
+			acc = acc + "/" + s
+		}
+		cr = append(cr, crumb{Label: s, Href: viewHref(view, acc, "", "", kind), Here: i == len(segs)-1})
+	}
+	return cr
+}
+
+// kindAndExt maps a mime type + filename to an icon kind and a short glyph label.
+func kindAndExt(mime, name string) (kind, ext string) {
+	m := strings.ToLower(mime)
+	ext = strings.ToUpper(strings.TrimPrefix(path.Ext(name), "."))
+	switch {
+	case strings.HasPrefix(m, "image/"):
+		kind = "image"
+	case strings.HasPrefix(m, "video/"):
+		kind = "video"
+	case strings.HasPrefix(m, "audio/"):
+		kind = "audio"
+	case m == "application/pdf" || strings.HasPrefix(m, "text/"):
+		kind = "doc"
+	case strings.HasPrefix(m, "application/"):
+		kind = "archive"
+	default:
+		kind = "file"
+	}
+	if ext == "" {
+		ext = map[string]string{"image": "IMG", "video": "VID", "audio": "AUD", "doc": "DOC", "archive": "BIN", "file": "···"}[kind]
+	}
+	return kind, ext
+}
+
+func hostOf(raw string) string {
+	if u, err := url.Parse(raw); err == nil && u.Host != "" {
+		return u.Host
+	}
+	return strings.TrimPrefix(strings.TrimPrefix(raw, "https://"), "http://")
+}
+
+// viewHref builds a URL, carrying only the non-default view (list) so icon-view
+// links stay clean ("/?path=x") while list-view links stay sticky
+// ("/?path=x&view=list").
+// pageSize bounds how many files render per page. Kept modest so first paint
+// stays light (each item carries a full inline action menu); infinite scroll
+// fetches the rest as you go.
+const pageSize = 72
+
+func pageHref(view, path, server, q, kind string, page int) string {
+	base := viewHref(view, path, server, q, kind)
+	if page <= 1 {
+		return base
+	}
+	sep := "?"
+	if strings.Contains(base, "?") {
+		sep = "&"
+	}
+	return base + sep + "page=" + strconv.Itoa(page)
+}
+
+// uploadOpt is one destination checkbox in the upload panel.
+type uploadOpt struct {
+	Value   string
+	Label   string
+	Checked bool
+}
+
+// uploadOptsFor reads the remembered preference from the request and builds the
+// upload destination checkboxes.
+func uploadOptsFor(d *Dashboard, sess *session.Session, r *http.Request) []uploadOpt {
+	pref, has := uploadPref(r)
+	return d.uploadOpts(sess, pref, has)
+}
+
+// uploadOpts lists the upload destinations — the built-in store (members only)
+// plus each declared server — pre-checked from the remembered preference, or all
+// checked when there's no preference yet.
+func (d *Dashboard) uploadOpts(sess *session.Session, pref map[string]bool, hasPref bool) []uploadOpt {
+	checked := func(v string) bool { return !hasPref || pref[v] }
+	var opts []uploadOpt
+	if d.cfg.IsMember(sess.Pubkey) {
+		opts = append(opts, uploadOpt{Value: localTarget, Label: "This server", Checked: checked(localTarget)})
+	}
+	for _, srv := range sess.Servers {
+		opts = append(opts, uploadOpt{Value: srv, Label: hostOf(srv), Checked: checked(srv)})
+	}
+	return opts
+}
+
+// folderedShas is the set of blob hashes that belong to at least one named
+// folder — used to keep the root view showing only loose files (a file lives in
+// one place, not duplicated at root and inside its folder).
+func folderedShas(fs []folders.Folder) map[string]bool {
+	m := map[string]bool{}
+	for _, f := range fs {
+		if f.Path == "" {
+			continue // the root pseudo-folder isn't a filing target
+		}
+		for _, s := range f.SHAs {
+			m[s] = true
+		}
+	}
+	return m
+}
+
+// opHref builds a Move/Rename modal URL, carrying the file's sha, the current
+// folder context, and the return URL (all properly query-encoded so a Back that
+// itself contains query separators survives).
+// viewBackURI is the current view's URL with the infinite-scroll pagination
+// params stripped, so a redirect back after an action lands on the real, styled
+// view (page 1) rather than a bare "&partial=1" fragment.
+func viewBackURI(u *url.URL) string {
+	q := u.Query()
+	q.Del("page")
+	q.Del("partial")
+	if len(q) == 0 {
+		return u.Path
+	}
+	return u.Path + "?" + q.Encode()
+}
+
+func opHref(base, sha, path, back string) string {
+	q := url.Values{"sha": {sha}, "path": {path}, "back": {back}}
+	return base + "?" + q.Encode()
+}
+
+// viewHref builds a location URL. path (a folder) and server (a Blossom
+// location) are the two mutually-exclusive location selectors; only the
+// non-default view (list) is carried, so icon-view links stay clean.
+func viewHref(view, path, server, q, kind string) string {
+	v := url.Values{}
+	if view == "list" {
+		v.Set("view", "list")
+	}
+	if path != "" {
+		v.Set("path", path)
+	}
+	if server != "" {
+		v.Set("server", server)
+	}
+	if q != "" {
+		v.Set("q", q)
+	}
+	if kind != "" {
+		v.Set("kind", kind)
+	}
+	if len(v) == 0 {
+		return "/"
+	}
+	return "/?" + v.Encode()
+}
+
+// sortFileItems orders files by the chosen field/direction (stable, so ties keep
+// their listing order). Folders are handled separately (they always lead).
+func sortFileItems(items []fileItem, by, dir string) {
+	less := func(a, b fileItem) bool {
+		switch by {
+		case "size":
+			return a.bytes < b.bytes
+		case "recent":
+			return a.uploaded < b.uploaded
+		case "copies":
+			return a.Copies < b.Copies
+		default: // name
+			return strings.ToLower(a.Name) < strings.ToLower(b.Name)
+		}
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if dir == "desc" {
+			return less(items[j], items[i])
+		}
+		return less(items[i], items[j])
+	})
+}
+
+// sortHref is a location URL with the current filters plus a sort field + dir.
+func sortHref(view, path, server, q, kind, sort, dir string) string {
+	base := viewHref(view, path, server, q, kind)
+	sep := "?"
+	if strings.Contains(base, "?") {
+		sep = "&"
+	}
+	return base + sep + "sort=" + sort + "&dir=" + dir
+}
+
+// navSort is a sort-menu option.
+type navSort struct {
+	Label  string
+	Href   string
+	Active bool
+}
+
+// kindMeta drives the sidebar "Kinds" filter: the display kinds from
+// kindAndExt, in order, with a glyph. Keys match fileItem.Kind exactly so a
+// filter always matches the glyph shown in the grid.
+var kindMeta = []struct{ Key, Label, Glyph string }{
+	{"image", "Images", "▣"},
+	{"video", "Videos", "▶"},
+	{"audio", "Audio", "♪"},
+	{"doc", "Documents", "▧"},
+	{"archive", "Archives", "▤"},
+	{"file", "Other", "·"},
+}
+
+func validKind(k string) bool {
+	for _, m := range kindMeta {
+		if m.Key == k {
+			return true
+		}
+	}
+	return false
+}
+
+func kindLabel(k string) string {
+	if k == privateKind {
+		return "Private"
+	}
+	for _, m := range kindMeta {
+		if m.Key == k {
+			return m.Label
+		}
+	}
+	return k
+}
+
+// privateKind is the pseudo-kind that filters the library to encrypted files —
+// an orthogonal axis to the content kinds (image/video/…), so it's its own view.
+const privateKind = "private"
+
+// navKind is a sidebar "Kinds" filter row.
+type navKind struct {
+	Label  string
+	Glyph  string
+	Count  int
+	Href   string
+	Active bool
+}
+
+func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *session.Session) {
+	query := r.URL.Query().Get("q")
+
+	// Browsing state: view mode, sort field, direction. A URL param wins; else
+	// the saved default (cookie); else the built-in default. An explicit param
+	// updates the cookie so the choice sticks.
+	prefs := readPrefs(r)
+	qView, qSort, qDir := r.URL.Query().Get("view"), r.URL.Query().Get("sort"), r.URL.Query().Get("dir")
+	view := prefs.View
+	if qView == "list" || qView == "icons" {
+		view = qView
+	}
+	sortBy := prefs.Sort
+	if validSort(qSort) {
+		sortBy = qSort
+	}
+	dir := prefs.Dir
+	if qDir == "asc" || qDir == "desc" {
+		dir = qDir
+	}
+	if qView != "" || qSort != "" || qDir != "" {
+		writePrefs(w, uiPrefs{View: view, Sort: sortBy, Dir: dir, GridThumbs: prefs.GridThumbs, ListThumbs: prefs.ListThumbs})
+	}
+	// Whether to render image thumbnails in the current view.
+	showThumbs := prefs.GridThumbs
+	if view == "list" {
+		showThumbs = prefs.ListThumbs
+	}
+
+	// server (a Blossom location) and path (a folder) are mutually exclusive;
+	// server wins when both are set.
+	server := r.URL.Query().Get("server")
+	path := ""
+	if server == "" {
+		path = strings.Trim(r.URL.Query().Get("path"), "/")
+	}
+	// kind filters the file list to one display kind (image/video/…). When set,
+	// the view goes flat — subfolders are hidden, like a search result.
+	kind := r.URL.Query().Get("kind")
+	privateView := kind == privateKind // show only encrypted files
+	// Keep the "private" pseudo-kind (it's a valid view, just not a content kind).
+	// Resetting it would make the Private view fall through to root behavior —
+	// rendering folders and hiding foldered private files.
+	if !validKind(kind) && !privateView {
+		kind = ""
+	}
+
+	folderList, priv, lib := d.cachedView(r.Context(), sess)
+	nameBySha := d.nameMap(r.Context(), sess, folderList)
+
+	// NIP-07 can't decrypt the private list during the render that boots the
+	// signing loop, so it comes back locked on first paint. Once signer.js is
+	// polling, re-fetch this view once (helm swaps it in without a full reload, so
+	// the poll loop survives) to reveal private files. Bounded by ?unlock=1.
+	unlockHref := ""
+	if usesBrowserSigner(sess) && priv.Locked && r.URL.Query().Get("unlock") == "" {
+		q := r.URL.Query()
+		q.Set("unlock", "1")
+		unlockHref = r.URL.Path + "?" + q.Encode()
+	}
+
+	// livePlacement: sha -> its cross-server library entry, so private files can
+	// borrow the real placement of their (same-pubkey) encrypted blob.
+	livePlacement := map[string]*library.Item{}
+	for i := range lib.Items {
+		livePlacement[lib.Items[i].SHA256] = &lib.Items[i]
+	}
+
+	// Which files belong in the current view.
+	var pubItems []library.Item
+	var privEntries []privatelist.PrivateEntry
+	serverLabel := ""
+	switch {
+	case server != "":
+		// A server location: its blobs, flat (no folders).
+		serverLabel = "This server"
+		if server != "local" {
+			serverLabel = hostOf(server)
+		}
+		for _, it := range lib.Items {
+			if (server == "local" && it.Local) || slices.Contains(it.Servers, server) {
+				pubItems = append(pubItems, it)
+			}
+		}
+		for _, e := range priv.Entries {
+			here := slices.Contains(e.Servers, server)
+			if server == "local" {
+				// The private ciphertext's live placement tells us if it's here.
+				here = false
+				if lit := livePlacement[e.SHA256]; lit != nil {
+					here = lit.Local
+				}
+			}
+			if here {
+				privEntries = append(privEntries, e)
+			}
+		}
+	case path == "" && kind == "":
+		// True root ("All Files"): child folders + loose files only. A file filed
+		// into a folder shows inside that folder, not duplicated here. (Kind views
+		// and search still list every file, foldered or not.)
+		foldered := folderedShas(folderList)
+		for _, it := range lib.Items {
+			if !foldered[it.SHA256] {
+				pubItems = append(pubItems, it)
+			}
+		}
+		for _, e := range priv.Entries {
+			if e.FolderPath == "" {
+				privEntries = append(privEntries, e)
+			}
+		}
+	case path == "":
+		// A Kind or Private view (path is empty but a kind filter is set): a flat
+		// firehose across every file; folders are hidden by the kind filter below.
+		pubItems, privEntries = lib.Items, priv.Entries
+	default:
+		inFolder := map[string]bool{}
+		if cur := folders.FolderAt(folderList, path); cur != nil {
+			for _, s := range cur.SHAs {
+				inFolder[s] = true
+			}
+		}
+		for _, it := range lib.Items {
+			if inFolder[it.SHA256] {
+				pubItems = append(pubItems, it)
+			}
+		}
+		for _, e := range priv.Entries {
+			if e.FolderPath == path {
+				privEntries = append(privEntries, e)
+			}
+		}
+	}
+
+	pred := blossom.ParseQuery(query)
+
+	// Subfolders (navigation) show above the files — but not in a server view,
+	// which is a flat list of that server's blobs.
+	canWrite := sess.CanUpload() || d.cfg.IsMember(sess.Pubkey)
+	// The "back" URL (where move/rename/delete redirect to) must be the real view,
+	// never an infinite-scroll fragment: files loaded via ?page=N&partial=1 would
+	// otherwise carry that bare-fragment URL as their back and dump you onto it.
+	backURI := viewBackURI(r.URL)
+
+	folderItems := make([]fileItem, 0)
+	if server == "" && kind == "" {
+		for _, f := range folders.ChildFolders(folderList, path) {
+			folderItems = append(folderItems, fileItem{
+				Name:       f.Name,
+				Kind:       "folder",
+				IsFolder:   true,
+				Open:       viewHref(view, f.Path, "", "", ""),
+				Servers:    len(f.SHAs),
+				Private:    f.Visibility == "private",
+				Size:       fmt.Sprintf("%d item%s", len(f.SHAs), plural(len(f.SHAs))),
+				CanWrite:   canWrite,
+				FolderID:   f.Identifier,
+				NewSubHref: opHref("/folder/new", "", f.Path, backURI),
+				Back:       backURI,
+			})
+		}
+	}
+
+	// kindCounts tallies files per display kind across the current location +
+	// search (before the kind filter), so the sidebar shows how many of each.
+	kindCounts := map[string]int{}
+	// health tracks durability across the current view (all pages).
+	health := durabilitySummary{Target: d.redundancyTarget()}
+	tallyHealth := func(state string) {
+		switch state {
+		case healthHealthy:
+			health.Healthy++
+		case healthAtRisk:
+			health.AtRisk++
+		case healthCritical:
+			health.Critical++
+		case healthMissing:
+			health.Missing++
+		}
+	}
+	// A private file's ciphertext is content-addressed like any blob, so it can
+	// surface in the public listing (notably once stored in the built-in server,
+	// which lists every blob it holds). It must never render as a public file — it
+	// belongs only to the private view, keyed by the same sha.
+	privateShas := make(map[string]bool, len(priv.Entries))
+	for _, e := range priv.Entries {
+		privateShas[e.SHA256] = true
+	}
+
+	fileItems := make([]fileItem, 0)
+	for _, it := range pubItems {
+		if privateShas[it.SHA256] {
+			continue
+		}
+		if pred != nil && !pred(blossom.BlobDescriptor{SHA256: it.SHA256, Type: it.Type}) {
+			continue
+		}
+		name := nameBySha[it.SHA256]
+		if name == "" {
+			name = short(it.SHA256)
+		}
+		itemKind, ext := kindAndExt(it.Type, name)
+		kindCounts[itemKind]++
+		if privateView || (kind != "" && itemKind != kind) {
+			continue // the Private view shows no public files
+		}
+		// Correct the /list placement with HEAD-verified truth (a server can hold
+		// a blob it doesn't /list, or list one it dropped), so counts are real.
+		servers := d.verified.correctedServers(it.SHA256, it.Servers)
+		direct := "/" + it.SHA256
+		if !it.Local && len(servers) > 0 {
+			direct = strings.TrimRight(servers[0], "/") + "/" + it.SHA256
+		} else if it.Local {
+			direct = strings.TrimRight(d.cfg.ServiceURL, "/") + "/" + it.SHA256
+		}
+		thumb := ""
+		if itemKind == "image" && showThumbs {
+			// Proxied + resized thumbnail (works for local and remote blobs).
+			thumb = "/thumb?sha=" + it.SHA256
+		}
+		copies := len(servers)
+		if it.Local {
+			copies++
+		}
+		hs := healthState(copies, health.Target)
+		tallyHealth(hs)
+		fileItems = append(fileItems, fileItem{
+			Name: name, Sha: it.SHA256, Short: short(it.SHA256),
+			Kind: itemKind, Ext: ext, Size: humanBytes(it.Size),
+			Open: "/blob?sha=" + it.SHA256, Direct: direct, Thumb: thumb,
+			Local: it.Local, Servers: len(servers), Copies: copies, Health: hs, CanWrite: canWrite,
+			MoveHref: opHref("/move", it.SHA256, path, backURI), RenameHref: opHref("/rename", it.SHA256, path, backURI),
+			bytes: it.Size, uploaded: it.Uploaded,
+		})
+	}
+	for _, e := range privEntries {
+		if pred != nil && !pred(blossom.BlobDescriptor{SHA256: e.SHA256, Type: e.Type}) {
+			continue
+		}
+		name := e.Name
+		if name == "" {
+			name = short(e.SHA256)
+		}
+		itemKind, ext := kindAndExt(e.Type, name)
+		kindCounts[itemKind]++
+		if !privateView && kind != "" && itemKind != kind {
+			continue
+		}
+		var size int64
+		if e.Size != nil {
+			size = *e.Size
+		}
+		open := "/app/private-blob?sha=" + e.SHA256
+		thumb := ""
+		if itemKind == "image" && sess.CanUpload() && showThumbs {
+			thumb = open
+		}
+		// Live placement: the encrypted blob lists under the same pubkey, so the
+		// cross-server library knows where it actually is; fall back to the
+		// entry's declared servers if the listing hasn't caught it. HEAD-verified
+		// truth corrects both, like the public path.
+		listServers := e.Servers
+		local := false
+		var uploaded int64
+		if lit := livePlacement[e.SHA256]; lit != nil {
+			listServers = lit.Servers
+			local = lit.Local
+			uploaded = lit.Uploaded // so private files sort by recency like public ones
+		}
+		copies := len(d.verified.correctedServers(e.SHA256, listServers))
+		if local {
+			copies++
+		}
+		hs := healthState(copies, health.Target)
+		tallyHealth(hs)
+		fileItems = append(fileItems, fileItem{
+			Name: name, Sha: e.SHA256, Short: short(e.SHA256),
+			Kind: itemKind, Ext: ext, Size: humanBytes(size),
+			Open: open, Thumb: thumb, Private: true,
+			Local: local, Servers: copies, Copies: copies, Health: hs,
+			// Renaming re-encrypts the name into the file's kind:30064 event —
+			// no folder needed. (Move/Copy stay public-only.)
+			RenameHref: opHref("/rename", e.SHA256, path, backURI),
+			// Deleting a private file rewrites the encrypted list, so it needs a
+			// signer (not just membership).
+			CanWrite: sess.CanUpload(),
+			bytes:    size,
+			uploaded: uploaded,
+		})
+	}
+
+	sortFileItems(fileItems, sortBy, dir)
+
+	// Load files in pages, appended as you scroll (infinite scroll) rather than
+	// discrete numbered pages — a responsive grid can never fill its last row at
+	// a page boundary, so there is no boundary. Folders show once, above page 1.
+	totalFiles := len(fileItems)
+	page := 1
+	if p, err := strconv.Atoi(r.URL.Query().Get("page")); err == nil && p > 1 {
+		page = p
+	}
+	start := (page - 1) * pageSize
+	if start > totalFiles {
+		start = totalFiles
+	}
+	end := start + pageSize
+	if end > totalFiles {
+		end = totalFiles
+	}
+	partial := r.URL.Query().Get("partial") == "1"
+	var items []fileItem
+	if partial {
+		items = append(items, fileItems[start:end]...) // files only; folders already shown
+	} else {
+		items = append(append([]fileItem{}, folderItems...), fileItems[start:end]...)
+	}
+	// The scroll sentinel fetches the next page's cells (partial) and appends.
+	moreHref := ""
+	if end < totalFiles {
+		moreHref = pageHref(view, path, server, query, kind, page+1) + "&partial=1"
+	}
+	// Clear-selection re-renders page 1's cells in place (resets checkboxes).
+	clearHref := pageHref(view, path, server, query, kind, 1) + "&partial=1"
+
+	// Sidebar: your top-level folders (stable), marking the active branch. Kind
+	// is cleared here — picking a folder is a browse, not a filtered result.
+	navFolders := make([]navFolder, 0)
+	for _, f := range folders.ChildFolders(folderList, "") {
+		navFolders = append(navFolders, navFolder{
+			Name:    f.Name,
+			Href:    viewHref(view, f.Path, "", "", ""),
+			Private: f.Visibility == "private",
+			Active:  server == "" && kind == "" && (path == f.Path || strings.HasPrefix(path, f.Path+"/")),
+		})
+	}
+
+	// Sidebar: Kinds — one row per display kind present in the current location,
+	// with counts. Each toggles the filter (clears it when already active),
+	// keeping the current folder/server/search/view.
+	navKinds := make([]navKind, 0, len(kindMeta))
+	for _, m := range kindMeta {
+		c := kindCounts[m.Key]
+		if c == 0 && kind != m.Key {
+			continue
+		}
+		target := m.Key
+		if kind == m.Key {
+			target = "" // clicking the active kind clears the filter
+		}
+		navKinds = append(navKinds, navKind{
+			Label:  m.Label,
+			Glyph:  m.Glyph,
+			Count:  c,
+			Href:   viewHref(view, path, server, query, target),
+			Active: kind == m.Key,
+		})
+	}
+
+	// Toolbar sort control: field options (keeping the current direction) + the
+	// two direction choices (keeping the current field).
+	sortOpts := make([]navSort, 0, len(sortMeta))
+	for _, m := range sortMeta {
+		sortOpts = append(sortOpts, navSort{
+			Label:  m.Label,
+			Href:   sortHref(view, path, server, query, kind, m.Key, dir),
+			Active: m.Key == sortBy,
+		})
+	}
+	ascHref := sortHref(view, path, server, query, kind, sortBy, "asc")
+	descHref := sortHref(view, path, server, query, kind, sortBy, "desc")
+
+	// Sidebar: your servers (sovereign locations) + the built-in store, each a
+	// clickable location that filters the library to its blobs.
+	navServers := make([]navServer, 0, len(lib.Servers)+1)
+	for _, s := range lib.Servers {
+		navServers = append(navServers, navServer{
+			Label:  hostOf(s.URL),
+			Host:   s.URL,
+			Href:   viewHref(view, "", s.URL, "", ""),
+			OK:     s.OK,
+			Active: server == s.URL,
+			Count:  s.Count,
+		})
+	}
+	localCount, localBytes := d.store.Stats()
+	navServers = append(navServers, navServer{
+		Label:  "This server",
+		Host:   d.cfg.ServiceURL,
+		Href:   viewHref(view, "", "local", "", ""),
+		OK:     true,
+		Local:  true,
+		Active: server == "local",
+		Count:  localCount,
+	})
+
+	// Breadcrumbs: a folder path, or a single server location. When a kind
+	// filter is active, add it as a trailing crumb you can clear.
+	crumbs := buildCrumbs(path, view, kind)
+	if server != "" {
+		crumbs = []crumb{
+			{Label: "Home", Href: viewHref(view, "", "", "", kind)},
+			{Label: serverLabel, Here: kind == ""},
+		}
+	}
+	if kind != "" {
+		// A clearable trailing chip: click it to drop the filter.
+		crumbs = append(crumbs, crumb{Label: kindLabel(kind), Href: viewHref(view, path, server, query, "")})
+	}
+
+	verifiedAgo := ""
+	if sc := d.scrubSnapshot(); sc.Verified && !sc.LastRun.IsZero() {
+		verifiedAgo = humanAgo(time.Since(sc.LastRun))
+	}
+	prof := d.profileFor(sess)
+	avatarVer := "0"
+	if prof.Picture != "" {
+		avatarVer = shortHash(prof.Picture)
+	}
+	npub, _ := nip19.EncodePublicKey(sess.Pubkey)
+	data := libraryData{
+		Npub:          shortNpub(npub),
+		NpubFull:      npub,
+		CanUpload:     sess.CanUpload(),
+		CanWrite:      sess.CanUpload() || d.cfg.IsMember(sess.Pubkey),
+		BrowserSign:   usesBrowserSigner(sess),
+		UnlockHref:    unlockHref,
+		ListView:      view == "list",
+		IconsHref:     viewHref("icons", path, server, query, kind),
+		ListHref:      viewHref("list", path, server, query, kind),
+		AllFilesHref:  viewHref(view, "", "", "", ""),
+		PrivateHref:   viewHref(view, "", "", "", privateKind),
+		PrivateActive: privateView,
+		NewFolderHref: opHref("/folder/new", "", path, backURI),
+		UploadHref:    "/upload-modal?" + url.Values{"path": {path}, "back": {backURI}}.Encode(),
+		UploadTargets: uploadOptsFor(d, sess, r),
+		Kinds:         navKinds,
+		Kind:          kind,
+		Sort:          sortBy,
+		SortLabel:     sortLabel(sortBy),
+		Dir:           dir,
+		SortOpts:      sortOpts,
+		AscHref:       ascHref,
+		DescHref:      descHref,
+		Health:        health,
+		VerifiedAgo:   verifiedAgo,
+		AvatarVer:     avatarVer,
+		ProfileName:   prof.Name,
+		Theme:         themeAttr(r),
+		AtRoot:        server == "" && path == "" && query == "" && kind == "",
+		Query:         query,
+		Path:          path,
+		Server:        server,
+		Crumbs:        crumbs,
+		Folders:       navFolders,
+		Servers:       navServers,
+		Items:         items,
+		FileCount:     totalFiles,
+		PrivateCount:  len(priv.Entries),
+		TotalBytes:    humanBytes(localBytes),
+		Locked:        priv.Locked,
+		UnlockError:   r.URL.Query().Get("unlock") == "fail",
+		MoreHref:      moreHref,
+		ClearHref:     clearHref,
+	}
+	w.Header().Set("content-type", "text/html; charset=utf-8")
+	if partial {
+		// Just the next batch of cells + a fresh sentinel, to append in place.
+		_ = d.library.ExecuteTemplate(w, "page", data)
+		return
+	}
+	_ = d.library.Execute(w, data)
+}
+
+// Connect signs in from the pasted id: a bunker:// URI (full signing) or an
+// npub (read-only). Networked — it discovers the user's servers.
+func (d *Dashboard) Connect(w http.ResponseWriter, r *http.Request) {
+	if !requirePost(w, r) {
+		return
+	}
+	id := strings.TrimSpace(r.PostFormValue("id"))
+	if id == "" {
+		d.serveSignIn(w, r, "Paste a bunker:// URI or an npub.")
+		return
+	}
+	var err error
+	switch {
+	case strings.HasPrefix(id, "bunker://") || strings.Contains(id, "@"):
+		clientSK := nostr.GeneratePrivateKey()
+		pool := nostr.NewSimplePool(context.Background())
+		err = d.sessions.ConnectBunker(r.Context(), clientSK, id, pool)
+	default:
+		err = fmt.Errorf("paste a bunker:// URI, or use Sign in with Nostr above")
+	}
+	if err != nil {
+		d.serveSignIn(w, r, err.Error())
+		return
+	}
+	// Only the configured owner may hold a dashboard session (this also closes the
+	// old gap where bunker sign-in did no membership check at all).
+	sess := d.sessions.Current()
+	if sess == nil || !d.cfg.IsOwner(sess.Pubkey) {
+		d.sessions.Disconnect()
+		msg := "That key isn't the owner of this instance."
+		if _, ok := d.cfg.OwnerPubkey(); !ok {
+			msg = "No owner is set yet — add owner_npub to the config to claim this instance, then sign in."
+		}
+		d.serveSignIn(w, r, msg)
+		return
+	}
+	d.setSessionCookie(w, r, d.sessions.Token())
+	// Give discovery a moment to resolve relays/servers so the library lands
+	// populated (reachable relays finish in ~1-2s; dead ones fall through).
+	d.sessions.WaitDiscoveryFor(8 * time.Second)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// Resync re-runs relay/server discovery for the current session.
+func (d *Dashboard) Resync(w http.ResponseWriter, r *http.Request) {
+	if !requirePost(w, r) {
+		return
+	}
+	if d.sessions.Current() == nil {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	d.mu.Lock()
+	d.cache = map[string]hydrateEntry{} // drop cached folders/private too
+	d.mu.Unlock()
+	d.sessions.Resync(8 * time.Second)
+	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+}
+
+// Logout clears the session. POST-only so a GET (<img src="/logout">) can't end
+// the operator's session cross-site.
+func (d *Dashboard) Logout(w http.ResponseWriter, r *http.Request) {
+	if !requirePost(w, r) {
+		return
+	}
+	d.sessions.Disconnect()
+	d.clearSessionCookie(w)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// ServeHelmJS serves the embedded helm.js hypermedia runtime.
+func (d *Dashboard) ServeHelmJS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("content-type", "text/javascript; charset=utf-8")
+	w.Header().Set("cache-control", "max-age=3600")
+	_, _ = w.Write(helmJS)
+}
+
+// ServeHextJS serves the embedded hext.js NIP-07 signing companion (ES module).
+func (d *Dashboard) ServeHextJS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("content-type", "text/javascript; charset=utf-8")
+	w.Header().Set("cache-control", "max-age=3600")
+	_, _ = w.Write(hextJS)
+}
+
+// ServeEnhanceJS serves the embedded enhance.js progressive-enhancement script
+// (delegated listeners that replace inline on* handlers, so the CSP can forbid
+// inline script).
+func (d *Dashboard) ServeEnhanceJS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("content-type", "text/javascript; charset=utf-8")
+	w.Header().Set("cache-control", "max-age=3600")
+	_, _ = w.Write(enhanceJS)
+}
+
+// ServeSignerJS serves the embedded NIP-07 browser-signer poll loop.
+func (d *Dashboard) ServeSignerJS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("content-type", "text/javascript; charset=utf-8")
+	w.Header().Set("cache-control", "max-age=3600")
+	_, _ = w.Write(signerJS)
+}
+
+// Wrap composes the dashboard in front of the Blossom/relay handler.
+func Wrap(relay http.Handler, d *Dashboard) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/helm.js", d.ServeHelmJS)
+	mux.HandleFunc("/hext.js", d.ServeHextJS)
+	mux.HandleFunc("/enhance.js", d.ServeEnhanceJS)
+	mux.HandleFunc("/signer.js", d.ServeSignerJS)
+	mux.HandleFunc("/connect", d.Connect)
+	mux.HandleFunc("/nip07", d.NIP07Challenge)
+	mux.HandleFunc("/nip07/verify", d.NIP07Verify)
+	mux.HandleFunc("/logout", d.Logout)
+	// Public (no session cookie): assets, sign-in, logout, favicon, "/" (which
+	// decides sign-in vs library itself), and the modal-clear blank.
+	mux.HandleFunc("/favicon.svg", d.Favicon)
+	mux.HandleFunc("/favicon.ico", d.Favicon)
+	mux.HandleFunc("/blank", d.Blank)
+
+	// Protected: every data/settings/mutation route requires a valid session
+	// cookie (d.authed). This is the per-request auth gate that makes public
+	// deployment safe — reaching the port is not, by itself, authentication.
+	mux.HandleFunc("/settings", d.authed(d.ServeSettings))
+	mux.HandleFunc("/settings/durability", d.authed(d.SetRedundancy))
+	mux.HandleFunc("/settings/theme", d.authed(d.SetTheme))
+	mux.HandleFunc("/settings/layout", d.authed(d.SetLayout))
+	mux.HandleFunc("/settings/uploads", d.authed(d.SetUploads))
+	mux.HandleFunc("/settings/clear-thumbs", d.authed(d.ClearThumbCache))
+	mux.HandleFunc("/settings/servers", d.authed(d.EditServers))
+	mux.HandleFunc("/settings/relays", d.authed(d.EditRelays))
+	mux.HandleFunc("/app/resync", d.authed(d.Resync))
+	mux.HandleFunc("/app/upload", d.authed(d.Upload))
+	mux.HandleFunc("/app/delete", d.authed(d.Delete))
+	mux.HandleFunc("/app/private-delete", d.authed(d.DeletePrivate))
+	mux.HandleFunc("/app/mirror", d.authed(d.Mirror))
+	mux.HandleFunc("/copy", d.authed(d.Copy))
+	mux.HandleFunc("/app/rename", d.authed(d.RenameApply))
+	mux.HandleFunc("/app/move", d.authed(d.MoveApply))
+	mux.HandleFunc("/app/folder-new", d.authed(d.NewFolderApply))
+	mux.HandleFunc("/app/folder-delete", d.authed(d.DeleteFolder))
+	mux.HandleFunc("/rename", d.authed(d.Rename))
+	mux.HandleFunc("/move", d.authed(d.Move))
+	mux.HandleFunc("/upload-modal", d.authed(d.UploadModal))
+	mux.HandleFunc("/textview", d.authed(d.TextView))
+	mux.HandleFunc("/folder/new", d.authed(d.NewFolder))
+	mux.HandleFunc("/durability", d.authed(d.Durability))
+	mux.HandleFunc("/app/repair", d.authed(d.Repair))
+	mux.HandleFunc("/migrate-private", d.authed(d.MigratePrivate))
+	mux.HandleFunc("/app/migrate-private", d.authed(d.MigratePrivateRun))
+	mux.HandleFunc("/app/private-blob", d.authed(d.PrivateBlob))
+	mux.HandleFunc("/app/unlock", d.authed(d.Unlock))
+	mux.HandleFunc("/thumb", d.authed(d.Thumb))
+	mux.HandleFunc("/avatar", d.authed(d.Avatar))
+	mux.HandleFunc("/app/bulk-delete", d.authed(d.BulkDelete))
+	mux.HandleFunc("/app/bulk-copy", d.authed(d.BulkCopy))
+	mux.HandleFunc("/app/bulk-copy-run", d.authed(d.BulkCopyRun))
+	mux.HandleFunc("/app/bulk-move", d.authed(d.BulkMove))
+	mux.HandleFunc("/app/bulk-move-run", d.authed(d.BulkMoveRun))
+	mux.HandleFunc("/app/bulk-download", d.authed(d.BulkDownload))
+	mux.HandleFunc("/app/bulk-zip", d.authed(d.BulkZip))
+	mux.HandleFunc("/blob", d.authed(d.Blob))
+	mux.HandleFunc("/view", d.authed(d.View))
+	mux.HandleFunc("/download", d.authed(d.Download))
+	mux.HandleFunc("/app/sign-poll", d.authed(d.SignPoll))
+	mux.HandleFunc("/app/sign-result", d.authed(d.SignResult))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		// GET "/" is the dashboard by default. Only hand it to the relay for the
+		// two things a Blossom/Nostr client does at the root: a websocket upgrade
+		// or a NIP-11 (application/nostr+json) request. Note: helm.js's boosted
+		// navigation does NOT send Accept: text/html, so we must not gate on it.
+		if r.URL.Path == "/" && r.Method == http.MethodGet && !isWebsocket(r) && !wantsNostr(r) {
+			d.ServeIndex(w, r)
+			return
+		}
+		relay.ServeHTTP(w, r)
+	})
+	return securityHeaders(d.hostGuard(csrfGuard(gzipMiddleware(mux))))
+}
+
+func wantsNostr(r *http.Request) bool {
+	return strings.Contains(r.Header.Get("Accept"), "application/nostr+json")
+}
+
+func isWebsocket(r *http.Request) bool {
+	return strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
+}
+
+func whereLabel(local bool, servers int) string {
+	switch {
+	case local && servers > 0:
+		return fmt.Sprintf("local · %d server%s", servers, plural(servers))
+	case local:
+		return "local"
+	case servers > 0:
+		return fmt.Sprintf("%d server%s", servers, plural(servers))
+	default:
+		return "—"
+	}
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+func short(sha string) string {
+	if len(sha) <= 14 {
+		return sha
+	}
+	return sha[:12] + "…"
+}
+
+func shortNpub(npub string) string {
+	if len(npub) <= 16 {
+		return npub
+	}
+	return npub[:10] + "…" + npub[len(npub)-4:]
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "—"
+	}
+	return s
+}
+
+func humanBytes(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
+}

@@ -1,0 +1,106 @@
+// Package discovery resolves a user's Nostr-declared infrastructure: their
+// NIP-65 relay list (kind 10002) and their Blossom server list (kind 10063 /
+// BUD-03), plus their kind-0 profile. Ports resolveServers + fetchProfile from
+// the TypeScript daemon. These are networked (they hit relays over websockets),
+// so they are exercised against live relays rather than in the offline suite.
+package discovery
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/nbd-wtf/go-nostr"
+)
+
+const (
+	kindRelayList     = 10002 // NIP-65
+	kindBlossomServer = 10063 // BUD-03 / NIP-B7
+	kindProfile       = 0
+
+	// lookupTimeout bounds each relay lookup so an unreachable relay degrades to
+	// an empty result instead of hanging the sign-in (matches the TS withTimeout).
+	lookupTimeout = 6 * time.Second
+)
+
+// BootstrapRelays are used only to discover the user's own NIP-65 relay list;
+// once found, all further reads go to the user's chosen relays.
+var BootstrapRelays = []string{
+	"wss://relay.damus.io",
+	"wss://relay.nostr.band",
+	"wss://purplepag.es",
+	"wss://nos.lol",
+}
+
+// Resolved is a user's discovered relays and Blossom servers.
+type Resolved struct {
+	Relays  []string
+	Servers []string
+}
+
+func single(ctx context.Context, pool *nostr.SimplePool, relays []string, kind int, pubkey string) *nostr.Event {
+	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	defer cancel()
+	ev := pool.QuerySingle(ctx, relays, nostr.Filter{Kinds: []int{kind}, Authors: []string{pubkey}})
+	if ev == nil {
+		return nil
+	}
+	return ev.Event
+}
+
+// ResolveServers discovers the user's relays (NIP-65) then their Blossom servers
+// (kind 10063). Falls back to the bootstrap relays when no relay list is found.
+func ResolveServers(ctx context.Context, pool *nostr.SimplePool, pubkey string) Resolved {
+	relays := BootstrapRelays
+	if ev := single(ctx, pool, BootstrapRelays, kindRelayList, pubkey); ev != nil {
+		var declared []string
+		for _, t := range ev.Tags {
+			if len(t) >= 2 && t[0] == "r" && t[1] != "" {
+				declared = append(declared, t[1])
+			}
+		}
+		if len(declared) > 0 {
+			relays = declared
+		}
+	}
+
+	var servers []string
+	if ev := single(ctx, pool, relays, kindBlossomServer, pubkey); ev != nil {
+		for _, t := range ev.Tags {
+			if len(t) >= 2 && t[0] == "server" && t[1] != "" {
+				servers = append(servers, strings.TrimRight(t[1], "/"))
+			}
+		}
+	}
+	return Resolved{Relays: relays, Servers: servers}
+}
+
+// Profile is the user's kind-0 metadata for the header.
+type Profile struct {
+	Name    string
+	Picture string
+	NIP05   string
+}
+
+// FetchProfile reads the user's kind-0 metadata.
+func FetchProfile(ctx context.Context, pool *nostr.SimplePool, relays []string, pubkey string) Profile {
+	ev := single(ctx, pool, relays, kindProfile, pubkey)
+	if ev == nil {
+		return Profile{}
+	}
+	var meta struct {
+		Name        string `json:"name"`
+		DisplayName string `json:"display_name"`
+		Picture     string `json:"picture"`
+		NIP05       string `json:"nip05"`
+	}
+	if json.Unmarshal([]byte(ev.Content), &meta) != nil {
+		return Profile{}
+	}
+	name := strings.TrimSpace(meta.DisplayName)
+	if name == "" {
+		name = strings.TrimSpace(meta.Name)
+	}
+	return Profile{Name: name, Picture: strings.TrimSpace(meta.Picture), NIP05: strings.TrimSpace(meta.NIP05)}
+}

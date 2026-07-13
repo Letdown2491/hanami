@@ -1,0 +1,297 @@
+package blossom
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"hanami/internal/netguard"
+	"hanami/internal/signer"
+)
+
+// Timeouts so a slow or unresponsive server/relay can't hang a render or upload.
+// The TS daemon used AbortSignal.timeout for the same reason.
+const (
+	listTimeout   = 12 * time.Second
+	uploadTimeout = 120 * time.Second
+	deleteTimeout = 30 * time.Second
+	fetchTimeout  = 60 * time.Second
+
+	// maxBlobFetch bounds an in-memory blob read, so a malicious/compromised
+	// server can't return a multi-GB body and OOM the daemon.
+	maxBlobFetch = 512 << 20 // 512 MiB
+	// maxListBody bounds a /list JSON response.
+	maxListBody = 32 << 20 // 32 MiB
+)
+
+// guardedClient routes every outbound call to a user-supplied server URL through
+// the shared SSRF guard: it blocks link-local/cloud-metadata (the high-value
+// pivot) and re-validates on each redirect hop, while still allowing loopback and
+// LAN/Tailscale addresses (self-hosted Blossom servers are legitimate). Per-
+// request deadlines come from the caller's context.
+var guardedClient = netguard.NewServerClient(0)
+
+// BlobDescriptor is a blob's metadata as returned by /list and /upload.
+type BlobDescriptor struct {
+	SHA256   string `json:"sha256"`
+	URL      string `json:"url,omitempty"`
+	Size     int64  `json:"size,omitempty"`
+	Type     string `json:"type,omitempty"`
+	Uploaded int64  `json:"uploaded,omitempty"`
+}
+
+// LocalStore is the subset of the built-in blob store the client uses for its
+// in-process fast-path. blobstore.Store satisfies it; declaring it here keeps
+// the client free of a hard dependency on the server's storage package.
+type LocalStore interface {
+	Has(sha256 string) bool
+	LoadBlob(ctx context.Context, sha256, ext string) (io.ReadSeeker, error)
+}
+
+func trimBase(server string) string { return strings.TrimRight(server, "/") }
+
+// SHA256Hex is the content address of some bytes.
+func SHA256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func reason(res *http.Response) string {
+	if r := res.Header.Get("x-reason"); r != "" {
+		return r
+	}
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 140))
+	return string(b)
+}
+
+// ListServer enumerates a server's blobs for a pubkey (BUD-02 /list). Many
+// servers reject anonymous /list, so a signed token is sent whenever a signer
+// is available; servers that don't require it ignore it. Ports list.ts.
+func ListServer(ctx context.Context, server, pubkey string, s signer.Signer) ([]BlobDescriptor, error) {
+	ctx, cancel := context.WithTimeout(ctx, listTimeout)
+	defer cancel()
+	base := trimBase(server)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/list/"+pubkey, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("accept", "application/json")
+	if s != nil {
+		auth, err := AuthHeader(ctx, s, "list", base, "")
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("authorization", auth)
+	}
+	res, err := guardedClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d · %s", res.StatusCode, reason(res))
+	}
+	var blobs []BlobDescriptor
+	if err := json.NewDecoder(io.LimitReader(res.Body, maxListBody)).Decode(&blobs); err != nil {
+		return nil, fmt.Errorf("unexpected /list response: %w", err)
+	}
+	return blobs, nil
+}
+
+// HasBlob checks whether a server currently holds a blob via HEAD /<sha256>
+// (BUD-01) — the mandatory, universal presence check. Unlike /list (BUD-12
+// marks it optional and "unrecommended", so many servers omit it), every
+// conformant server answers HEAD, making this the reliable basis for durability
+// verification. It also returns the advertised Sunset time (BUD-01), zero if
+// none, so a scrub can repair before a blob is scheduled to expire.
+//
+// The three outcomes are distinct on purpose: (present, _, nil) it's there;
+// (false, _, nil) the server answered and does NOT have it (a real gap); and
+// (false, _, err) the server was unreachable (unknown — do not treat as a gap).
+func HasBlob(ctx context.Context, server, sha256 string) (present bool, sunset time.Time, err error) {
+	ctx, cancel := context.WithTimeout(ctx, listTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, trimBase(server)+"/"+sha256, nil)
+	if err != nil {
+		return false, time.Time{}, err
+	}
+	res, err := guardedClient.Do(req)
+	if err != nil {
+		return false, time.Time{}, err
+	}
+	defer res.Body.Close()
+	if s := res.Header.Get("sunset"); s != "" {
+		if t, e := http.ParseTime(s); e == nil {
+			sunset = t
+		}
+	}
+	switch res.StatusCode {
+	case http.StatusOK, http.StatusPartialContent, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		return true, sunset, nil
+	case http.StatusNotFound, http.StatusGone:
+		return false, sunset, nil
+	default:
+		return false, sunset, fmt.Errorf("HEAD %s → HTTP %d", sha256, res.StatusCode)
+	}
+}
+
+// Upload PUTs bytes to a server with a BUD-11 upload token (BUD-02). Ports
+// upload.ts. Returns the server's descriptor.
+func Upload(ctx context.Context, server string, body []byte, contentType string, s signer.Signer) (BlobDescriptor, error) {
+	ctx, cancel := context.WithTimeout(ctx, uploadTimeout)
+	defer cancel()
+	base := trimBase(server)
+	sha := SHA256Hex(body)
+	auth, err := AuthHeader(ctx, s, "upload", base, sha)
+	if err != nil {
+		return BlobDescriptor{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, base+"/upload", bytes.NewReader(body))
+	if err != nil {
+		return BlobDescriptor{}, err
+	}
+	req.Header.Set("authorization", auth)
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	req.Header.Set("content-type", contentType)
+	res, err := guardedClient.Do(req)
+	if err != nil {
+		return BlobDescriptor{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return BlobDescriptor{}, fmt.Errorf("HTTP %d · %s", res.StatusCode, reason(res))
+	}
+	var d BlobDescriptor
+	if err := json.NewDecoder(res.Body).Decode(&d); err != nil || d.SHA256 == "" {
+		// Fall back to the address we uploaded even if the descriptor is sparse.
+		d = BlobDescriptor{SHA256: sha, URL: base + "/" + sha}
+	}
+	return d, nil
+}
+
+// Mirror tells a target server to pull a blob it doesn't have from sourceURL
+// (BUD-04 PUT /mirror), authorized by an upload-scoped BUD-11 token carrying the
+// blob's hash. The blob's bytes never pass through hanami — the server fetches
+// them directly, so this is a cheap way to replicate across servers.
+func Mirror(ctx context.Context, target, sourceURL, sha256 string, s signer.Signer) error {
+	ctx, cancel := context.WithTimeout(ctx, uploadTimeout)
+	defer cancel()
+	base := trimBase(target)
+	auth, err := AuthHeader(ctx, s, "upload", base, sha256)
+	if err != nil {
+		return err
+	}
+	body, _ := json.Marshal(map[string]string{"url": sourceURL})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, base+"/mirror", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("authorization", auth)
+	req.Header.Set("content-type", "application/json")
+	res, err := guardedClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d · %s", res.StatusCode, reason(res))
+	}
+	return nil
+}
+
+// Delete removes a blob from a server (BUD-12). A 404 is treated as success so a
+// partial delete can be retried. Ports delete.ts.
+func Delete(ctx context.Context, server, sha256 string, s signer.Signer) error {
+	ctx, cancel := context.WithTimeout(ctx, deleteTimeout)
+	defer cancel()
+	base := trimBase(server)
+	auth, err := AuthHeader(ctx, s, "delete", base, sha256)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, base+"/"+sha256, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("authorization", auth)
+	res, err := guardedClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusOK || res.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	return fmt.Errorf("HTTP %d · %s", res.StatusCode, reason(res))
+}
+
+// FetchBlob returns a blob's bytes, preferring the in-process local store when
+// it holds the content, and otherwise healing across the given servers by hash
+// (Blossom is content-addressed, so the same sha can come from any server that
+// has it). local may be nil. Generalizes the healing loop in privateBlob.ts.
+func FetchBlob(ctx context.Context, local LocalStore, servers []string, sha256 string) ([]byte, error) {
+	if local != nil && local.Has(sha256) {
+		r, err := local.LoadBlob(ctx, sha256, "")
+		if err == nil {
+			if b, err := io.ReadAll(r); err == nil {
+				if c, ok := r.(io.Closer); ok {
+					c.Close()
+				}
+				return b, nil
+			}
+		}
+	}
+	var lastErr error
+	fetchOne := func(base string) ([]byte, error) {
+		rctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+		defer cancel()
+		req, err := http.NewRequestWithContext(rctx, http.MethodGet, base+"/"+sha256, nil)
+		if err != nil {
+			return nil, err
+		}
+		res, err := guardedClient.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("%s → HTTP %d", base, res.StatusCode)
+		}
+		b, err := io.ReadAll(io.LimitReader(res.Body, maxBlobFetch+1))
+		if err != nil {
+			return nil, err
+		}
+		if len(b) > maxBlobFetch {
+			return nil, fmt.Errorf("%s → blob exceeds %d-byte cap", base, maxBlobFetch)
+		}
+		// Content integrity: a remote server must return bytes matching the
+		// requested hash. Without this, a malicious/compromised server can poison
+		// a blob that then gets cached, re-stored, or served under a hash it
+		// doesn't match. Reject mismatches (the local store is already trusted).
+		if SHA256Hex(b) != sha256 {
+			return nil, fmt.Errorf("%s → content hash mismatch", base)
+		}
+		return b, nil
+	}
+	for _, server := range servers {
+		b, err := fetchOne(trimBase(server))
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		return b, nil
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("blob %s not found on any of %d server(s)", sha256, len(servers))
+	}
+	return nil, lastErr
+}

@@ -1,0 +1,114 @@
+package dashboard
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/nbd-wtf/go-nostr"
+	"github.com/nbd-wtf/go-nostr/nip19"
+
+	"hanami/internal/blobstore"
+	"hanami/internal/blossom"
+	"hanami/internal/session"
+	"hanami/internal/signer"
+)
+
+// scrubOne HEAD-verifies placement and repairs an under-target blob, updating
+// the scrub counters.
+func TestScrubOneVerifiesAndRepairs(t *testing.T) {
+	memberSK := nostr.GeneratePrivateKey()
+	memberPK, _ := nostr.GetPublicKey(memberSK)
+	memberNpub, _ := nip19.EncodePublicKey(memberPK)
+	sgn, err := signer.NewLocal(memberSK)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	url1, store1 := bootRemote(t, memberNpub) // has the blob
+	url2, store2 := bootRemote(t, memberNpub) // lacks it
+
+	data := []byte("scrub verifies via HEAD 🌸")
+	sha := blossom.SHA256Hex(data)
+	if _, err := blossom.Upload(ctx, url1, data, "text/plain", sgn); err != nil {
+		t.Fatal(err)
+	}
+
+	localDir := t.TempDir()
+	cfg := memberConfig(t, localDir, memberNpub)
+	cfg.RedundancyTarget = 3
+	localStore, _ := blobstore.Open(localDir)
+	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
+	sessions.Adopt(&session.Session{Pubkey: memberPK, Signer: sgn, Servers: []string{url1, url2}})
+	d := New(cfg, localStore, sessions, nil)
+
+	d.scrubOne(ctx, sessions.Current(), scrubTarget{Sha: sha, Type: "text/plain"}, 3)
+
+	if !localStore.Has(sha) {
+		t.Error("scrub should have pulled the blob into the built-in store")
+	}
+	if !store2.Has(sha) {
+		t.Error("scrub should have mirrored the blob to the reachable server that lacked it")
+	}
+	if !store1.Has(sha) {
+		t.Error("source server should still have the blob")
+	}
+	st := d.scrubSnapshot()
+	if st.Checked != 1 || st.Repaired != 1 {
+		t.Errorf("scrub status = %+v; want checked 1, repaired 1", st)
+	}
+	if st.Critical != 1 {
+		t.Errorf("a single-copy blob should be counted critical; got %+v", st)
+	}
+}
+
+func TestScrubSingleFlightAndGuards(t *testing.T) {
+	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
+	d, _ := testDash(t, sessions)
+
+	// No signer → won't start.
+	if d.StartScrub(nil) {
+		t.Error("StartScrub(nil) should return false")
+	}
+
+	// Mark running → a second start is refused (single-flight).
+	d.scrubMu.Lock()
+	d.scrubSt.Running = true
+	d.scrubMu.Unlock()
+	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
+	sgn, _ := signer.NewLocal(nostr.GeneratePrivateKey())
+	sessions.Adopt(&session.Session{Pubkey: pk, Signer: sgn})
+	if d.StartScrub(sessions.Current()) {
+		t.Error("StartScrub should refuse while a scrub is already running")
+	}
+}
+
+func TestScrubPct(t *testing.T) {
+	cases := []struct {
+		checked, total, want int
+	}{
+		{0, 0, 0}, {0, 10, 0}, {5, 10, 50}, {10, 10, 100}, {12, 10, 100},
+	}
+	for _, c := range cases {
+		s := scrubStatus{Checked: c.checked, Total: c.total}
+		if got := s.Pct(); got != c.want {
+			t.Errorf("Pct(%d/%d)=%d want %d", c.checked, c.total, got, c.want)
+		}
+	}
+}
+
+func TestHumanAgo(t *testing.T) {
+	if humanAgo(10*time.Second) != "just now" {
+		t.Error("10s should be 'just now'")
+	}
+	if humanAgo(5*time.Minute) != "5m ago" {
+		t.Error("5m")
+	}
+	if humanAgo(3*time.Hour) != "3h ago" {
+		t.Error("3h")
+	}
+	if humanAgo(50*time.Hour) != "2d ago" {
+		t.Error("2d")
+	}
+}

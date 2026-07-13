@@ -9,13 +9,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-go@v5
         with:
-          version: 9
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm test # NIP-44 conformance vectors + future spec tests
+          go-version: "1.26"
+          cache: true
+      - run: go build ./...
+      - run: go vet ./...
+      - run: go test ./...
+      # Data-race check for hanami's own code. The two go-nostr nip46 bunker
+      # tests are skipped under -race (upstream library races, see
+      # internal/signer/race_test.go).
+      - run: go test -race ./...

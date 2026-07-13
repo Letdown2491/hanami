@@ -1,0 +1,447 @@
+package dashboard
+
+// finderCSS styles the file-manager shell (toolbar · sidebar · grid/list ·
+// seal line). Layered on top of styleCSS, which supplies the sumi-e tokens and
+// the simpler pages (sign-in, settings, upload result). Only the library uses
+// this, so its class names don't collide with those pages.
+const finderCSS = `
+html{height:100%}
+body{min-height:100%;overflow:auto;background:var(--panel-2);padding:1.6rem}
+/* a floating Finder window on a sumi desktop */
+.finder{width:min(1140px,100%);height:min(calc(100dvh - 3.2rem),840px);margin:0 auto;position:relative;
+  display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);
+  border-radius:14px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.22)}
+@media(max-width:640px){
+  body{padding:0}
+  .finder{width:100%;height:100dvh;border-radius:0;border:none;box-shadow:none}
+}
+
+/* toolbar */
+.toolbar{flex:0 0 auto;display:flex;align-items:center;gap:1rem;padding:.55rem 1rem;
+  border-bottom:1px solid var(--line);background:var(--panel)}
+.brand{display:flex;align-items:center;color:var(--accent);flex:0 0 auto;line-height:0}
+.brand .mark{width:23px;height:23px;display:block;transition:transform .2s}
+.brand:hover .mark{transform:rotate(30deg)}
+.crumbs{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:.3rem;font-size:.95rem}
+.crumbs a{color:var(--muted)} .crumbs a:hover{color:var(--accent);text-decoration:none}
+.crumbs .here{color:var(--text);font-weight:600}
+.crumbs .sep{color:var(--muted);opacity:.45}
+.tools{display:flex;align-items:center;gap:.5rem}
+.tb-div{width:1px;height:20px;background:var(--line);flex:0 0 auto;margin:0 .1rem}
+/* segmented group: icon view · list view · sort. No overflow:hidden so the sort
+   dropdown can escape; the ends are rounded via first/last child instead. */
+.viewtoggle{display:inline-flex;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.viewtoggle>a,.viewtoggle .vt-sort{display:inline-flex;align-items:center;justify-content:center;height:31px;
+  padding:0 .52rem;color:var(--muted);line-height:0;border-left:1px solid var(--line)}
+.viewtoggle>a:first-child{border-left:none;border-radius:7px 0 0 7px}
+.viewtoggle .sortmenu:last-child .vt-sort{border-radius:0 7px 7px 0}
+.viewtoggle svg{width:15px;height:15px}
+.viewtoggle>a:hover,.vt-sort:hover{text-decoration:none;color:var(--text);background:var(--panel-2)}
+.viewtoggle>a.on{background:var(--accent);color:#fff}
+/* sort segment: shows the current direction as its icon; opens the sort menu. */
+.vt-sort{cursor:pointer;list-style:none}
+.vt-sort::-webkit-details-marker{display:none}
+.sortmenu[open] .vt-sort{background:var(--panel-2);color:var(--text)}
+/* collapsible search: a magnifier that expands to an input on focus (or when a
+   query is active). Pure CSS — :focus-within + a server-set .open class, no JS. */
+.tb-search{display:inline-flex}
+.tb-search-btn{display:inline-flex;align-items:center;gap:.2rem;height:31px;padding:0 .5rem;cursor:text;
+  border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--muted)}
+.tb-search-btn svg{width:16px;height:16px;flex:0 0 auto}
+.tb-search input{width:0;min-width:0;padding:0;border:none;background:none;outline:none;
+  font:inherit;font-size:.85rem;color:var(--text);transition:width .18s ease}
+.tb-search input::placeholder{color:var(--muted)}
+.tb-search:focus-within .tb-search-btn,.tb-search.open .tb-search-btn{color:var(--text);border-color:var(--muted)}
+.tb-search:focus-within input,.tb-search.open input{width:150px;padding-left:.15rem}
+.upbtn{display:inline-flex;align-items:center;gap:.34rem;font-size:.85rem;font-weight:600;cursor:pointer;
+  padding:.32rem .78rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text)}
+.upbtn:hover{background:var(--panel-2);border-color:var(--muted)}
+.upbtn input{display:none}
+.tb-btn{display:inline-flex;align-items:center;gap:.34rem;font:inherit;font-size:.85rem;font-weight:600;cursor:pointer;
+  padding:.32rem .78rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);white-space:nowrap}
+.tb-btn svg{width:15px;height:15px}
+.tb-btn:hover{background:var(--panel-2);border-color:var(--muted)}
+/* Upload is the toolbar's one primary action — accent-filled, labeled. */
+.tb-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.tb-btn.primary:hover{background:var(--accent);border-color:var(--accent);color:#fff;filter:brightness(1.08)}
+summary.tb-btn{list-style:none}
+summary.tb-btn::-webkit-details-marker{display:none}
+.tb-btn input{display:none}
+/* icon-only toolbar button (account gear) */
+.tb-icon{display:inline-flex;align-items:center;justify-content:center;width:32px;height:31px;cursor:pointer;
+  border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--muted);list-style:none}
+.tb-icon::-webkit-details-marker{display:none}
+.tb-icon svg{width:16px;height:16px}
+.tb-icon:hover{background:var(--panel-2);border-color:var(--muted);color:var(--text)}
+.acctmenu[open]>.tb-icon{background:var(--panel-2);border-color:var(--muted);color:var(--text)}
+/* account chip: the signed-in user's avatar (proxied) or an identicon fallback */
+.avatar-btn{display:inline-flex;align-items:center;justify-content:center;width:31px;height:31px;padding:0;cursor:pointer;
+  border:1px solid var(--line);border-radius:50%;background:var(--bg);list-style:none;overflow:hidden}
+.avatar-btn::-webkit-details-marker{display:none}
+.avatar-btn:hover,.acctmenu[open]>.avatar-btn{border-color:var(--muted)}
+.avatar{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block;background:var(--panel-2)}
+.acct-menu{min-width:170px}
+.acct-id{padding:.4rem .6rem .15rem;display:flex;flex-direction:column;gap:.1rem;min-width:0}
+.acct-name{font-weight:600;font-size:.9rem;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct-npub{font-family:var(--mono);font-size:.7rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* toolbar sort dropdown */
+.sortmenu{position:relative;display:inline-flex}
+.sort-menu{position:absolute;z-index:45;top:calc(100% + 7px);right:0;min-width:154px;display:flex;flex-direction:column;
+  padding:.3rem;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 34px -12px rgba(0,0,0,.5)}
+.sort-menu a{display:block;font:inherit;font-size:.83rem;padding:.4rem .55rem;border-radius:6px;color:var(--text);text-decoration:none}
+.sort-menu a:hover{background:var(--panel-2)}
+.sort-menu a.on{color:var(--accent);font-weight:600}
+
+/* body split */
+.split{flex:1;display:flex;min-height:0}
+.sidebar{flex:0 0 208px;overflow-y:auto;padding:.9rem .55rem;border-right:1px solid var(--line);background:var(--panel)}
+.sb-sec{font-family:var(--mono);font-size:.64rem;text-transform:uppercase;letter-spacing:.09em;
+  color:var(--muted);margin:1.1rem .5rem .3rem}
+.sb-sec:first-child{margin-top:.1rem}
+.sb-item{display:flex;align-items:center;gap:.5rem;padding:.3rem .55rem;border-radius:7px;font-size:.9rem;color:var(--text)}
+a.sb-item:hover{background:var(--panel-2);text-decoration:none}
+.sb-item.on{background:var(--accent);color:#fff}
+.sb-item .gi{width:1em;text-align:center;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
+.sb-item .gi svg{width:13px;height:13px}
+.sb-item.on .gi{color:#fff}
+.sb-item.on .gi{color:#fff}
+.sb-item .ct{margin-left:auto;font-family:var(--mono);font-size:.7rem;color:var(--muted)}
+.sb-item.on .ct{color:rgba(255,255,255,.85)}
+
+.dot{width:7px;height:7px;border-radius:50%;background:var(--muted);opacity:.35;flex:0 0 auto}
+.dot.up{background:var(--good);opacity:1}
+
+/* main scroll area */
+.main{flex:1;overflow-y:auto;padding:1.3rem 1.4rem 3rem}
+
+/* themed scrollbars — thin floating pills, sumi ink, adapt to light/dark */
+.main,.sidebar,body{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.main::-webkit-scrollbar,.sidebar::-webkit-scrollbar,body::-webkit-scrollbar{width:12px;height:12px}
+.main::-webkit-scrollbar-track,.sidebar::-webkit-scrollbar-track,body::-webkit-scrollbar-track{background:transparent}
+.main::-webkit-scrollbar-thumb,.sidebar::-webkit-scrollbar-thumb,body::-webkit-scrollbar-thumb{
+  background:var(--line);border:3px solid transparent;background-clip:content-box;border-radius:99px}
+.main:hover::-webkit-scrollbar-thumb,.sidebar:hover::-webkit-scrollbar-thumb,body:hover::-webkit-scrollbar-thumb{
+  background:var(--muted)}
+.main::-webkit-scrollbar-thumb:active,.sidebar::-webkit-scrollbar-thumb:active{background:var(--accent)}
+.main::-webkit-scrollbar-corner{background:transparent}
+
+/* icon grid */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(116px,1fr));gap:1.3rem .6rem}
+.card{display:flex;flex-direction:column;align-items:center;text-align:center;padding:.5rem .3rem;
+  border-radius:10px;color:var(--text)}
+.card:hover{background:var(--panel);text-decoration:none}
+.card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.thumb{width:92px;height:92px;display:flex;align-items:center;justify-content:center;margin-bottom:.45rem;position:relative}
+.thumb img{width:100%;height:100%;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+/* document glyph with a folded corner */
+.glyph{width:62px;height:80px;position:relative;background:var(--bg);border:1px solid var(--line);
+  border-radius:4px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:9px;
+  font-family:var(--mono);font-size:.6rem;font-weight:600;letter-spacing:.02em;color:var(--muted)}
+.glyph::after{content:"";position:absolute;top:-1px;right:-1px;border-width:0 15px 15px 0;border-style:solid;
+  border-color:var(--panel) var(--panel) var(--line) var(--line)}
+.glyph.k-image{color:var(--good)} .glyph.k-video{color:var(--accent)} .glyph.k-audio{color:var(--good)}
+/* folder glyph: body + tab */
+.folder-glyph{width:82px;height:60px;margin-top:9px;position:relative;background:var(--panel-2);
+  border:1px solid var(--line);border-radius:3px 6px 6px 6px}
+.folder-glyph::before{content:"";position:absolute;top:-8px;left:5px;width:30px;height:9px;background:var(--panel-2);
+  border:1px solid var(--line);border-bottom:none;border-radius:5px 6px 0 0}
+/* private seal */
+.lock{position:absolute;right:2px;bottom:2px;width:18px;height:18px;border-radius:50%;background:var(--accent);
+  color:#fff;font-size:.62rem;display:flex;align-items:center;justify-content:center;border:2px solid var(--bg)}
+.cardname{font-size:.82rem;line-height:1.25;max-width:110px;overflow:hidden;display:-webkit-box;
+  -webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
+.cardmeta{font-family:var(--mono);font-size:.68rem;color:var(--muted);margin-top:.15rem}
+/* encrypted (private) indicator — a small line-art lock in the meta line */
+.enc{display:inline-flex;align-items:center;color:var(--accent)}
+.cardmeta .enc{vertical-align:-2px;margin-left:.3rem}
+.cardmeta .enc svg{width:11px;height:11px}
+.list .enc{vertical-align:-2px;margin-right:.25rem}
+.list .enc svg{width:12px;height:12px}
+/* file cell: card (opens the details/preview modal) + one actions menu */
+.cell{position:relative;display:flex;flex-direction:column}
+.cell .card{flex:1;cursor:pointer}
+
+/* a single ⋯ menu per item — always visible, identical on desktop and touch */
+.cmenu{position:relative;display:inline-flex}
+.cmenu-btn{width:26px;height:26px;padding:0;border:none;border-radius:7px;background:none;color:var(--muted);
+  cursor:pointer;display:inline-flex;align-items:center;justify-content:center;list-style:none;transition:background .12s,color .12s}
+.cmenu-btn::-webkit-details-marker{display:none}
+.cmenu-btn:hover,.cmenu[open]>.cmenu-btn{background:var(--panel-2);color:var(--text)}
+.cmenu-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* grid: pin the menu to the tile's top-right corner over the thumbnail */
+.grid .cmenu{position:absolute;top:5px;right:5px}
+.grid .cmenu-btn{width:24px;height:24px;color:#ece6da;background:rgba(18,16,12,.5);
+  -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.grid .cmenu-btn:hover,.grid .cmenu[open]>.cmenu-btn{background:rgba(18,16,12,.82);color:#fff}
+
+/* Action menu. It must escape .main's overflow clip (a plain absolute dropdown
+   can't), so it's position:fixed. A transparent full-viewport layer catches the
+   next click to dismiss (via the summary toggle) and blocks click-through — no
+   dimming, so it reads as a context menu, not a modal. */
+.cmenu[open]>.cmenu-btn::after{content:"";position:fixed;inset:0;z-index:60}
+.ab-menu{position:fixed;z-index:61;min-width:210px;max-width:92vw;display:flex;flex-direction:column;padding:.4rem;
+  background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  box-shadow:0 18px 48px -14px rgba(0,0,0,.55);text-align:left}
+/* Fallback (no anchor positioning): centre it — unclipped but detached. */
+.ab-menu{left:50%;top:50%;transform:translate(-50%,-50%)}
+/* Modern: pin it to the ⋯ button so it's clearly attached to that file, still
+   fixed so it can't be clipped, flipping up/left only at the viewport edge.
+   anchor-scope keeps each tile's name local (120 menus don't cross-reference). */
+@supports (anchor-name:--a){
+  .cmenu{anchor-scope:--cm}
+  .cmenu-btn{anchor-name:--cm}
+  /* toolbar popovers (upload, account) anchor to their own trigger the same way,
+     so they stay attached below-right of the button instead of the viewport. */
+  .up-pop{anchor-scope:--cm}
+  .up-pop>summary{anchor-name:--cm}
+  .ab-menu{position-anchor:--cm;left:auto;top:auto;right:auto;bottom:auto;transform:none;
+    inset-block-start:anchor(bottom);inset-inline-end:anchor(right);margin-top:6px;
+    position-try-fallbacks:flip-block flip-inline}
+}
+@media (max-width:560px){.ab-menu{position:fixed;inset:auto 0 0 0;transform:none;min-width:0;width:100%;
+  border-radius:14px 14px 0 0;padding:.5rem}}
+.ab-menu a,.ab-menu button,.ab-menu .menu-soon{display:block;width:100%;text-align:left;font:inherit;font-size:.88rem;
+  padding:.55rem .7rem;border:none;background:none;color:var(--text);border-radius:7px;cursor:pointer;text-decoration:none}
+.ab-menu a:hover,.ab-menu button:hover{background:var(--panel-2)}
+.ab-menu form{margin:0}
+.ab-menu .menu-soon{color:var(--muted);cursor:default;opacity:.6}
+.ab-menu .menu-del{color:var(--accent)}
+.ab-menu .menu-del:hover{background:var(--accent);color:#fff}
+.menu-div{height:1px;background:var(--line);margin:.25rem .2rem}
+.ab-lbl{font-family:var(--mono);font-size:.62rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);padding:.15rem .35rem .3rem}
+
+/* upload panel: pick destinations, then a file */
+.up-pop{position:relative;display:inline-flex}
+summary.upbtn{list-style:none}
+summary.upbtn::-webkit-details-marker{display:none}
+.up-menu{min-width:210px}
+.up-target{display:flex;align-items:center;gap:.5rem;font-size:.85rem;padding:.35rem .45rem;border-radius:6px;cursor:pointer}
+.up-target:hover{background:var(--panel-2)}
+.up-target input{accent-color:var(--accent);width:15px;height:15px}
+.up-private{color:var(--accent);font-weight:600}
+.up-pick{justify-content:center;margin-top:.1rem;width:100%}
+
+/* upload modal: file picker + name + visibility + destinations + folder */
+.up-form .up-fname{font-size:.78rem;color:var(--muted);margin:.1rem 0 .1rem;word-break:break-all;min-height:1em}
+.up-opt{color:var(--muted);font-weight:400}
+.up-vis{display:flex;flex-direction:column;gap:.35rem;margin-bottom:.1rem}
+.up-vis label{display:flex;align-items:center;gap:.4rem;font-size:.85rem;cursor:pointer}
+.up-vis input{accent-color:var(--accent);width:15px;height:15px;flex:none}
+.up-vis svg{width:14px;height:14px;color:var(--accent)}
+.up-targets{display:flex;flex-direction:column;gap:.1rem;margin-bottom:.1rem}
+
+/* list view */
+.list{width:100%;border-collapse:collapse;font-size:.88rem}
+.list th{text-align:left;font-family:var(--mono);font-size:.66rem;text-transform:uppercase;letter-spacing:.05em;
+  color:var(--muted);padding:.45rem .6rem;border-bottom:1px solid var(--line)}
+.list th.c,.list th.sz{text-align:right} .list th.act{text-align:right;width:1%}
+.list td{padding:.42rem .6rem;border-bottom:1px solid var(--line);vertical-align:middle}
+.list tr:hover td{background:var(--panel)}
+.list .nm{display:flex;align-items:center;gap:.6rem;min-width:0}
+.list .ic-open{display:flex;align-items:center;gap:.6rem;min-width:0;cursor:pointer;color:var(--text)}
+.list .ic-open:hover .nm-t{color:var(--accent)}
+.list .nm-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list .ic{width:16px;height:20px;flex:0 0 auto;border:1px solid var(--line);border-radius:2px;background:var(--bg)}
+.list .ic.fold{height:14px;background:var(--panel-2)}
+.list .ic-thumb{width:24px;height:24px;flex:0 0 auto;object-fit:cover;border-radius:4px;border:1px solid var(--line)}
+.list a{color:var(--text)} .list a:hover{color:var(--accent)}
+.list td.c{text-align:right} .list td.sz{text-align:right;font-family:var(--mono);font-size:.78rem;color:var(--muted)}
+.list td.act{width:1%;white-space:nowrap;text-align:right}
+.badge{font-family:var(--mono);font-size:.68rem;color:var(--muted);border:1px solid var(--line);border-radius:20px;padding:.05rem .5rem;white-space:nowrap}
+.badge.lock{color:var(--accent);border-color:var(--accent)}
+
+/* durability health — a dot shown only when a file is below target */
+.hdot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:0 0 auto;vertical-align:middle}
+.hdot.h-atrisk{background:var(--warn)}
+.hdot.h-critical{background:var(--accent)}
+.hdot.h-missing{background:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 35%,transparent)}
+.grid .hdot{position:absolute;top:6px;left:6px;width:9px;height:9px;box-shadow:0 0 0 2px var(--panel)}
+.cell{position:relative}
+/* sealline durability summary */
+.dura{display:inline-flex;align-items:center;gap:.35rem}
+.dura .hdot{width:7px;height:7px}
+.dura.ok{color:var(--good)}
+.dura a{color:var(--warn)}
+.dura-grid{display:flex;flex-direction:column;gap:.4rem;margin:.6rem 0}
+.dura-row{display:flex;align-items:center;gap:.55rem;font-size:.9rem}
+.dura-row b{font-variant-numeric:tabular-nums}
+.dura-row .hdot{width:9px;height:9px}
+.dura-sub{color:var(--muted);font-size:.78rem;margin-left:.15rem}
+.dura-prog{height:7px;border-radius:4px;background:var(--panel-2);overflow:hidden;margin:.7rem 0 .35rem}
+.dura-bar{height:100%;background:var(--accent);border-radius:4px;transition:width .4s ease}
+.dura-progtext{font-size:.76rem;color:var(--muted)}
+
+/* file-details modal */
+#modal:empty{display:none}
+.modal-backdrop{position:fixed;inset:0;z-index:100;background:rgba(15,13,10,.5);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);cursor:zoom-out}
+.modal-card{position:fixed;z-index:101;top:50%;left:50%;transform:translate(-50%,-50%);width:min(560px,92vw);
+  max-height:88vh;overflow:auto;padding:1.5rem 1.6rem;background:var(--panel);border:1px solid var(--line);
+  border-radius:14px;box-shadow:0 24px 60px -12px rgba(0,0,0,.5)}
+.modal-x{position:absolute;top:.7rem;right:.9rem;font-size:1.4rem;line-height:1;color:var(--muted);cursor:pointer;text-decoration:none}
+.modal-x:hover{color:var(--accent)}
+.modal-title{font-family:var(--serif);font-size:1.15rem;margin:0 1.5rem .7rem 0;word-break:break-word}
+.modal-meta{display:flex;flex-wrap:wrap;gap:.4rem 1.1rem;font-size:.82rem;color:var(--muted);margin-bottom:.5rem}
+.modal-meta b{color:var(--text);font-weight:600;margin-right:.3rem}
+.modal-hash{font-size:.78rem;color:var(--muted);margin-bottom:.5rem;word-break:break-all}
+.modal-hash b{color:var(--text);margin-right:.3rem}
+.modal-url{display:flex;align-items:center;gap:.5rem;margin-bottom:.9rem}
+.modal-url b{color:var(--text);font-size:.78rem;white-space:nowrap}
+.modal-url input{flex:1;min-width:0;font-family:var(--mono);font-size:.74rem;padding:.4rem .55rem;
+  border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--text)}
+/* copy / upload transfer dialog */
+.xfer-list{display:flex;flex-direction:column;gap:.25rem;margin:.7rem 0 .2rem}
+.xfer-row{display:flex;align-items:center;gap:.6rem;padding:.45rem .55rem;border-radius:8px;font-size:.9rem;cursor:default}
+label.xfer-row{cursor:pointer}
+label.xfer-row:hover{background:var(--panel-2)}
+.xfer-row.there{opacity:.65;cursor:default}
+.xfer-row input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px;flex:0 0 auto}
+.xfer-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xfer-badge{font-family:var(--mono);font-size:.68rem;color:var(--muted);white-space:nowrap}
+.xfer-badge.ok{color:var(--good)}
+.xfer-ic{width:18px;height:18px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;border-radius:50%;font-size:.7rem;color:#fff}
+.xfer-ic.ok{background:var(--good)} .xfer-ic.err{background:var(--accent)}
+.modal-preview img,.modal-preview video{display:block;max-width:100%;max-height:52vh;margin:0 auto;border-radius:10px;border:1px solid var(--line)}
+.modal-preview audio{width:100%}
+.modal-noprev{font-size:.85rem;color:var(--muted);text-align:center;padding:1.5rem 0}
+.modal-noprev a{color:var(--accent)}
+
+/* rename / move modals (compact) */
+.modal-card.modal-sm{width:min(420px,92vw)}
+/* PDF reader: a roomy modal + the browser's native PDF viewer in an iframe */
+.modal-card.modal-read{width:min(1000px,94vw)}
+.pdf-frame{display:block;width:100%;height:72vh;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)}
+.text-frame{display:block;width:100%;height:72vh;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.pdf-fallback{padding:.5rem 0 0}
+.modal-form{display:flex;flex-direction:column;gap:.5rem}
+.modal-lbl{font-family:var(--mono);font-size:.66rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.modal-input{font:inherit;font-size:.95rem;padding:.5rem .65rem;border:1px solid var(--line);border-radius:8px;
+  background:var(--bg);color:var(--text)}
+.modal-input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+.modal-note{font-size:.8rem;color:var(--muted);line-height:1.45;margin:.2rem 0 .1rem}
+.modal-note b{color:var(--text);font-weight:600}
+.modal-actions{display:flex;justify-content:flex-end;gap:.5rem;align-items:center;margin-top:.4rem}
+.btn-go{font:inherit;font-weight:600;font-size:.85rem;padding:.45rem 1rem;border:1px solid var(--accent);
+  border-radius:8px;background:var(--accent);color:#fff;cursor:pointer;text-decoration:none}
+.btn-go:hover{filter:brightness(1.08)}
+.btn-ghost{font:inherit;font-size:.85rem;padding:.45rem .9rem;border:1px solid var(--line);border-radius:8px;
+  background:none;color:var(--muted);cursor:pointer;text-decoration:none}
+.btn-ghost:hover{color:var(--text);border-color:var(--muted)}
+.movelist{display:flex;flex-direction:column;gap:.15rem;max-height:44vh;overflow:auto;margin:.4rem 0}
+.movelist form{margin:0}
+.move-row{display:flex;align-items:center;gap:.6rem;width:100%;text-align:left;font:inherit;font-size:.88rem;
+  padding:.5rem .6rem;border:1px solid transparent;border-radius:8px;background:none;color:var(--text);cursor:pointer}
+.move-row:hover:not([disabled]){background:var(--panel-2);border-color:var(--line)}
+.move-row[disabled]{color:var(--muted);cursor:default;opacity:.6}
+.move-ic{width:18px;height:14px;flex:0 0 auto;background:var(--panel-2);border:1px solid var(--line);border-radius:2px 4px 4px 4px}
+.move-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.move-here{font-family:var(--mono);font-size:.66rem;color:var(--muted)}
+.move-remove{margin-top:.5rem;text-align:center}
+
+/* unlock (private list) */
+.unlockbar{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin:0 0 1.3rem;padding:.7rem .9rem;
+  background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.unlockbar input{flex:1;min-width:150px;font:inherit;font-size:.88rem;padding:.4rem .7rem;border:1px solid var(--line);
+  border-radius:7px;background:var(--bg);color:var(--text)}
+.unlockbar button{font:inherit;font-weight:600;padding:.4rem .9rem;border:1px solid var(--line);border-radius:7px;
+  background:var(--bg);color:var(--text);cursor:pointer}
+.unlockbar button:hover{background:var(--accent);color:#fff;border-color:var(--accent)}
+.unlock-err{color:var(--accent);font-family:var(--mono);font-size:.76rem}
+
+/* pager */
+.more{grid-column:1 / -1;text-align:center;color:var(--muted);font-size:.78rem;padding:1.1rem 0;font-family:var(--mono)}
+.more-cell{text-align:center;color:var(--muted);font-size:.78rem;padding:.9rem 0;font-family:var(--mono)}
+.pager{display:flex;align-items:center;justify-content:center;gap:1.2rem;margin:2rem 0 .5rem;
+  font-family:var(--mono);font-size:.82rem}
+.pager a{color:var(--accent)}
+.pager .pg{color:var(--muted)}
+.pager .off{color:var(--line)}
+
+/* empty state — an invitation, not an error */
+.empty-fold{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+  color:var(--muted);padding:4.5rem 1rem;gap:.6rem}
+.empty-fold .big{font-family:var(--serif);font-size:1.4rem;color:var(--text)}
+
+/* seal line (status bar): counts on the left, durability + freshness on the
+   right. Purely informational now — settings/sign-out moved to the header gear. */
+.sealline{flex:0 0 auto;display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.42rem 1rem;
+  border-top:1px solid var(--line);background:var(--panel);font-family:var(--mono);font-size:.72rem;color:var(--muted)}
+.seal-count{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sealid{display:flex;align-items:center;gap:.8rem;flex:0 0 auto}
+.seal-fresh{color:var(--muted);opacity:.85}
+/* durability status: a proportion (durable / total) with a slim bar, framed as
+   how many are safe rather than a bare alarming "N at risk". Whole thing links
+   to the check-&-repair panel. */
+.dura-foot{display:inline-flex;align-items:center;gap:.45rem;color:var(--muted)}
+.dura-foot:hover{text-decoration:none;color:var(--text)}
+.dura-foot.ok{color:var(--good)}
+.dura-frac{font-variant-numeric:tabular-nums;color:var(--warn)}
+.dura-foot:hover .dura-frac{color:var(--text)}
+
+@media(max-width:640px){
+  .sidebar{display:none}
+  .tb-search input{width:110px}
+  .brand{display:none}
+  .seal-fresh{display:none}
+}
+
+/* Loading feedback. helm.js sets [data-h-busy] on <html> for the duration of any
+   user-initiated request (click/submit) and clears it when done — it excludes
+   background triggers (every-poll, intersect scroll), so this fires only for real
+   actions: copy, delete, move, rename, upload, folder ops, and page navigation. */
+
+/* Layer 1 — a thin terracotta ink-sweep across the top edge of the window. */
+.finder::before{content:"";position:absolute;inset-block-start:0;inset-inline:0;height:2px;z-index:80;
+  pointer-events:none;opacity:0;transition:opacity .25s ease;
+  background:linear-gradient(90deg,transparent,var(--accent) 40%,var(--accent) 60%,transparent);
+  background-size:36% 100%;background-repeat:no-repeat;background-position:-40% 0}
+html[data-h-busy] .finder::before{opacity:1;animation:h-sweep 1.05s ease-in-out infinite}
+@keyframes h-sweep{from{background-position:-40% 0}to{background-position:140% 0}}
+
+/* Layer 2 — modal primary buttons carry an inline spinner while a request runs
+   (the modal covers the top bar, so the action button itself shows progress). */
+html[data-h-busy] .btn-go,html[data-h-busy] .btn-go2{color:transparent!important;pointer-events:none;position:relative}
+html[data-h-busy] .btn-go::after,html[data-h-busy] .btn-go2::after{content:"";position:absolute;inset:0;margin:auto;
+  width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;
+  animation:h-spin .6s linear infinite}
+@keyframes h-spin{to{transform:rotate(360deg)}}
+
+@media (prefers-reduced-motion:reduce){
+  html[data-h-busy] .finder::before{animation:none;background:var(--accent);opacity:.85}
+  html[data-h-busy] .btn-go::after,html[data-h-busy] .btn-go2::after{animation:none;border-color:rgba(255,255,255,.75);border-top-color:#fff}
+}
+
+/* ---- bulk selection (zero-JS: checkboxes gathered via h-include) ---- */
+/* grid: a round checkbox in the tile corner, revealed on hover or when checked.
+   Invisible + click-through at rest so it never hijacks a corner click. */
+.selbox{position:absolute;top:6px;left:6px;z-index:6;width:20px;height:20px;margin:0;cursor:pointer;
+  appearance:none;-webkit-appearance:none;border-radius:50%;border:2px solid #fff;
+  background:rgba(18,16,12,.55);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
+  opacity:0;pointer-events:none;transition:opacity .12s}
+.cell:hover .selbox{opacity:1;pointer-events:auto}
+.selbox:checked{opacity:1;pointer-events:auto;background:var(--accent);border-color:#fff}
+.selbox:checked::after{content:"";position:absolute;left:5px;top:2px;width:5px;height:9px;
+  border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.cell:has(.selbox:checked) .card{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
+/* list: an always-visible checkbox in a leading column */
+.selcol{width:34px;text-align:center}
+.list .selbox{position:static;opacity:1;pointer-events:auto;width:15px;height:15px;border-width:1px;
+  border-color:var(--muted);background:var(--bg);backdrop-filter:none;vertical-align:middle}
+.list .selbox:checked{background:var(--accent);border-color:var(--accent)}
+.list .selbox:checked::after{left:4px;top:1px}
+.list tr:has(.selbox:checked){background:color-mix(in srgb,var(--accent) 12%,transparent)}
+
+/* ---- batch action bar: floats up when ≥1 file is selected ---- */
+.batchbar{position:absolute;left:50%;bottom:54px;transform:translate(-50%,18px);z-index:70;
+  display:flex;align-items:center;gap:.5rem;max-width:92%;flex-wrap:wrap;justify-content:center;
+  padding:.5rem .7rem;border-radius:12px;background:var(--panel);border:1px solid var(--line);
+  box-shadow:0 16px 44px -12px rgba(0,0,0,.55);opacity:0;pointer-events:none;
+  transition:opacity .16s ease,transform .16s ease}
+.finder:has(.selbox:checked) .batchbar{opacity:1;pointer-events:auto;transform:translate(-50%,0)}
+.batch-lbl{font-family:var(--mono);font-size:.64rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);padding-right:.15rem}
+.batch-btn{font:inherit;font-size:.82rem;font-weight:600;padding:.34rem .72rem;border:1px solid var(--line);
+  border-radius:8px;background:var(--bg);color:var(--text);cursor:pointer;text-decoration:none;white-space:nowrap}
+.batch-btn:hover{background:var(--panel-2);border-color:var(--muted);text-decoration:none}
+.batch-del{color:var(--accent)}
+.batch-del:hover{background:var(--accent);color:#fff;border-color:var(--accent)}
+.batch-clear{color:var(--muted)}
+`

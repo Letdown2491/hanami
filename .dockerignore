@@ -1,0 +1,8 @@
+.git
+.github
+.data
+config.toml
+config.docker.toml
+.env
+*.log
+README.md

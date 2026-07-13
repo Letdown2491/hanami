@@ -1,0 +1,65 @@
+// Package server wires hanami's Blossom surface: khatru/blossom mounted on a
+// relay, backed by the content-addressed store, and gated to the configured
+// trusted group through the Reject* hooks. Extracted from main so both the
+// command and the integration tests build the same server.
+package server
+
+import (
+	"context"
+
+	"github.com/fiatjaf/khatru"
+	"github.com/fiatjaf/khatru/blossom"
+	"github.com/nbd-wtf/go-nostr"
+
+	"hanami/internal/blobstore"
+	"hanami/internal/config"
+)
+
+// New builds the hanami relay + Blossom server. It returns the BlossomServer too
+// so callers (tests) can adjust ServiceURL once the listen address is known.
+func New(cfg *config.Config, store *blobstore.Store) (*khatru.Relay, *blossom.BlossomServer) {
+	relay := khatru.NewRelay()
+	relay.Info.Name = "hanami"
+	relay.Info.Description = "a self-hosted Blossom server for a trusted group"
+	relay.Info.Software = "https://github.com/Letdown2491/hanami"
+
+	bl := blossom.New(relay, cfg.ServiceURL)
+	bl.Store = store
+	bl.StoreBlob = append(bl.StoreBlob, store.StoreBlob)
+	bl.LoadBlob = append(bl.LoadBlob, store.LoadBlob)
+	bl.DeleteBlob = append(bl.DeleteBlob, store.DeleteBlob)
+
+	// The trusted-group gate. khatru has already verified the BUD-11 auth event's
+	// signature, id, and expiration before these run, so membership is all that's
+	// left — torii's private-membership model as khatru/blossom hooks.
+	memberGate := func(auth *nostr.Event) (reject bool, reasonMsg string, code int) {
+		if auth == nil {
+			return true, "authorization required: sign a Blossom (kind 24242) event", 401
+		}
+		if !cfg.IsMember(auth.PubKey) {
+			return true, "not a member of this hanami instance", 403
+		}
+		return false, "", 0
+	}
+
+	bl.RejectUpload = append(bl.RejectUpload,
+		func(ctx context.Context, auth *nostr.Event, size int, ext string) (bool, string, int) {
+			return memberGate(auth)
+		})
+	bl.RejectDelete = append(bl.RejectDelete,
+		func(ctx context.Context, auth *nostr.Event, sha256, ext string) (bool, string, int) {
+			return memberGate(auth)
+		})
+	bl.RejectList = append(bl.RejectList,
+		func(ctx context.Context, auth *nostr.Event, pubkey string) (bool, string, int) {
+			return memberGate(auth)
+		})
+	if !cfg.AllowPublicReads {
+		bl.RejectGet = append(bl.RejectGet,
+			func(ctx context.Context, auth *nostr.Event, sha256, ext string) (bool, string, int) {
+				return memberGate(auth)
+			})
+	}
+
+	return relay, bl
+}

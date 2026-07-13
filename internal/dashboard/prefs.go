@@ -1,0 +1,131 @@
+package dashboard
+
+import (
+	"net/http"
+	"net/url"
+)
+
+// uiPrefs are the browsing defaults — view mode, sort field, direction — kept in
+// a cookie so the library opens the way you last left it (sticky, per-browser,
+// like the theme). URL params always override; an explicit param also updates
+// the cookie so the choice sticks.
+type uiPrefs struct {
+	View       string // icons | list
+	Sort       string // name | recent | size | copies
+	Dir        string // asc | desc
+	GridThumbs bool   // show image thumbnails in icon view
+	ListThumbs bool   // show image thumbnails in list view
+	StripMeta  bool   // strip EXIF/metadata from JPEGs on upload
+}
+
+const prefsCookie = "hanami_prefs"
+
+// sortMeta drives the sort control + validation, in menu order.
+var sortMeta = []struct{ Key, Label string }{
+	{"name", "Name"},
+	{"recent", "Recent"},
+	{"size", "Size"},
+	{"copies", "Copies"},
+}
+
+func validSort(s string) bool {
+	for _, m := range sortMeta {
+		if m.Key == s {
+			return true
+		}
+	}
+	return false
+}
+
+func sortLabel(s string) string {
+	for _, m := range sortMeta {
+		if m.Key == s {
+			return m.Label
+		}
+	}
+	return "Name"
+}
+
+// readPrefs resolves the stored browsing defaults (falling back to icons / name
+// / ascending).
+func readPrefs(r *http.Request) uiPrefs {
+	p := uiPrefs{View: "icons", Sort: "name", Dir: "asc", GridThumbs: true, ListThumbs: true, StripMeta: true}
+	if c, err := r.Cookie(prefsCookie); err == nil {
+		v, _ := url.ParseQuery(c.Value)
+		if s := v.Get("view"); s == "list" || s == "icons" {
+			p.View = s
+		}
+		if s := v.Get("sort"); validSort(s) {
+			p.Sort = s
+		}
+		if s := v.Get("dir"); s == "asc" || s == "desc" {
+			p.Dir = s
+		}
+		if v.Get("gthumb") == "0" {
+			p.GridThumbs = false
+		}
+		if v.Get("lthumb") == "0" {
+			p.ListThumbs = false
+		}
+		if v.Get("strip") == "0" {
+			p.StripMeta = false
+		}
+	}
+	return p
+}
+
+func boolBit(b bool) string {
+	if b {
+		return "1"
+	}
+	return "0"
+}
+
+func writePrefs(w http.ResponseWriter, p uiPrefs) {
+	v := url.Values{"view": {p.View}, "sort": {p.Sort}, "dir": {p.Dir},
+		"gthumb": {boolBit(p.GridThumbs)}, "lthumb": {boolBit(p.ListThumbs)}, "strip": {boolBit(p.StripMeta)}}
+	http.SetCookie(w, &http.Cookie{
+		Name: prefsCookie, Value: v.Encode(), Path: "/",
+		MaxAge: 365 * 24 * 60 * 60, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// SetLayout saves browsing defaults from the settings Layout controls.
+func (d *Dashboard) SetLayout(w http.ResponseWriter, r *http.Request) {
+	if d.sessions.Current() == nil {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	p := readPrefs(r)
+	if v := r.PostFormValue("view"); v == "list" || v == "icons" {
+		p.View = v
+	}
+	if s := r.PostFormValue("sort"); validSort(s) {
+		p.Sort = s
+	}
+	if dir := r.PostFormValue("dir"); dir == "asc" || dir == "desc" {
+		p.Dir = dir
+	}
+	if v := r.PostFormValue("gthumb"); v == "0" || v == "1" {
+		p.GridThumbs = v == "1"
+	}
+	if v := r.PostFormValue("lthumb"); v == "0" || v == "1" {
+		p.ListThumbs = v == "1"
+	}
+	writePrefs(w, p)
+	http.Redirect(w, r, "/settings?p=layout", http.StatusSeeOther)
+}
+
+// SetUploads saves upload-processing defaults (metadata stripping).
+func (d *Dashboard) SetUploads(w http.ResponseWriter, r *http.Request) {
+	if d.sessions.Current() == nil {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	p := readPrefs(r)
+	if v := r.PostFormValue("strip"); v == "0" || v == "1" {
+		p.StripMeta = v == "1"
+	}
+	writePrefs(w, p)
+	http.Redirect(w, r, "/settings?p=uploads", http.StatusSeeOther)
+}

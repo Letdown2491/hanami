@@ -1,0 +1,266 @@
+package dashboard
+
+import "html/template"
+
+// settingsFuncs: dict builds an inline map so the shared "reorder" sub-template
+// can take multiple named args.
+var settingsFuncs = template.FuncMap{
+	"dict": func(kv ...any) map[string]any {
+		m := make(map[string]any, len(kv)/2)
+		for i := 0; i+1 < len(kv); i += 2 {
+			if k, ok := kv[i].(string); ok {
+				m[k] = kv[i+1]
+			}
+		}
+		return m
+	},
+}
+
+// settingsCSS: a macOS System Settings-style two-pane layout — a category
+// sidebar and a wide content pane of grouped cards. Each setting is a full-width
+// row (label + description on the left, control on the right), so the pane fills
+// its width instead of stranding controls in the top-left.
+const settingsCSS = `
+.settings-nav{flex:0 0 200px}
+.settings-nav .sb-item{gap:.6rem}
+.settings-nav .gi{width:16px;height:16px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.settings-nav .gi svg{width:16px;height:16px;display:block}
+.settings-nav .sb-item.on .gi{color:#fff}
+.pane{max-width:960px;display:flex;flex-direction:column;gap:1.1rem}
+.pane-title{font-family:var(--serif);font-size:1.6rem;font-weight:600;letter-spacing:-.01em;margin:.1rem 0 .1rem}
+.pane-sub{color:var(--muted);font-size:.86rem;margin:-.2rem 0 .3rem;line-height:1.5}
+
+/* grouped card = header + full-width rows */
+.scard{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.scard-h{font-family:var(--mono);font-size:.64rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);
+  padding:.7rem 1.05rem .55rem;display:flex;align-items:baseline;justify-content:space-between;gap:1rem}
+.scard-h .n{color:var(--accent)}
+.scard-h .aside{font-size:.9em}
+.srow{display:flex;align-items:center;justify-content:space-between;gap:1.5rem;padding:.75rem 1.05rem;border-top:1px solid var(--line)}
+.srow.stack{flex-direction:column;align-items:stretch;gap:.6rem}
+.srow-main{min-width:0}
+.srow-label{font-size:.9rem}
+.srow-desc{color:var(--muted);font-size:.78rem;margin-top:.15rem;line-height:1.45}
+.srow-ctl{flex:0 0 auto;display:flex;align-items:center;gap:.5rem}
+.srow-val{font-family:var(--mono);font-size:.82rem;color:var(--text);word-break:break-all}
+.scard-foot{padding:.7rem 1.05rem;border-top:1px solid var(--line);color:var(--muted);font-size:.79rem;line-height:1.5}
+.scard-foot b{color:var(--text);font-weight:600}
+.scard-foot em{color:var(--text);font-style:normal;font-weight:600}
+
+.sinput{width:100%;font:inherit;font-size:.82rem;font-family:var(--mono);padding:.4rem .6rem;
+  border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text)}
+.sinput:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+
+/* controls */
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--bg)}
+.seg form{margin:0}
+.seg button{font:inherit;font-size:.82rem;padding:.36rem .9rem;border:none;border-right:1px solid var(--line);
+  background:none;color:var(--muted);cursor:pointer;transition:background .12s,color .12s;white-space:nowrap}
+.seg form:last-child button,.seg>button:last-child{border-right:none}
+.seg button:hover{color:var(--text)}
+.seg button.on{background:var(--accent);color:#fff}
+.sselect{font:inherit;font-size:.86rem;font-weight:600;padding:.3rem 1.9rem .3rem .6rem;border:1px solid var(--line);
+  border-radius:8px;background:var(--bg);color:var(--text);cursor:pointer;-webkit-appearance:none;appearance:none;
+  background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+  background-position:calc(100% - 15px) 55%,calc(100% - 10px) 55%;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+.sselect:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+.btn-go2{font:inherit;font-weight:600;font-size:.82rem;padding:.4rem .9rem;border:1px solid var(--accent);border-radius:8px;
+  background:var(--accent);color:#fff;cursor:pointer;white-space:nowrap}
+.btn-go2:hover{filter:brightness(1.08)}
+.sbtn{font:inherit;font-size:.82rem;padding:.4rem .8rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);
+  color:var(--text);cursor:pointer;white-space:nowrap}
+.sbtn:hover{background:var(--panel-2);border-color:var(--muted)}
+
+/* durability mini + warnings */
+.dura-mini{display:flex;gap:1rem;align-items:center;font-size:.82rem;color:var(--muted);flex-wrap:wrap}
+.dura-mini b{color:var(--text);font-variant-numeric:tabular-nums}
+.dura-mini .m{display:inline-flex;align-items:center;gap:.35rem}
+.swarn{color:var(--accent);font-size:.8rem;line-height:1.5;margin:0}
+.sbanner{color:var(--accent);font-size:.82rem;margin:0 0 .2rem}
+
+/* editable lists (relays / servers) */
+.elist{list-style:none;padding:0;margin:0}
+.elist li{display:flex;align-items:center;gap:.6rem;padding:.5rem 1.05rem;border-top:1px solid var(--line);
+  font-family:var(--mono);font-size:.82rem}
+.elabel{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row-acts{display:flex;gap:.1rem;flex:0 0 auto}
+.row-acts form{margin:0}
+.ra-btn{width:24px;height:24px;padding:0;border:none;background:none;border-radius:6px;color:var(--muted);cursor:pointer;
+  font-size:.9rem;line-height:1;display:inline-flex;align-items:center;justify-content:center;transition:background .12s,color .12s}
+.ra-btn:hover:not(:disabled){background:var(--panel-2);color:var(--text)}
+.ra-btn:disabled{opacity:.3;cursor:default}
+.ra-del:hover:not(:disabled){background:var(--accent);color:#fff}
+.add-row{display:flex;gap:.5rem;padding:.7rem 1.05rem;border-top:1px solid var(--line)}
+.add-row .sinput{flex:1}
+.sempty{color:var(--muted);font-style:italic;font-size:.83rem;padding:.7rem 1.05rem;border-top:1px solid var(--line)}
+`
+
+// Settings-sidebar icons (16px line-art, currentColor).
+const (
+	icGeneral  = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5.4" r="2.6"/><path d="M2.7 13.4a5.3 5.3 0 0 1 10.6 0"/></svg>`
+	icLayout   = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M6.5 2.5v11M2.5 6.5h4"/></svg>`
+	icUploads  = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10.5V3.2M5 6l3-3 3 3"/><path d="M3 11.5v1a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-1"/></svg>`
+	icStorage  = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="3.2" width="11" height="4" rx="1"/><rect x="2.5" y="8.8" width="11" height="4" rx="1"/><circle cx="5" cy="5.2" r=".55" fill="currentColor" stroke="none"/><circle cx="5" cy="10.8" r=".55" fill="currentColor" stroke="none"/></svg>`
+	icRelays   = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none"/><path d="M4.6 4.6a4.8 4.8 0 0 0 0 6.8M11.4 4.6a4.8 4.8 0 0 1 0 6.8"/></svg>`
+	icAdvanced = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2.5 5h11M2.5 11h11"/><circle cx="6" cy="5" r="1.7" fill="var(--panel)"/><circle cx="10" cy="11" r="1.7" fill="var(--panel)"/></svg>`
+)
+
+var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + `
+{{if .BrowserSign}}<meta name="hanami-browser-signer" content="1">{{end}}
+<div class="finder" h-boost>
+  <div class="toolbar">
+    <a class="brand" href="/" title="hanami" aria-label="hanami — home">` + brandSVG + `</a>
+    <nav class="crumbs"><a href="/">Home</a><span class="sep">/</span><span class="here">Settings</span></nav>
+    <div class="tools">
+      <a class="tb-btn" href="/">← Library</a>
+      <form method="post" action="/logout" h-boost="false"><button type="submit" class="tb-btn">Sign out</button></form>
+    </div>
+  </div>
+
+  <div class="split">
+    <aside class="sidebar settings-nav">
+      <div class="sb-sec">Settings</div>
+      <a class="sb-item {{if eq .Pane "general"}}on{{end}}" href="/settings?p=general"><span class="gi">` + icGeneral + `</span>General</a>
+      <a class="sb-item {{if eq .Pane "layout"}}on{{end}}" href="/settings?p=layout"><span class="gi">` + icLayout + `</span>Layout</a>
+      <a class="sb-item {{if eq .Pane "uploads"}}on{{end}}" href="/settings?p=uploads"><span class="gi">` + icUploads + `</span>Uploads</a>
+      <a class="sb-item {{if eq .Pane "storage"}}on{{end}}" href="/settings?p=storage"><span class="gi">` + icStorage + `</span>Storage</a>
+      <a class="sb-item {{if eq .Pane "relays"}}on{{end}}" href="/settings?p=relays"><span class="gi">` + icRelays + `</span>Relays</a>
+      <a class="sb-item {{if eq .Pane "advanced"}}on{{end}}" href="/settings?p=advanced"><span class="gi">` + icAdvanced + `</span>Advanced</a>
+    </aside>
+
+    <main class="main">
+      <div class="pane">
+      {{if eq .Pane "general"}}
+        <h2 class="pane-title">General</h2>
+        <div class="scard">
+          <div class="scard-h">Identity <span class="aside">{{.Mode}}</span></div>
+          <div class="srow stack">
+            <div class="srow-label">Public key</div>
+            <input class="sinput" readonly value="{{.Npub}}" aria-label="Your npub">
+          </div>
+        </div>
+        <div class="scard">
+          <div class="scard-h">Appearance</div>
+          <div class="srow">
+            <div class="srow-main"><div class="srow-label">Theme</div><div class="srow-desc">Auto follows your system.</div></div>
+            <div class="srow-ctl"><div class="seg">
+              <form method="post" action="/settings/theme" h-boost="false"><input type="hidden" name="theme" value="auto"><button type="submit" class="{{if eq .ThemeChoice "auto"}}on{{end}}">Auto</button></form>
+              <form method="post" action="/settings/theme" h-boost="false"><input type="hidden" name="theme" value="light"><button type="submit" class="{{if eq .ThemeChoice "light"}}on{{end}}">Light</button></form>
+              <form method="post" action="/settings/theme" h-boost="false"><input type="hidden" name="theme" value="dark"><button type="submit" class="{{if eq .ThemeChoice "dark"}}on{{end}}">Dark</button></form>
+            </div></div>
+          </div>
+        </div>
+
+      {{else if eq .Pane "layout"}}
+        <h2 class="pane-title">Layout</h2>
+        <div class="pane-sub">How the library opens by default. You can always change view and sort from the toolbar.</div>
+        <div class="scard">
+          <div class="scard-h">Browsing</div>
+          <div class="srow">
+            <div class="srow-label">Default view</div>
+            <div class="srow-ctl"><div class="seg">
+              <form method="post" action="/settings/layout" h-boost="false"><input type="hidden" name="view" value="icons"><button type="submit" class="{{if eq .PrefView "icons"}}on{{end}}">Icons</button></form>
+              <form method="post" action="/settings/layout" h-boost="false"><input type="hidden" name="view" value="list"><button type="submit" class="{{if eq .PrefView "list"}}on{{end}}">List</button></form>
+            </div></div>
+          </div>
+          <div class="srow">
+            <div class="srow-label">Default sort</div>
+            <div class="srow-ctl"><div class="seg">{{range .SortMeta}}<form method="post" action="/settings/layout" h-boost="false"><input type="hidden" name="sort" value="{{.Key}}"><button type="submit" class="{{if eq $.PrefSort .Key}}on{{end}}">{{.Label}}</button></form>{{end}}</div></div>
+          </div>
+          <div class="srow">
+            <div class="srow-label">Direction</div>
+            <div class="srow-ctl"><div class="seg">
+              <form method="post" action="/settings/layout" h-boost="false"><input type="hidden" name="dir" value="asc"><button type="submit" class="{{if eq .PrefDir "asc"}}on{{end}}">Ascending ↑</button></form>
+              <form method="post" action="/settings/layout" h-boost="false"><input type="hidden" name="dir" value="desc"><button type="submit" class="{{if eq .PrefDir "desc"}}on{{end}}">Descending ↓</button></form>
+            </div></div>
+          </div>
+        </div>
+        <div class="scard">
+          <div class="scard-h">Image previews</div>
+          <div class="srow">
+            <div class="srow-main"><div class="srow-label">Icon view thumbnails</div><div class="srow-desc">Off shows glyphs and skips proxying each image.</div></div>
+            <div class="srow-ctl">{{template "onoff" dict "Action" "/settings/layout" "Name" "gthumb" "On" .PrefGridThumbs}}</div>
+          </div>
+          <div class="srow">
+            <div class="srow-main"><div class="srow-label">List view thumbnails</div></div>
+            <div class="srow-ctl">{{template "onoff" dict "Action" "/settings/layout" "Name" "lthumb" "On" .PrefListThumbs}}</div>
+          </div>
+        </div>
+
+      {{else if eq .Pane "uploads"}}
+        <h2 class="pane-title">Uploads</h2>
+        <div class="pane-sub">Processing applied to files before they're stored.</div>
+        <div class="scard">
+          <div class="scard-h">Privacy</div>
+          <div class="srow">
+            <div class="srow-main"><div class="srow-label">Strip image metadata</div><div class="srow-desc">Removes GPS, camera model, and timestamps from JPEGs. Lossless — the image is untouched.</div></div>
+            <div class="srow-ctl">{{template "onoff" dict "Action" "/settings/uploads" "Name" "strip" "On" .PrefStripMeta}}</div>
+          </div>
+        </div>
+
+      {{else if eq .Pane "storage"}}
+        <h2 class="pane-title">Storage</h2>
+        <div class="pane-sub">Where your files live and how safely they're kept — your Blossom servers, this instance's built-in store, and the redundancy target.</div>
+        {{if eq .Err "publish"}}<div class="sbanner">Couldn't publish to your relays — the change wasn't saved.</div>{{end}}
+        <div class="scard">
+          <div class="scard-h">Redundancy <span class="aside">{{.LocationCount}} location{{if ne .LocationCount 1}}s{{end}}</span></div>
+          <div class="srow">
+            <div class="srow-main"><div class="dura-mini">
+              <span class="m"><span class="hdot" style="background:var(--good)"></span><b>{{.Health.Healthy}}</b> healthy</span>
+              {{if .Health.AtRisk}}<span class="m"><span class="hdot h-atrisk"></span><b>{{.Health.AtRisk}}</b> at risk</span>{{end}}
+              {{if .Health.Critical}}<span class="m"><span class="hdot h-critical"></span><b>{{.Health.Critical}}</b> critical</span>{{end}}
+            </div></div>
+            {{if .CanWrite}}<div class="srow-ctl"><button class="btn-go2" type="button" h-get="/durability" h-target="#modal" h-swap="inner">Check &amp; repair…</button></div>{{end}}
+          </div>
+          {{if .CanWrite}}<div class="srow">
+            <div class="srow-main"><div class="srow-label">Keep every file on at least</div><div class="srow-desc">A higher target means more copies — and more local disk for the built-in store.</div></div>
+            <div class="srow-ctl"><form method="post" action="/settings/durability" h-boost="false"><select class="sselect" name="target" data-autosubmit aria-label="Redundancy target">{{range .TargetOptions}}<option value="{{.}}"{{if eq . $.Target}} selected{{end}}>{{.}} location{{if ne . 1}}s{{end}}</option>{{end}}</select></form></div>
+          </div>{{end}}
+        </div>
+        <div class="scard">
+          <div class="scard-h">Your Blossom servers <span class="n">{{len .ServerRows}}</span> <span class="aside">kind 10063 · top server preferred</span></div>
+          {{if .ServerRows}}<ul class="elist">{{range .ServerRows}}<li><span class="elabel">{{.URL}}</span>{{if $.CanWrite}}<span class="row-acts">{{template "reorder" dict "Action" "/settings/servers" "URL" .URL "First" .First "Last" .Last}}</span>{{end}}</li>{{end}}</ul>{{else}}<p class="sempty">None yet. Add your first Blossom server below.</p>{{end}}
+          {{if .CanWrite}}<form class="add-row" method="post" action="/settings/servers" h-boost="false"><input type="hidden" name="action" value="add"><input class="sinput" name="url" placeholder="https://blossom.example.com" autocomplete="off" spellcheck="false"><button class="sbtn" type="submit">Add</button></form>{{else}}<p class="sempty">Sign in with a bunker to edit your servers.</p>{{end}}
+        </div>
+        <div class="scard">
+          <div class="scard-h">This server <span class="aside">built-in</span></div>
+          <div class="srow"><div class="srow-label">{{.BuiltinURL}}</div><div class="srow-ctl srow-val">{{.BlobCount}} blobs · {{.TotalBytes}}</div></div>
+          <div class="srow"><div class="srow-main"><div class="srow-label">Thumbnail cache</div><div class="srow-desc">Cached previews on disk. Cleared caches regenerate on demand.</div></div><div class="srow-ctl"><form method="post" action="/settings/clear-thumbs" h-boost="false"><button class="sbtn" type="submit">Clear cache</button></form></div></div>
+          {{if .BuiltinWarn}}<div class="scard-foot"><span class="swarn">⚠ service_url points at a local address — blob URLs won't be reachable by other clients. Set it to your public/Tailscale URL in config.toml.</span></div>{{end}}
+        </div>
+        {{if .CanWrite}}<div class="scard">
+          <div class="scard-h">Private files <span class="aside">format</span></div>
+          <div class="srow"><div class="srow-main"><div class="srow-label">Encrypted-file format</div><div class="srow-desc">Move your private library to the per-file scheme (kind 30064) — scalable and spec-aligned. Non-destructive: your legacy list is left intact.</div></div><div class="srow-ctl"><button class="sbtn" type="button" h-get="/migrate-private" h-target="#modal" h-swap="inner">Migrate…</button></div></div>
+        </div>{{end}}
+
+      {{else if eq .Pane "relays"}}
+        <h2 class="pane-title">Relays</h2>
+        <div class="pane-sub">Your Nostr relays (NIP-65). hanami reads your folders, private list, and server list from these. Changes republish your <span class="mono">kind:10002</span>.</div>
+        {{if eq .Err "publish"}}<div class="sbanner">Couldn't publish to your relays — the change wasn't saved.</div>{{end}}
+        <div class="scard">
+          <div class="scard-h">Your relays <span class="n">{{len .RelayRows}}</span> <span class="aside">NIP-65</span></div>
+          {{if .RelayRows}}<ul class="elist">{{range .RelayRows}}<li><span class="elabel">{{.URL}}</span>{{if $.CanWrite}}<span class="row-acts">{{template "reorder" dict "Action" "/settings/relays" "URL" .URL "First" .First "Last" .Last}}</span>{{end}}</li>{{end}}</ul>{{else}}<p class="sempty">None yet. Add one below to get started.</p>{{end}}
+          {{if .CanWrite}}<form class="add-row" method="post" action="/settings/relays" h-boost="false"><input type="hidden" name="action" value="add"><input class="sinput" name="url" placeholder="wss://relay.example.com" autocomplete="off" spellcheck="false"><button class="sbtn" type="submit">Add</button></form>
+          <div class="scard-foot"><form method="post" action="/app/resync" h-boost="false"><button class="sbtn" type="submit">Re-sync from relays</button></form></div>{{else}}<p class="sempty">Sign in with a bunker to edit your relays.</p>{{end}}
+        </div>
+
+      {{else if eq .Pane "advanced"}}
+        <h2 class="pane-title">Advanced</h2>
+        <div class="pane-sub">Server configuration, read from config.toml. Edit the file and restart to change these.</div>
+        <div class="scard">
+          <div class="scard-h">Server config <span class="aside">config.toml</span></div>
+          <div class="srow"><div class="srow-label">service_url</div><div class="srow-val">{{.ServiceURL}}</div></div>
+          <div class="srow"><div class="srow-label">listen_addr</div><div class="srow-val">{{.ListenAddr}}</div></div>
+          <div class="srow"><div class="srow-label">data_dir</div><div class="srow-val">{{.DataDir}}</div></div>
+          <div class="srow"><div class="srow-label">public reads</div><div class="srow-val">{{.PublicReads}}</div></div>
+          <div class="srow"><div class="srow-label">members</div><div class="srow-val">{{if .Members}}{{range $i, $m := .Members}}{{if $i}}, {{end}}{{$m}}{{end}}{{else}}none — uploads disabled{{end}}</div></div>
+        </div>
+      {{end}}
+      </div>
+    </main>
+  </div>
+</div>
+<div id="modal"></div>
+` + helmFoot + `
+{{define "onoff"}}<div class="seg"><form method="post" action="{{.Action}}" h-boost="false"><input type="hidden" name="{{.Name}}" value="1"><button type="submit" class="{{if .On}}on{{end}}">On</button></form><form method="post" action="{{.Action}}" h-boost="false"><input type="hidden" name="{{.Name}}" value="0"><button type="submit" class="{{if not .On}}on{{end}}">Off</button></form></div>{{end}}
+{{define "reorder"}}<form method="post" action="{{.Action}}" h-boost="false"><input type="hidden" name="action" value="up"><input type="hidden" name="url" value="{{.URL}}"><button type="submit" class="ra-btn" title="Move up"{{if .First}} disabled{{end}}>↑</button></form><form method="post" action="{{.Action}}" h-boost="false"><input type="hidden" name="action" value="down"><input type="hidden" name="url" value="{{.URL}}"><button type="submit" class="ra-btn" title="Move down"{{if .Last}} disabled{{end}}>↓</button></form><form method="post" action="{{.Action}}" h-boost="false"><input type="hidden" name="action" value="remove"><input type="hidden" name="url" value="{{.URL}}"><button type="submit" class="ra-btn ra-del" title="Remove">×</button></form>{{end}}`

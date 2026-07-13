@@ -1,0 +1,77 @@
+package dashboard
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/nbd-wtf/go-nostr"
+
+	"hanami/internal/blossom"
+)
+
+// DeletePrivate removes a private file: it drops the entry from the encrypted
+// private list and republishes the re-encrypted list (NIP-44 or passphrase
+// envelope, matching however it was stored), then deletes the encrypted blob
+// from the servers that held it. The list is rewritten first, so a failed blob
+// delete only orphans ciphertext rather than leaving a dangling reference.
+func (d *Dashboard) DeletePrivate(w http.ResponseWriter, r *http.Request) {
+	sess, ok := d.requireSigner(w, "delete private files")
+	if !ok {
+		return
+	}
+	sha := strings.ToLower(r.PostFormValue("sha"))
+	if !isSHA256(sha) {
+		http.Error(w, "bad sha", http.StatusBadRequest)
+		return
+	}
+	ctx := r.Context()
+
+	// Where does the ciphertext live? Take the servers from the merged view.
+	_, priv, _ := d.cachedView(ctx, sess)
+	servers := sess.Servers
+	for i := range priv.Entries {
+		if priv.Entries[i].SHA256 == sha {
+			servers = dedupeServers(priv.Entries[i].Servers, sess.Servers)
+			break
+		}
+	}
+
+	// Remove the references first, so no reference outlives its blob. Both are
+	// safe no-ops for the format the file isn't in: a kind:5 for a non-existent
+	// event, and a legacy-list rewrite that isn't in the list.
+	_ = d.deleteFileEvent(ctx, sess, sha) // new format (kind:30064)
+	if err := d.removeFromLegacyList(ctx, sess, sha); err != nil {
+		http.Error(w, "couldn't update your private list: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+
+	// Now delete the ciphertext blob.
+	for _, srv := range servers {
+		_ = blossom.Delete(ctx, srv, sha, sess.Signer)
+	}
+	if d.cfg.IsMember(sess.Pubkey) {
+		_ = d.store.DeleteBlob(ctx, sha, "")
+		_ = d.store.Delete(ctx, sha, sess.Pubkey)
+	}
+	d.invalidateCache()
+	d.finishDelete(w, r)
+}
+
+// finishDelete ends a delete: an empty 200 lets helm outer-swap the item out of
+// the grid/list; a plain form falls back to a full reload.
+func (d *Dashboard) finishDelete(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("H-Request") == "true" {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// cloneTags deep-copies an event's tags so an edit never mutates the source.
+func cloneTags(tags nostr.Tags) nostr.Tags {
+	out := make(nostr.Tags, len(tags))
+	for i, t := range tags {
+		out[i] = append(nostr.Tag(nil), t...)
+	}
+	return out
+}

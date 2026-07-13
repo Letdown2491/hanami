@@ -1,0 +1,172 @@
+package signer_test
+
+import (
+	"context"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fiatjaf/khatru"
+	"github.com/nbd-wtf/go-nostr"
+	"github.com/nbd-wtf/go-nostr/nip46"
+
+	"hanami/internal/signer"
+)
+
+// End-to-end keyless signing, fully in-process: a khatru relay carries the
+// NIP-46 traffic, a StaticKeySigner plays the user's remote bunker (holding the
+// nsec), and hanami's BunkerSigner is the client (holding only an ephemeral
+// key). Proves hanami can sign and NIP-44 decrypt on the user's behalf without
+// ever touching the secret key.
+func TestBunkerSignerEndToEnd(t *testing.T) {
+	if raceEnabled {
+		t.Skip("go-nostr nip46/SimplePool has internal data races under -race; unrelated to hanami")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+
+	// In-process relay.
+	relay := khatru.NewRelay()
+	srv := httptest.NewServer(relay)
+	defer srv.Close()
+	wsURL := strings.Replace(srv.URL, "http://", "ws://", 1)
+
+	// The "user" bunker: holds the nsec, answers NIP-46 requests.
+	userSK := nostr.GeneratePrivateKey()
+	userPub, _ := nostr.GetPublicKey(userSK)
+	bunker := nip46.NewStaticKeySigner(userSK)
+
+	bconn, err := nostr.RelayConnect(ctx, wsURL)
+	if err != nil {
+		t.Fatalf("bunker relay connect: %v", err)
+	}
+	sub, err := bconn.Subscribe(ctx, nostr.Filters{{
+		Kinds: []int{nostr.KindNostrConnect},
+		Tags:  nostr.TagMap{"p": []string{userPub}},
+	}})
+	if err != nil {
+		t.Fatalf("bunker subscribe: %v", err)
+	}
+	go func() {
+		for ev := range sub.Events {
+			_, _, response, err := bunker.HandleRequest(ctx, ev)
+			if err != nil {
+				continue
+			}
+			_ = bconn.Publish(ctx, response)
+		}
+	}()
+	// Let the subscription settle before the client dials.
+	select {
+	case <-sub.EndOfStoredEvents:
+	case <-time.After(2 * time.Second):
+	}
+
+	// The hanami client: an ephemeral key + a bunker:// URL pointing at the relay.
+	clientSK := nostr.GeneratePrivateKey()
+	pool := nostr.NewSimplePool(ctx)
+	bunkerURL := "bunker://" + userPub + "?relay=" + url.QueryEscape(wsURL)
+
+	bs, err := signer.ConnectBunker(ctx, clientSK, bunkerURL, pool)
+	if err != nil {
+		t.Fatalf("ConnectBunker: %v", err)
+	}
+
+	// 1) The client learns the user's pubkey through the bunker.
+	if bs.PublicKey() != userPub {
+		t.Fatalf("PublicKey() = %s, want %s", bs.PublicKey(), userPub)
+	}
+
+	// 2) Sign an event via the bunker — the signature must be the user's.
+	ev := &nostr.Event{Kind: 1, CreatedAt: nostr.Now(), Content: "signed via bunker 🌸", Tags: nostr.Tags{}}
+	if err := bs.SignEvent(ctx, ev); err != nil {
+		t.Fatalf("bunker SignEvent: %v", err)
+	}
+	if ev.PubKey != userPub {
+		t.Fatalf("signed event pubkey = %s, want %s", ev.PubKey, userPub)
+	}
+	if ok, _ := ev.CheckSignature(); !ok {
+		t.Fatal("bunker-signed event has an invalid signature")
+	}
+
+	// 3) NIP-44 self round-trip through the bunker (the private-list path).
+	ciphertext, err := bs.NIP44Encrypt(ctx, userPub, "private list payload")
+	if err != nil {
+		t.Fatalf("bunker NIP44Encrypt: %v", err)
+	}
+	plain, err := bs.NIP44Decrypt(ctx, userPub, ciphertext)
+	if err != nil {
+		t.Fatalf("bunker NIP44Decrypt: %v", err)
+	}
+	if plain != "private list payload" {
+		t.Fatalf("nip44 round-trip = %q, want %q", plain, "private list payload")
+	}
+}
+
+// RestoreBunker rebuilds a working signer from a persisted client key WITHOUT
+// re-sending `connect` — proving a daemon restart keeps the user signed in.
+func TestRestoreBunkerReconnects(t *testing.T) {
+	if raceEnabled {
+		t.Skip("go-nostr nip46/SimplePool has internal data races under -race; unrelated to hanami")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+
+	relay := khatru.NewRelay()
+	srv := httptest.NewServer(relay)
+	defer srv.Close()
+	wsURL := strings.Replace(srv.URL, "http://", "ws://", 1)
+
+	userSK := nostr.GeneratePrivateKey()
+	userPub, _ := nostr.GetPublicKey(userSK)
+	bunker := nip46.NewStaticKeySigner(userSK)
+
+	bconn, err := nostr.RelayConnect(ctx, wsURL)
+	if err != nil {
+		t.Fatalf("bunker relay connect: %v", err)
+	}
+	sub, err := bconn.Subscribe(ctx, nostr.Filters{{
+		Kinds: []int{nostr.KindNostrConnect},
+		Tags:  nostr.TagMap{"p": []string{userPub}},
+	}})
+	if err != nil {
+		t.Fatalf("bunker subscribe: %v", err)
+	}
+	go func() {
+		for ev := range sub.Events {
+			_, _, response, err := bunker.HandleRequest(ctx, ev)
+			if err == nil {
+				_ = bconn.Publish(ctx, response)
+			}
+		}
+	}()
+	select {
+	case <-sub.EndOfStoredEvents:
+	case <-time.After(2 * time.Second):
+	}
+
+	// A previously-persisted client key + bunker URL (no fresh connect handshake).
+	clientSK := nostr.GeneratePrivateKey()
+	pool := nostr.NewSimplePool(ctx)
+	bunkerURL := "bunker://" + userPub + "?relay=" + url.QueryEscape(wsURL)
+
+	bs, err := signer.RestoreBunker(ctx, clientSK, bunkerURL, pool)
+	if err != nil {
+		t.Fatalf("RestoreBunker: %v", err)
+	}
+	if bs.PublicKey() != userPub {
+		t.Fatalf("restored PublicKey() = %s, want %s", bs.PublicKey(), userPub)
+	}
+
+	ev := &nostr.Event{Kind: 1, CreatedAt: nostr.Now(), Content: "signed after restore", Tags: nostr.Tags{}}
+	if err := bs.SignEvent(ctx, ev); err != nil {
+		t.Fatalf("sign after restore: %v", err)
+	}
+	if ok, _ := ev.CheckSignature(); !ok || ev.PubKey != userPub {
+		t.Fatal("restored signer produced an invalid signature")
+	}
+}

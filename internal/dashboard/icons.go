@@ -1,0 +1,54 @@
+package dashboard
+
+import "html/template"
+
+// iconFuncs exposes a few inline SVG glyphs to the library template so the
+// action bar reads as line-art (currentColor, 1.4px strokes) rather than emoji
+// — quieter, and consistent across platforms. Pure markup, no client JS.
+var iconFuncs = template.FuncMap{
+	"icoEye": func() template.HTML {
+		return svg(`<path d="M1 8s2.6-4.5 7-4.5S15 8 15 8s-2.6 4.5-7 4.5S1 8 1 8Z"/><circle cx="8" cy="8" r="1.9"/>`)
+	},
+	"icoLink": func() template.HTML {
+		return svg(`<path d="M6.5 9.5 9.5 6.5"/><path d="M7 4.5 8.2 3.3a2.6 2.6 0 0 1 3.7 3.7L10.7 8.2"/><path d="M9 11.5 7.8 12.7a2.6 2.6 0 0 1-3.7-3.7L5.3 7.8"/>`)
+	},
+	"icoDots": func() template.HTML {
+		return svg(`<circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/>`)
+	},
+	// Toolbar glyphs — same 16px line-art frame as the action bar, replacing the
+	// old unicode symbols (▦ ☰ ⇅ ＋ ↑) so the header matches the rest of the app.
+	"icoGrid": func() template.HTML {
+		return svg(`<rect x="2.3" y="2.3" width="4.5" height="4.5" rx="1"/><rect x="9.2" y="2.3" width="4.5" height="4.5" rx="1"/><rect x="2.3" y="9.2" width="4.5" height="4.5" rx="1"/><rect x="9.2" y="9.2" width="4.5" height="4.5" rx="1"/>`)
+	},
+	"icoList": func() template.HTML {
+		return svg(`<path d="M5.5 4h8.4M5.5 8h8.4M5.5 12h8.4"/><circle cx="2.7" cy="4" r=".55" fill="currentColor" stroke="none"/><circle cx="2.7" cy="8" r=".55" fill="currentColor" stroke="none"/><circle cx="2.7" cy="12" r=".55" fill="currentColor" stroke="none"/>`)
+	},
+	// Directional sort glyphs — an arrow plus size-graded bars, so the button
+	// itself shows which way the list is ordered (ascending / descending).
+	"icoSortAsc": func() template.HTML {
+		return svg(`<path d="M4.3 12.8V3.6M4.3 3.6 2.2 5.7M4.3 3.6l2.1 2.1"/><path d="M9 5h2M9 8h3.2M9 11h4.6"/>`)
+	},
+	"icoSortDesc": func() template.HTML {
+		return svg(`<path d="M4.3 3.2v9.2M4.3 12.4l-2.1-2.1M4.3 12.4l2.1-2.1"/><path d="M9 5h4.6M9 8h3.2M9 11h2"/>`)
+	},
+	"icoSearch": func() template.HTML {
+		return svg(`<circle cx="7" cy="7" r="4.3"/><path d="m10.5 10.5 3 3"/>`)
+	},
+	"icoFolderPlus": func() template.HTML {
+		return svg(`<path d="M1.9 4.4a1 1 0 0 1 1-1h3l1.4 1.6h4.8a1 1 0 0 1 1 1v5.6a1 1 0 0 1-1 1H2.9a1 1 0 0 1-1-1Z"/><path d="M8 7.6v3.2M6.4 9.2h3.2"/>`)
+	},
+	"icoUpload": func() template.HTML {
+		return svg(`<path d="M8 10.6V3.5M5.2 6.3 8 3.5l2.8 2.8"/><path d="M3 11v1.2a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V11"/>`)
+	},
+	"icoLock": func() template.HTML {
+		return svg(`<rect x="3.2" y="7.1" width="9.6" height="6.4" rx="1.4"/><path d="M5.3 7.1V5.3a2.7 2.7 0 0 1 5.4 0v1.8"/>`)
+	},
+	"icoGear": func() template.HTML {
+		return svg(`<circle cx="8" cy="8" r="2"/><path d="M8 1.9v1.5M8 12.6v1.5M14.1 8h-1.5M3.4 8H1.9M12.3 3.7l-1.1 1.1M4.8 11.2l-1.1 1.1M12.3 12.3l-1.1-1.1M4.8 4.8 3.7 3.7"/>`)
+	},
+}
+
+// svg wraps path/shape markup in a consistent 16×16 line-art frame.
+func svg(inner string) template.HTML {
+	return template.HTML(`<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` + inner + `</svg>`)
+}

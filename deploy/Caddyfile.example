@@ -1,0 +1,54 @@
+# hanami :: public-instance reverse proxy (Caddy v2)
+#
+# Fronts hanami with automatic HTTPS, TLS termination, and the real client scheme.
+# hanami itself binds loopback; Caddy is the only public listener. Copy to your
+# Caddy config (e.g. /etc/caddy/Caddyfile), set your domain, reload.
+#
+# On the hanami side (config.toml), before you expose it:
+#   - listen_addr = "127.0.0.1:8787"      (loopback only; don't also publish :8787)
+#   - service_url = "https://files.example.com"
+#   - owner_npub  = "npub1you..."          (only you can sign into the dashboard)
+#   - allowed_hosts   = ["files.example.com"]   (anti-DNS-rebinding)
+#   - trusted_proxies = ["127.0.0.1", "::1"]    (so the Secure cookie is set)
+#
+# Auth model: the dashboard is gated by a session cookie AND owner_npub, so only
+# you can operate it. The Blossom wire — GET /<sha> (public reads) and PUT /upload
+# / DELETE (BUD-11 signed auth) — is intentionally public, which is what lets
+# other clients use your server. There is no path-based split to configure here.
+
+{
+	servers {
+		timeouts {
+			# Bound header-read time (slow-loris). Don't set a short read/write
+			# timeout — large uploads and Range downloads need long-lived streams.
+			read_header 10s
+		}
+	}
+}
+
+files.example.com {
+	# TLS is automatic (Let's Encrypt / ZeroSSL). Nothing to configure.
+
+	# Blob uploads can be large; cap generously (hanami's own limit is ~200 MiB).
+	# Lower this if you don't want to accept big blobs at the edge.
+	request_body {
+		max_size 210MB
+	}
+
+	# Proxy everything to hanami on loopback. Caddy sets X-Forwarded-Proto=https
+	# automatically (hanami trusts it from loopback → the session cookie is Secure
+	# and the NIP-98 sign-in URL matches the public origin). Overwrite the
+	# forwarded client IP with the real peer so it can't be spoofed through the
+	# single trusted hop.
+	reverse_proxy 127.0.0.1:8787 {
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Real-IP {remote_host}
+	}
+}
+
+# ---- abuse mitigation ----
+# hanami gates writes (owner/members) but public reads and anonymous upload
+# attempts still cost bandwidth/CPU. Standard Caddy has no request-rate limiter
+# built in; either build Caddy with the caddy-ratelimit plugin, throttle at the
+# firewall (nftables "ct count" per source), or front with nginx (limit_req).
+# Pair with fail2ban if you log auth failures.

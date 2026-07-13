@@ -1,0 +1,31 @@
+# Bare-metal systemd unit for hanami behind a reverse proxy.
+# Install:
+#   cp deploy/hanami.service /etc/systemd/system/
+#   install -Dm755 hanami /usr/local/bin/hanami
+#   mkdir -p /etc/hanami && cp config.example.toml /etc/hanami/config.toml   # then edit
+#   (set data_dir = "/var/lib/hanami" in the config)
+#   systemctl enable --now hanami
+[Unit]
+Description=hanami — self-hosted Blossom server + file manager
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hanami
+Group=hanami
+ExecStart=/usr/local/bin/hanami -config /etc/hanami/config.toml
+Restart=on-failure
+RestartSec=5
+
+# hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+StateDirectory=hanami
+# point data_dir at /var/lib/hanami in your config
+ReadWritePaths=/var/lib/hanami
+
+[Install]
+WantedBy=multi-user.target

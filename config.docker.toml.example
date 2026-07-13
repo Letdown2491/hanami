@@ -1,0 +1,32 @@
+# hanami configuration for Docker (container paths).
+# Copy to config.docker.toml and add your npub.
+
+# Listen on all interfaces INSIDE the container. Do NOT change 8787 here — it
+# must match the container port docker-compose publishes. To change the HOST
+# port/interface, set HANAMI_PORT / HANAMI_BIND for docker-compose instead.
+listen_addr = "0.0.0.0:8787"
+
+# The data volume mounted at /data.
+data_dir = "/data"
+
+# The public URL clients use to reach this server. For a public instance set
+# this to your reverse-proxied https:// host; for loopback/Tailscale use that.
+service_url = "http://127.0.0.1:8787"
+
+# npubs allowed to upload/delete/list on the built-in Blossom server.
+# Add yours here, e.g. members = ["npub1abc..."]. Empty = read-only until set.
+members = []
+
+# When false, GET /<sha> is member-gated too (a fully private instance).
+allow_public_reads = true
+
+# Durability: keep every file on at least this many locations (declared servers
+# + the built-in store). The health dots and "Check & repair" use this. With
+# only ~3 locations, 3 means "on all of them" (pulls everything local) — 2 is
+# often the sweeter spot.
+redundancy_target = 3
+
+# Background durability scrub interval in minutes (0 = off, repair on demand
+# only). Needs a live signing session (e.g. a persistent bunker) to repair while
+# you're away.
+scrub_interval_min = 0

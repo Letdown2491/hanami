@@ -1,0 +1,176 @@
+package dashboard
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/nbd-wtf/go-nostr/nip19"
+)
+
+type listRow struct {
+	URL   string
+	First bool
+	Last  bool
+}
+
+func listRows(items []string) []listRow {
+	rows := make([]listRow, len(items))
+	for i, u := range items {
+		rows[i] = listRow{URL: u, First: i == 0, Last: i == len(items)-1}
+	}
+	return rows
+}
+
+type settingsData struct {
+	Npub        string
+	Mode        string
+	CanWrite    bool
+	RelayRows   []listRow
+	ServerRows  []listRow
+	Err         string // "publish" → a failure banner
+	BuiltinURL  string
+	BuiltinWarn bool // service_url looks local/unroutable to other clients
+	ServiceURL  string
+	ListenAddr  string
+	DataDir     string
+	Members     []string
+	PublicReads bool
+	MemberCount int
+	BlobCount   int
+	TotalBytes  string
+
+	// Durability
+	Target        int
+	TargetOptions []int
+	LocationCount int
+	Health        durabilitySummary
+	ScrubInterval int
+
+	Theme       string // data-theme for <html> ("" = follow system)
+	ThemeChoice string // "auto" | "light" | "dark" for the segmented control
+	Pane        string // active settings category
+	BrowserSign bool   // session signs via the NIP-07 browser bridge → run signer.js
+
+	// Layout defaults
+	PrefView       string
+	PrefSort       string
+	PrefDir        string
+	PrefGridThumbs bool
+	PrefListThumbs bool
+	PrefStripMeta  bool
+	SortMeta       []sortDef
+}
+
+type sortDef struct{ Key, Label string }
+
+// SetRedundancy updates the runtime redundancy target from the settings form.
+func (d *Dashboard) SetRedundancy(w http.ResponseWriter, r *http.Request) {
+	if sess := d.sessions.Current(); sess == nil {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	if n, err := strconv.Atoi(r.PostFormValue("target")); err == nil {
+		d.setRedundancyTarget(n)
+	}
+	http.Redirect(w, r, "/settings?p=storage", http.StatusSeeOther)
+}
+
+// ServeSettings shows the signed-in user's discovered relays + Blossom servers
+// and the server's own configuration — so discovery is visible and diagnosable.
+func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
+	sess := d.sessions.Current()
+	if sess == nil {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	npub, _ := nip19.EncodePublicKey(sess.Pubkey)
+	mode := "read-only (npub)"
+	if usesBrowserSigner(sess) {
+		mode = "browser extension (NIP-07)"
+	} else if sess.CanUpload() {
+		mode = "bunker (full signing)"
+	}
+	members := make([]string, 0, len(d.cfg.Members))
+	for _, m := range d.cfg.Members {
+		members = append(members, shortNpub(m))
+	}
+	count, total := d.store.Stats()
+
+	// Durability: prefer HEAD-verified counts if a scrub has run, else estimate.
+	scrub := d.scrubSnapshot()
+	var health durabilitySummary
+	if scrub.Verified {
+		health = durabilitySummary{
+			Target: d.redundancyTarget(), Healthy: scrub.Healthy,
+			AtRisk: scrub.AtRisk, Critical: scrub.Critical, Missing: scrub.Missing,
+		}
+	} else {
+		_, priv, lib := d.cachedView(r.Context(), sess)
+		health = d.summarize(sess, lib, priv)
+	}
+	locations := len(sess.Servers)
+	if d.cfg.IsMember(sess.Pubkey) {
+		locations++ // the built-in store counts as a location
+	}
+	theme := themeAttr(r)
+	themeChoice := theme
+	if themeChoice == "" {
+		themeChoice = "auto"
+	}
+	pane := r.URL.Query().Get("p")
+	switch pane {
+	case "layout", "uploads", "storage", "relays", "advanced":
+		// valid
+	default:
+		pane = "general"
+	}
+	prefs := readPrefs(r)
+
+	w.Header().Set("content-type", "text/html; charset=utf-8")
+	_ = d.settings.Execute(w, settingsData{
+		Npub:        npub,
+		Mode:        mode,
+		CanWrite:    sess.CanUpload(),
+		RelayRows:   listRows(sess.Relays),
+		ServerRows:  listRows(sess.Servers),
+		Err:         r.URL.Query().Get("e"),
+		BuiltinURL:  d.cfg.ServiceURL,
+		BuiltinWarn: strings.Contains(d.cfg.ServiceURL, "127.0.0.1") || strings.Contains(d.cfg.ServiceURL, "localhost") || strings.Contains(d.cfg.ServiceURL, "0.0.0.0"),
+		ServiceURL:  d.cfg.ServiceURL,
+		ListenAddr:  d.cfg.ListenAddr,
+		DataDir:     d.cfg.DataDir,
+		Members:     members,
+		PublicReads: d.cfg.AllowPublicReads,
+		MemberCount: d.cfg.MemberCount(),
+		BlobCount:   count,
+		TotalBytes:  humanBytes(total),
+
+		Target:        d.redundancyTarget(),
+		TargetOptions: []int{1, 2, 3, 4, 5, 6},
+		LocationCount: locations,
+		Health:        health,
+		ScrubInterval: d.cfg.ScrubIntervalMin,
+
+		Theme:       theme,
+		ThemeChoice: themeChoice,
+		Pane:        pane,
+		BrowserSign: usesBrowserSigner(sess),
+
+		PrefView:       prefs.View,
+		PrefSort:       prefs.Sort,
+		PrefDir:        prefs.Dir,
+		PrefGridThumbs: prefs.GridThumbs,
+		PrefListThumbs: prefs.ListThumbs,
+		PrefStripMeta:  prefs.StripMeta,
+		SortMeta:       sortDefs(),
+	})
+}
+
+func sortDefs() []sortDef {
+	out := make([]sortDef, 0, len(sortMeta))
+	for _, m := range sortMeta {
+		out = append(out, sortDef{Key: m.Key, Label: m.Label})
+	}
+	return out
+}

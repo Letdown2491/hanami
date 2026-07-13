@@ -1,0 +1,115 @@
+package blossom_test
+
+import (
+	"context"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/nbd-wtf/go-nostr"
+	"github.com/nbd-wtf/go-nostr/nip19"
+
+	"hanami/internal/blobstore"
+	"hanami/internal/blossom"
+	"hanami/internal/config"
+	"hanami/internal/server"
+	"hanami/internal/signer"
+)
+
+// Full Go client ↔ Go server loop, entirely in-process: boot the real hanami
+// Blossom server over httptest, then drive it with the Go client. Proves the
+// allowlist gate, upload/list/fetch, and the local-store fast-path — offline and
+// deterministic.
+func TestClientServerRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+
+	// Member + outsider keys.
+	memberSK := nostr.GeneratePrivateKey()
+	memberPK, _ := nostr.GetPublicKey(memberSK)
+	memberNpub, _ := nip19.EncodePublicKey(memberPK)
+	outsiderSK := nostr.GeneratePrivateKey()
+
+	// Config with the member allowlisted (written + loaded via the real path).
+	cfgTOML := "listen_addr = \"127.0.0.1:0\"\ndata_dir = \"" + filepath.ToSlash(dir) +
+		"\"\nmembers = [\"" + memberNpub + "\"]\nallow_public_reads = true\n"
+	cfgPath := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(cfgPath, []byte(cfgTOML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatalf("config: %v", err)
+	}
+
+	store, err := blobstore.Open(dir)
+	if err != nil {
+		t.Fatalf("blobstore: %v", err)
+	}
+
+	relay, bl := server.New(cfg, store)
+	srv := httptest.NewServer(relay)
+	defer srv.Close()
+	bl.ServiceURL = srv.URL // now that the listen addr is known
+
+	memberSigner, _ := signer.NewLocal(memberSK)
+	outsiderSigner, _ := signer.NewLocal(outsiderSK)
+	ctx := context.Background()
+	body := []byte("hanami go client↔server roundtrip 🌸")
+	sha := blossom.SHA256Hex(body)
+
+	// 1) Member upload.
+	d, err := blossom.Upload(ctx, srv.URL, body, "text/plain", memberSigner)
+	if err != nil {
+		t.Fatalf("member upload: %v", err)
+	}
+	if d.SHA256 != sha {
+		t.Fatalf("descriptor sha = %s, want %s", d.SHA256, sha)
+	}
+
+	// 2) Fetch via the LOCAL fast-path (store holds the bytes → no HTTP).
+	got, err := blossom.FetchBlob(ctx, store, nil, sha)
+	if err != nil {
+		t.Fatalf("local fetch: %v", err)
+	}
+	if string(got) != string(body) {
+		t.Fatalf("local fetch mismatch: got %q", got)
+	}
+
+	// 3) Fetch over HTTP with no local store (healing path).
+	got2, err := blossom.FetchBlob(ctx, nil, []string{srv.URL}, sha)
+	if err != nil {
+		t.Fatalf("remote fetch: %v", err)
+	}
+	if string(got2) != string(body) {
+		t.Fatalf("remote fetch mismatch: got %q", got2)
+	}
+
+	// 4) Member list shows the blob.
+	blobs, err := blossom.ListServer(ctx, srv.URL, memberPK, memberSigner)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	found := false
+	for _, b := range blobs {
+		if b.SHA256 == sha {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("blob %s not in list (%d entries)", sha, len(blobs))
+	}
+
+	// 5) Outsider upload is rejected by the allowlist gate.
+	if _, err := blossom.Upload(ctx, srv.URL, []byte("outsider"), "text/plain", outsiderSigner); err == nil {
+		t.Fatal("outsider upload should have been rejected")
+	}
+
+	// 6) Member delete removes it.
+	if err := blossom.Delete(ctx, srv.URL, sha, memberSigner); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if store.Has(sha) {
+		t.Fatal("blob bytes should be gone after delete")
+	}
+}

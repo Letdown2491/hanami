@@ -1,0 +1,196 @@
+package dashboard
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+
+	khatrublossom "github.com/fiatjaf/khatru/blossom"
+	"github.com/nbd-wtf/go-nostr"
+
+	"hanami/internal/blossom"
+	"hanami/internal/folders"
+	"hanami/internal/library"
+	"hanami/internal/session"
+)
+
+// transferRow is one destination in the Copy picker or a per-target result line
+// shared by Copy and Upload (both fan a blob out to servers).
+type transferRow struct {
+	Value string // picker checkbox value: a server URL or localTarget
+	Label string
+	Has   bool   // picker: the destination already holds it
+	OK    bool   // result: succeeded
+	Note  string // result: "copied" / "already here" / an error
+}
+
+type transferData struct {
+	Title  string
+	Sha    string
+	Rows   []transferRow
+	Picker bool // true = choose-destinations form; false = per-target results
+}
+
+// Copy renders the "Copy to servers" picker: each server + the built-in store
+// with its current status (has it / missing), the missing ones pre-checked.
+func (d *Dashboard) Copy(w http.ResponseWriter, r *http.Request) {
+	sess, ok := d.requireSigner(w, "copy")
+	if !ok {
+		return
+	}
+	sha := strings.ToLower(r.URL.Query().Get("sha"))
+	if !isSHA256(sha) {
+		http.Error(w, "bad sha", http.StatusBadRequest)
+		return
+	}
+	folderList, _, lib := d.cachedView(r.Context(), sess)
+	have, local := d.placementOf(lib, sha)
+	name := orShort(folders.BuildNameMap(folderList)[sha], sha)
+
+	var rows []transferRow
+	if d.cfg.IsMember(sess.Pubkey) {
+		rows = append(rows, transferRow{Value: localTarget, Label: "This server", Has: local})
+	}
+	for _, srv := range sess.Servers {
+		rows = append(rows, transferRow{Value: srv, Label: hostOf(srv), Has: slices.Contains(have, srv)})
+	}
+
+	w.Header().Set("content-type", "text/html; charset=utf-8")
+	_ = d.transferModal.Execute(w, transferData{Title: "Copy “" + name + "”", Sha: sha, Rows: rows, Picker: true})
+}
+
+// Mirror copies a blob to the chosen destinations (BUD-04 for servers; an
+// in-process pull for the built-in store), then renders per-target results in
+// the same modal — no full-page navigation.
+func (d *Dashboard) Mirror(w http.ResponseWriter, r *http.Request) {
+	sess, ok := d.requireSigner(w, "copy")
+	if !ok {
+		return
+	}
+	sha := strings.ToLower(r.PostFormValue("sha"))
+	if sha == "" {
+		sha = strings.ToLower(r.URL.Query().Get("sha"))
+	}
+	if !isSHA256(sha) {
+		http.Error(w, "bad sha", http.StatusBadRequest)
+		return
+	}
+	ctx := r.Context()
+	folderList, _, lib := d.cachedView(ctx, sess)
+	have, local := d.placementOf(lib, sha)
+	var typ string
+	for _, it := range lib.Items {
+		if it.SHA256 == sha {
+			typ = it.Type
+			break
+		}
+	}
+	name := orShort(folders.BuildNameMap(folderList)[sha], sha)
+
+	sel := map[string]bool{}
+	for _, t := range r.PostForm["target"] {
+		sel[t] = true
+	}
+
+	var rows []transferRow
+	if d.cfg.IsMember(sess.Pubkey) && sel[localTarget] {
+		switch {
+		case local:
+			rows = append(rows, transferRow{Label: "This server", OK: true, Note: "already here"})
+		default:
+			data, err := blossom.FetchBlob(ctx, d.store, have, sha)
+			if err == nil {
+				if err = d.store.StoreBlob(ctx, sha, "", data); err == nil {
+					err = d.store.Keep(ctx, khatrublossom.BlobDescriptor{
+						URL: d.cfg.ServiceURL + "/" + sha, SHA256: sha, Size: len(data), Type: typ, Uploaded: nostr.Now(),
+					}, sess.Pubkey)
+				}
+			}
+			rows = append(rows, transferRow{Label: "This server", OK: err == nil, Note: okNote(err, "copied")})
+		}
+	}
+	for _, srv := range sess.Servers {
+		if !sel[srv] {
+			continue
+		}
+		if slices.Contains(have, srv) {
+			rows = append(rows, transferRow{Label: hostOf(srv), OK: true, Note: "already here"})
+			continue
+		}
+		err := d.replicateTo(ctx, sess, srv, sha, typ, have)
+		rows = append(rows, transferRow{Label: hostOf(srv), OK: err == nil, Note: okNote(err, "copied")})
+	}
+	if len(rows) == 0 {
+		rows = append(rows, transferRow{Label: "Nothing selected", OK: true, Note: "no changes"})
+	}
+	d.invalidateCache()
+
+	w.Header().Set("content-type", "text/html; charset=utf-8")
+	_ = d.transferModal.Execute(w, transferData{Title: "Copy “" + name + "”", Sha: sha, Rows: rows, Picker: false})
+}
+
+// replicateTo makes a real, HEAD-verified copy of a blob onto target. It first
+// tries the cheap BUD-04 mirror (target pulls from a source URL it can reach),
+// then verifies with HEAD — because many servers 200 a /mirror request without
+// ever storing the blob (and /list can under-report a blob that IS there). If it
+// hasn't landed, it falls back to fetching the bytes and doing a full BUD-02
+// upload, then verifies again. Returns nil only when a HEAD confirms the blob is
+// actually retrievable from target, so callers never report a copy that lied.
+func (d *Dashboard) replicateTo(ctx context.Context, sess *session.Session, target, sha, typ string, sources []string) error {
+	// Already present? HEAD is the source of truth (some servers don't /list it).
+	if present, _, err := blossom.HasBlob(ctx, target, sha); err == nil {
+		d.verified.record(sha, target, present)
+		if present {
+			return nil
+		}
+	}
+	// Cheap path: ask the target to pull from a source it can reach.
+	src := trimSlash(d.cfg.ServiceURL) + "/" + sha
+	if len(sources) > 0 {
+		src = trimSlash(sources[0]) + "/" + sha
+	}
+	_ = blossom.Mirror(ctx, target, src, sha, sess.Signer)
+	if present, _, err := blossom.HasBlob(ctx, target, sha); err == nil {
+		d.verified.record(sha, target, present)
+		if present {
+			return nil
+		}
+	}
+	// Fallback: push the bytes ourselves (local store first, then the sources).
+	data, err := blossom.FetchBlob(ctx, d.store, sources, sha)
+	if err != nil {
+		return errNotStored
+	}
+	if _, err := blossom.Upload(ctx, target, data, typ, sess.Signer); err != nil {
+		return err
+	}
+	if present, _, err := blossom.HasBlob(ctx, target, sha); err == nil {
+		d.verified.record(sha, target, present)
+		if !present {
+			return errNotStored
+		}
+	}
+	return nil
+}
+
+var errNotStored = errors.New("server accepted the copy but the blob isn't retrievable")
+
+// placementOf returns the servers holding sha and whether the built-in store
+// does, correcting the /list set with HEAD-verified truth.
+func (d *Dashboard) placementOf(lib library.Library, sha string) (have []string, local bool) {
+	for _, it := range lib.Items {
+		if it.SHA256 == sha {
+			return d.verified.correctedServers(sha, it.Servers), it.Local
+		}
+	}
+	return d.verified.correctedServers(sha, nil), false
+}
+
+func okNote(err error, ok string) string {
+	if err != nil {
+		return err.Error()
+	}
+	return ok
+}

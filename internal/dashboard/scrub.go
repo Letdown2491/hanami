@@ -1,0 +1,278 @@
+package dashboard
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"hanami/internal/blossom"
+	"hanami/internal/library"
+	"hanami/internal/session"
+)
+
+// scrubConcurrency bounds simultaneous HEAD/mirror probes so a scrub can't
+// flood the network. scrubRepairCap bounds copies added per run (each pull is
+// real bandwidth); the panel invites re-running to continue.
+const (
+	scrubConcurrency = 12
+	scrubRepairCap   = 200
+	// sunsetSoon: a copy whose server advertises a Sunset within this window is
+	// flagged as expiring (BUD-01), so the user is warned before it drops.
+	sunsetSoon = 14 * 24 * time.Hour
+)
+
+// scrubStatus is the live state of a durability scrub: HEAD-verified placement
+// across the user's servers, unlike the /list-derived summary (BUD-12 marks
+// /list optional, so it can under-report). Guarded by Dashboard.scrubMu.
+type scrubStatus struct {
+	Running    bool
+	Checked    int
+	Total      int
+	Repaired   int
+	Healthy    int
+	AtRisk     int
+	Critical   int
+	Missing    int
+	Sunsetting int
+	LastRun    time.Time
+	Verified   bool // a scrub has completed at least once this session
+}
+
+// Pct is scan progress 0–100 (0 until the total is known).
+func (s scrubStatus) Pct() int {
+	if s.Total <= 0 {
+		return 0
+	}
+	if s.Checked >= s.Total {
+		return 100
+	}
+	return s.Checked * 100 / s.Total
+}
+
+type scrubTarget struct{ Sha, Type string }
+
+// RunBackgroundScrub starts a periodic scrub on the configured interval (no-op
+// when scrub_interval_min is 0). It fires only while a signing session is live —
+// a bunker that's disconnected simply skips that tick. Meant to be launched once
+// at startup; it runs until ctx is cancelled.
+func (d *Dashboard) RunBackgroundScrub(ctx context.Context) {
+	if d.cfg.ScrubIntervalMin <= 0 {
+		return
+	}
+	t := time.NewTicker(time.Duration(d.cfg.ScrubIntervalMin) * time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if sess := d.sessions.Current(); sess != nil && sess.Signer != nil {
+				d.StartScrub(sess)
+			}
+		}
+	}
+}
+
+// StartScrub launches a HEAD-verified scan + repair in the background (single
+// flight). Returns false if one is already running or the session can't sign.
+func (d *Dashboard) StartScrub(sess *session.Session) bool {
+	if sess == nil || sess.Signer == nil {
+		return false
+	}
+	d.scrubMu.Lock()
+	if d.scrubSt.Running {
+		d.scrubMu.Unlock()
+		return false
+	}
+	d.scrubSt = scrubStatus{Running: true, LastRun: d.scrubSt.LastRun, Verified: d.scrubSt.Verified}
+	ctx, cancel := context.WithCancel(context.Background())
+	d.scrubCancel = cancel
+	d.scrubMu.Unlock()
+	go d.runScrub(ctx, sess)
+	return true
+}
+
+// scrubSnapshot returns a copy of the current scrub state.
+func (d *Dashboard) scrubSnapshot() scrubStatus {
+	d.scrubMu.Lock()
+	defer d.scrubMu.Unlock()
+	return d.scrubSt
+}
+
+func (d *Dashboard) runScrub(ctx context.Context, sess *session.Session) {
+	defer func() {
+		d.scrubMu.Lock()
+		d.scrubSt.Running = false
+		d.scrubSt.LastRun = time.Now()
+		d.scrubSt.Verified = true
+		d.scrubCancel = nil
+		d.scrubMu.Unlock()
+		d.invalidateCache() // placement changed; next view re-fetches
+	}()
+
+	universe := d.hashUniverse(ctx, sess)
+	target := d.redundancyTarget()
+	d.scrubMu.Lock()
+	d.scrubSt.Total = len(universe)
+	d.scrubMu.Unlock()
+
+	sem := make(chan struct{}, scrubConcurrency)
+	var wg sync.WaitGroup
+	for _, t := range universe {
+		if ctx.Err() != nil {
+			break
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(t scrubTarget) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			d.scrubOne(ctx, sess, t, target)
+		}(t)
+	}
+	wg.Wait()
+}
+
+// probePlacement HEAD-probes every declared server for a blob and classifies the
+// answers (churn-aware): have = present now; durable = present and NOT expiring
+// within sunsetSoon; reachable = answered at all (so it's a valid mirror target,
+// not a confirmed gap); earliest = the nearest imminent Sunset (zero if none).
+// The built-in store is folded in by callers — it never sunsets.
+func probePlacement(ctx context.Context, sess *session.Session, sha string) (have, durable, reachable []string, earliest time.Time) {
+	for _, srv := range sess.Servers {
+		present, sunset, err := blossom.HasBlob(ctx, srv, sha)
+		if err != nil {
+			continue // unreachable → unknown, not a confirmed gap
+		}
+		reachable = append(reachable, srv)
+		if !present {
+			continue
+		}
+		have = append(have, srv)
+		if !sunset.IsZero() && time.Until(sunset) < sunsetSoon {
+			if earliest.IsZero() || sunset.Before(earliest) {
+				earliest = sunset
+			}
+			continue // present but expiring soon — not a durable copy
+		}
+		durable = append(durable, srv)
+	}
+	return
+}
+
+// scrubOne HEAD-probes every server for one blob, computes true placement +
+// nearest Sunset, and tops it up toward the target (churn-aware: unreachable
+// servers are neither counted as gaps nor used as mirror targets). A copy on a
+// server advertising an imminent Sunset counts as present-now but NOT durable,
+// so the blob is pre-emptively replaced before that copy expires.
+func (d *Dashboard) scrubOne(ctx context.Context, sess *session.Session, t scrubTarget, target int) {
+	have, durable, reachable, earliest := probePlacement(ctx, sess, t.Sha)
+	d.verified.recordProbe(t.Sha, have, reachable)
+	local := d.store.Has(t.Sha) // the built-in store never sunsets → always durable
+	rawCopies, durableCopies := len(have), len(durable)
+	if local {
+		rawCopies++
+		durableCopies++
+	}
+	sunsetting := !earliest.IsZero()
+
+	// Repair when the durable copy count is below target — even if a soon-to-
+	// expire copy still makes the raw count look safe (the pre-emptive case).
+	repaired := false
+	if rawCopies >= 1 && durableCopies < target && d.underRepairCap() {
+		it := &library.Item{SHA256: t.Sha, Type: t.Type, Servers: durable, Local: local}
+		repaired = d.repairOne(ctx, sess, it, have, reachable, target)
+	}
+	d.recordScrub(healthState(rawCopies, target), sunsetting, repaired)
+}
+
+func (d *Dashboard) underRepairCap() bool {
+	d.scrubMu.Lock()
+	defer d.scrubMu.Unlock()
+	return d.scrubSt.Repaired < scrubRepairCap
+}
+
+func (d *Dashboard) recordScrub(state string, sunsetting, repaired bool) {
+	d.scrubMu.Lock()
+	defer d.scrubMu.Unlock()
+	d.scrubSt.Checked++
+	switch state {
+	case healthHealthy:
+		d.scrubSt.Healthy++
+	case healthAtRisk:
+		d.scrubSt.AtRisk++
+	case healthCritical:
+		d.scrubSt.Critical++
+	case healthMissing:
+		d.scrubSt.Missing++
+	}
+	if sunsetting {
+		d.scrubSt.Sunsetting++
+	}
+	if repaired {
+		d.scrubSt.Repaired++
+	}
+}
+
+// repairOnRead tops up a single blob's replicas when it's opened — a passive,
+// deduplicated self-heal that needs no background loop for anything you view.
+// HEAD-verified and churn-aware, like the scrub, but it never touches the scrub
+// counters. No-op without a signer or when the target is 1.
+func (d *Dashboard) repairOnRead(sess *session.Session, sha, typ string) {
+	if sess == nil || sess.Signer == nil || d.redundancyTarget() <= 1 || !isSHA256(sha) {
+		return
+	}
+	d.mu.Lock()
+	if d.repairSeen[sha] {
+		d.mu.Unlock()
+		return
+	}
+	d.repairSeen[sha] = true
+	d.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	target := d.redundancyTarget()
+	have, durable, reachable, _ := probePlacement(ctx, sess, sha)
+	d.verified.recordProbe(sha, have, reachable)
+	local := d.store.Has(sha)
+	rawCopies, durableCopies := len(have), len(durable)
+	if local {
+		rawCopies++
+		durableCopies++
+	}
+	if rawCopies >= 1 && durableCopies < target {
+		it := &library.Item{SHA256: sha, Type: typ, Servers: durable, Local: local}
+		if d.repairOne(ctx, sess, it, have, reachable, target) {
+			d.invalidateCache()
+		}
+	}
+}
+
+// hashUniverse is every blob the user owns worth protecting — the union of the
+// cross-server library, the private list, and folder membership — so the scrub
+// covers blobs even on servers that don't implement /list.
+func (d *Dashboard) hashUniverse(ctx context.Context, sess *session.Session) []scrubTarget {
+	folderList, priv, lib := d.cachedView(ctx, sess)
+	seen := make(map[string]scrubTarget, len(lib.Items))
+	for _, it := range lib.Items {
+		seen[it.SHA256] = scrubTarget{Sha: it.SHA256, Type: it.Type}
+	}
+	for _, e := range priv.Entries {
+		if _, ok := seen[e.SHA256]; !ok {
+			seen[e.SHA256] = scrubTarget{Sha: e.SHA256, Type: e.Type}
+		}
+	}
+	for _, f := range folderList {
+		for _, sha := range f.SHAs {
+			if _, ok := seen[sha]; !ok {
+				seen[sha] = scrubTarget{Sha: sha}
+			}
+		}
+	}
+	out := make([]scrubTarget, 0, len(seen))
+	for _, t := range seen {
+		out = append(out, t)
+	}
+	return out
+}

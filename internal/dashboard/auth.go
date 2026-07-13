@@ -1,0 +1,141 @@
+package dashboard
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/nbd-wtf/go-nostr"
+)
+
+const nip98Kind = 27235
+
+// NIP-07 sign-in is the HATEOAS signing dance from hext.js — zero project JS:
+//
+//  1. The browser POSTs /nip07 (a plain helm h-post form).
+//  2. The server replies with H-Nostr-Sign + an unsigned NIP-98 template (below).
+//  3. hext.js signs it via window.nostr and POSTs the signed event to /nip07/verify.
+//  4. /nip07/verify checks the signature + membership and redirects into the app.
+//
+// The server authors the event and the continuation URL; the browser only signs
+// the exact bytes it's handed. The key never touches this process.
+
+// signRequestBody marshals the template and escapes &, <, > as \uXXXX — the
+// "please sign" body flows through helm's HTML-oriented response processing,
+// which would otherwise corrupt the JSON the extension signs (hard obligation
+// from the hext.js wire contract).
+func signRequestBody(tmpl any) []byte {
+	b, _ := json.Marshal(tmpl)
+	return []byte(strings.NewReplacer("&", "\\u0026", "<", "\\u003c", ">", "\\u003e").Replace(string(b)))
+}
+
+func requestScheme(r *http.Request) string {
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		return "https"
+	}
+	return "http"
+}
+
+// NIP07Challenge answers the sign-in POST with a "please sign" response: an
+// unsigned NIP-98 event bound to /nip07/verify, and the H-Nostr-Sign trigger.
+func (d *Dashboard) NIP07Challenge(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	u := requestScheme(r) + "://" + r.Host + "/nip07/verify"
+	tmpl := map[string]any{
+		"kind":       nip98Kind,
+		"created_at": time.Now().Unix(),
+		"tags":       [][]string{{"u", u}, {"method", http.MethodPost}},
+		"content":    "",
+	}
+	w.Header().Set("content-type", "application/json; charset=utf-8")
+	w.Header().Set("H-Nostr-Sign", "/nip07/verify")
+	w.Header().Set("H-Nostr-Method", "sign_event")
+	w.Header().Set("H-Reswap", "none")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(signRequestBody(tmpl))
+}
+
+// verifyNIP98 validates the signed NIP-98 event, returning the signer's pubkey.
+// The event is bound to this exact endpoint (u-tag host+path) so it can't be
+// replayed, and must be fresh.
+func verifyNIP98(r *http.Request, body []byte) (string, bool) {
+	var ev nostr.Event
+	if err := json.Unmarshal(body, &ev); err != nil {
+		return "", false
+	}
+	if ev.Kind != nip98Kind || !ev.CheckID() {
+		return "", false
+	}
+	if ok, _ := ev.CheckSignature(); !ok {
+		return "", false
+	}
+	if age := time.Since(ev.CreatedAt.Time()); age > time.Minute || age < -time.Minute {
+		return "", false
+	}
+	u := ev.Tags.Find("u")
+	if len(u) < 2 {
+		return "", false
+	}
+	parsed, err := url.Parse(u[1])
+	if err != nil || parsed.Host != r.Host || parsed.Path != r.URL.Path {
+		return "", false
+	}
+	if m := ev.Tags.Find("method"); len(m) < 2 || !strings.EqualFold(m[1], http.MethodPost) {
+		return "", false
+	}
+	return ev.PubKey, true
+}
+
+// NIP07Verify is the continuation: it receives the signed event, verifies it,
+// and — if the signer is a member — establishes the session. Non-members are
+// turned away (no read-only path). Redirects flow back through helm.
+func (d *Dashboard) NIP07Verify(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+	if err != nil {
+		redirectHelm(w, "/?e=auth")
+		return
+	}
+	pk, ok := verifyNIP98(r, body)
+	if !ok {
+		redirectHelm(w, "/?e=auth")
+		return
+	}
+	if !d.ownerOK(w, pk) {
+		return
+	}
+	d.sessions.ConnectNIP07(r.Context(), pk)
+	d.setSessionCookie(w, r, d.sessions.Token())
+	d.sessions.WaitDiscoveryFor(8 * time.Second)
+	redirectHelm(w, "/")
+}
+
+// ownerOK verifies pk is the configured owner, writing a sign-in error redirect
+// and returning false otherwise. When no owner is configured, sign-in is refused
+// with a setup hint (the operator must set owner_npub in the config).
+func (d *Dashboard) ownerOK(w http.ResponseWriter, pk string) bool {
+	if _, ok := d.cfg.OwnerPubkey(); !ok {
+		redirectHelm(w, "/?e=setup")
+		return false
+	}
+	if !d.cfg.IsOwner(pk) {
+		redirectHelm(w, "/?e=member")
+		return false
+	}
+	return true
+}
+
+// redirectHelm sends a helm-style client redirect (works inside the hext round-trip).
+func redirectHelm(w http.ResponseWriter, to string) {
+	w.Header().Set("H-Redirect", to)
+	w.WriteHeader(http.StatusOK)
+}

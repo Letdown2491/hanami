@@ -1,0 +1,101 @@
+// Command hanami runs a self-hosted Blossom server for a trusted group of
+// npubs, with a server-rendered UI: sign in with a bunker (or npub), browse your
+// blobs across every server you declare, and operate the built-in store. The
+// Blossom surface is khatru/blossom — the same module haven runs in production —
+// backed by hanami's content-addressed store. "A Blossom server with a UI on
+// top", mirroring torii's "a relay with a UI on top".
+package main
+
+import (
+	"context"
+	"flag"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/nbd-wtf/go-nostr"
+
+	"hanami/internal/blobstore"
+	"hanami/internal/config"
+	"hanami/internal/dashboard"
+	"hanami/internal/discovery"
+	"hanami/internal/server"
+	"hanami/internal/session"
+)
+
+// healthProbe hits the local HTTP port and reports 0 (up) or 1 (down) — used by
+// the container HEALTHCHECK so no curl/wget is needed in the image.
+func healthProbe(listenAddr string) int {
+	_, port, err := net.SplitHostPort(listenAddr)
+	if err != nil {
+		port = "8787"
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get("http://127.0.0.1:" + port + "/")
+	if err != nil {
+		return 1
+	}
+	resp.Body.Close()
+	if resp.StatusCode >= 500 {
+		return 1
+	}
+	return 0
+}
+
+func main() {
+	configPath := flag.String("config", "config.toml", "path to the config file")
+	health := flag.Bool("health", false, "probe the HTTP port and exit 0/1 (container healthcheck)")
+	flag.Parse()
+
+	cfg, err := config.Load(*configPath)
+	if err != nil {
+		log.Fatalf("config: %v", err)
+	}
+	if *health {
+		os.Exit(healthProbe(cfg.ListenAddr))
+	}
+	if cfg.MemberCount() == 0 {
+		log.Printf("WARNING: no members configured — every upload will be rejected. "+
+			"Add your npub to %s.", *configPath)
+	}
+
+	store, err := blobstore.Open(cfg.DataDir)
+	if err != nil {
+		log.Fatalf("blobstore: %v", err)
+	}
+
+	// Session discovery: resolve a signed-in user's Blossom servers + relays over
+	// their NIP-65 relays (networked). One shared pool for all lookups.
+	pool := nostr.NewSimplePool(context.Background())
+	sessions := session.NewManager(func(ctx context.Context, pubkey string) ([]string, []string) {
+		// Hard cap on total discovery so an all-relays-unreachable sign-in still
+		// completes (degrading to the local store) rather than hanging.
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		res := discovery.ResolveServers(ctx, pool, pubkey)
+		return res.Servers, res.Relays
+	}).WithPersistence(session.NewFileStore(filepath.Join(cfg.DataDir, "session.json")))
+
+	// Restore a persisted sign-in so a restart skips the sign-in page. A bunker
+	// session reconnects without re-approval; failures clear the stale state.
+	if err := sessions.Restore(context.Background(), pool); err != nil {
+		log.Printf("session restore failed (signed out): %v", err)
+	} else if s := sessions.Current(); s != nil {
+		log.Printf("restored session for %s", s.Pubkey[:12])
+	}
+
+	relay, _ := server.New(cfg, store)
+	dash := dashboard.New(cfg, store, sessions, pool)
+	handler := dashboard.Wrap(relay, dash)
+	if cfg.ScrubIntervalMin > 0 {
+		go dash.RunBackgroundScrub(context.Background())
+		log.Printf("durability: background scrub every %d min (target %d copies)", cfg.ScrubIntervalMin, cfg.RedundancyTarget)
+	}
+
+	log.Printf("hanami → http://%s  (dashboard + blossom · members: %d, public reads: %v)",
+		cfg.ListenAddr, cfg.MemberCount(), cfg.AllowPublicReads)
+	log.Fatal(http.ListenAndServe(cfg.ListenAddr, handler))
+}
