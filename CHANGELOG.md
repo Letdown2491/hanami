@@ -49,6 +49,25 @@ first release. Until then everything lives under **Unreleased**.
 - Every action self-refreshes the grid and the sidebar/seal-line counts in place
   (out-of-band swaps), no full-page reloads.
 - Kinds count globally across all folders and servers, not just the current view.
+- Durability status reframed from an abstract "% protected" to a distribution
+  meter plus a severity-led "N at risk of loss", in both the seal line and the
+  panel.
+- File cards: unnamed files show a muted monospace hash id (not a title), and
+  the copy count is a compact colour-coded indicator (health by colour).
+- Sign-in shows a live connecting state for both the bunker handshake and NIP-07
+  signing.
+- File-kind classification falls back to the filename extension when a blob's
+  MIME is missing or the generic `application/octet-stream`, so a hash-named
+  image or video is never miscategorised as "Other".
+
+### Fixed
+- Files no longer classify as "Other" (losing their thumbnail and in-app
+  preview) after a durability check & repair. A repair could store a local copy
+  without a content-type; the type is now sniffed from the bytes on repair,
+  carried from kind:30065 metadata, and never downgraded to empty. A one-time
+  startup backfill heals blobs stored before the fix.
+- Move-to-folder no longer redirects to a bare partial fragment; a moved file no
+  longer appears in both its folder and the root list.
 
 ### Security
 - Private uploads keep `application/octet-stream` on the wire so the server
