@@ -1403,6 +1403,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/download", d.authed(d.Download))
 	mux.HandleFunc("/app/sign-poll", d.authed(d.SignPoll))
 	mux.HandleFunc("/app/sign-result", d.authed(d.SignResult))
+	blossom := d.blossomGuard(relay)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		// GET "/" is the dashboard by default. Only hand it to the relay for the
 		// two things a Blossom/Nostr client does at the root: a websocket upgrade
@@ -1412,9 +1413,50 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 			d.ServeIndex(w, r)
 			return
 		}
-		relay.ServeHTTP(w, r)
+		blossom.ServeHTTP(w, r)
 	})
 	return securityHeaders(d.hostGuard(csrfGuard(gzipMiddleware(mux))))
+}
+
+// blossomGuard wraps the built-in Blossom surface (the content-addressed
+// endpoints khatru serves: GET/HEAD /<sha>, PUT /upload, /list, DELETE, …) with
+// the production protections khatru's handlers lack. It is applied only to that
+// surface, never the cookie-authed dashboard routes:
+//   - CORS (BUD-01) so browser Blossom clients can fetch cross-origin; no
+//     credentials, so the wildcard origin stays safe.
+//   - An upload size cap enforced BEFORE khatru allocates the client-declared
+//     Content-Length (khatru does `make([]byte, …, size)` pre-auth, so a spoofed
+//     Content-Length would otherwise OOM the server).
+//   - Disables the inbound /mirror endpoint: khatru fetches the given URL with an
+//     unguarded client before the member gate runs, a pre-auth SSRF. hanami's own
+//     mirroring is client-side and unaffected; see the members-phase notes for a
+//     guarded re-enable.
+func (d *Dashboard) blossomGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Access-Control-Allow-Origin", "*")
+		h.Set("Access-Control-Allow-Methods", "GET, HEAD, PUT, DELETE, OPTIONS")
+		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Content-Length, X-Content-Type, X-SHA-256")
+		h.Set("Access-Control-Expose-Headers", "Sunset")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if r.URL.Path == "/mirror" {
+			h.Set("X-Reason", "mirror is disabled on this server")
+			http.Error(w, "mirror is disabled on this server", http.StatusMethodNotAllowed)
+			return
+		}
+		if r.Method == http.MethodPut && (r.URL.Path == "/upload" || r.URL.Path == "/media") && d.cfg.MaxBlobSize > 0 {
+			if r.ContentLength > d.cfg.MaxBlobSize {
+				h.Set("X-Reason", "blob exceeds the server's max size")
+				http.Error(w, "blob exceeds the server's max size", http.StatusRequestEntityTooLarge)
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, d.cfg.MaxBlobSize)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func wantsNostr(r *http.Request) bool {

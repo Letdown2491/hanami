@@ -23,6 +23,7 @@ type Config struct {
 	AllowedHosts     []string `toml:"allowed_hosts"`      // extra Host-header values to accept (anti-DNS-rebinding); the ServiceURL host, localhost, and any IP literal are always allowed
 	OwnerNpub        string   `toml:"owner_npub"`         // the single operator allowed to sign into the dashboard; also an implicit member
 	TrustedProxies   []string `toml:"trusted_proxies"`    // CIDRs/IPs whose X-Forwarded-* headers are honored (e.g. a local Caddy)
+	MaxBlobSize      int64    `toml:"max_blob_size"`      // per-upload byte cap (also the per-upload memory ceiling: the server buffers the whole blob to hash it); 0 = default
 
 	memberPubkeys map[string]bool // decoded from Members (+ owner)
 	ownerPubkey   string          // decoded from OwnerNpub
@@ -74,6 +75,9 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.RedundancyTarget < 1 {
 		cfg.RedundancyTarget = 3
+	}
+	if cfg.MaxBlobSize <= 0 {
+		cfg.MaxBlobSize = 100 << 20 // 100 MiB
 	}
 	return cfg, nil
 }

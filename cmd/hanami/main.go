@@ -108,5 +108,14 @@ func main() {
 
 	log.Printf("hanami → http://%s  (dashboard + blossom · members: %d, public reads: %v)",
 		cfg.ListenAddr, cfg.MemberCount(), cfg.AllowPublicReads)
-	log.Fatal(http.ListenAndServe(cfg.ListenAddr, handler))
+	// ReadHeaderTimeout kills slowloris; IdleTimeout reaps idle keep-alives. Read
+	// and write are left open, large uploads/downloads and the sign long-poll need
+	// them; connection-level abuse is the reverse proxy's job.
+	srv := &http.Server{
+		Addr:              cfg.ListenAddr,
+		Handler:           handler,
+		ReadHeaderTimeout: 15 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	log.Fatal(srv.ListenAndServe())
 }

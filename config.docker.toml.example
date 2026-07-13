@@ -1,7 +1,7 @@
 # hanami configuration for Docker (container paths).
 # Copy to config.docker.toml and add your npub.
 
-# Listen on all interfaces INSIDE the container. Do NOT change 8787 here — it
+# Listen on all interfaces INSIDE the container. Do NOT change 8787 here; it
 # must match the container port docker-compose publishes. To change the HOST
 # port/interface, set HANAMI_PORT / HANAMI_BIND for docker-compose instead.
 listen_addr = "0.0.0.0:8787"
@@ -22,9 +22,13 @@ allow_public_reads = true
 
 # Durability: keep every file on at least this many locations (declared servers
 # + the built-in store). The health dots and "Check & repair" use this. With
-# only ~3 locations, 3 means "on all of them" (pulls everything local) — 2 is
+# only ~3 locations, 3 means "on all of them" (pulls everything local); 2 is
 # often the sweeter spot.
 redundancy_target = 3
+
+# Largest blob accepted by PUT /upload, in bytes. Doubles as the per-upload
+# memory ceiling (the server buffers the whole blob to hash it). Default 100 MiB.
+# max_blob_size = 104857600
 
 # Background durability scrub interval in minutes (0 = off, repair on demand
 # only). Needs a live signing session (e.g. a persistent bunker) to repair while

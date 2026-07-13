@@ -28,6 +28,11 @@ allow_public_reads = true
 # Durability: keep each file on at least N locations (built-in + declared servers).
 redundancy_target = 3
 
+# Largest blob accepted by PUT /upload, in bytes. Doubles as the per-upload
+# memory ceiling (the server buffers the whole blob to hash it), so raise it for
+# large video at the cost of more memory per concurrent upload. Default 100 MiB.
+# max_blob_size = 104857600
+
 # --- reverse-proxy / public deployment ---
 
 # Extra Host header values to accept (anti-DNS-rebinding). The service_url host,
