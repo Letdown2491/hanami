@@ -46,30 +46,46 @@ footer{margin-top:2.5rem;color:var(--muted);font-family:var(--mono);font-size:.7
 
 /* sign-in */
 .login{min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:1.5rem}
-.login-card{width:100%;max-width:400px;display:flex;flex-direction:column;gap:1rem}
+.login-card{width:100%;max-width:380px;display:flex;flex-direction:column;gap:1.05rem;
+  padding:2.1rem 1.9rem;background:var(--panel);border:1px solid var(--line);border-radius:16px;
+  box-shadow:0 24px 60px -28px rgba(0,0,0,.45)}
+.login-head{margin-bottom:.15rem}
 .login-mark{font-family:var(--serif);font-weight:600;font-size:2.1rem;letter-spacing:-.01em}
 .login-mark .seal{color:var(--accent);font-size:.42em;vertical-align:.5em;margin-left:.12em}
 .login-sub{color:var(--muted);font-family:var(--mono);font-size:.8rem;margin-top:.15rem}
-.nip07btn{font:inherit;font-weight:600;font-size:.95rem;padding:.72rem 1rem;border:1px solid var(--accent);
-  border-radius:9px;background:var(--accent);color:#fff;cursor:pointer;transition:opacity .12s}
-.nip07btn:hover{opacity:.9}
+.nip07btn{width:100%;font:inherit;font-weight:600;font-size:.95rem;padding:.72rem 1rem;border:1px solid var(--accent);
+  border-radius:9px;background:var(--accent);color:#fff;cursor:pointer;transition:filter .12s,opacity .12s}
+.nip07btn:hover{filter:brightness(1.07)}
 .nip07btn:disabled{opacity:.6;cursor:default}
 .or{display:flex;align-items:center;gap:.7rem;color:var(--muted);font-size:.72rem;font-family:var(--mono)}
 .or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
 .bunker{display:flex;gap:.5rem}
 .bunker input{flex:1;min-width:0;font:inherit;font-size:.88rem;padding:.55rem .7rem;border:1px solid var(--line);
-  border-radius:8px;background:var(--panel);color:var(--text)}
+  border-radius:8px;background:var(--bg);color:var(--text)}
+.bunker input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
 .bunker input::placeholder{color:var(--muted)}
 .bunker button{font:inherit;font-weight:600;padding:.55rem .95rem;border:1px solid var(--line);border-radius:8px;
-  background:var(--panel);color:var(--text);cursor:pointer}
+  background:var(--bg);color:var(--text);cursor:pointer;white-space:nowrap}
 .bunker button:hover{background:var(--accent);color:#fff;border-color:var(--accent)}
-.login-err{color:var(--accent);font-size:.85rem;min-height:1.1em}
+.bunker button:disabled{opacity:.7;cursor:default;background:var(--panel);color:var(--muted);border-color:var(--line)}
+.login-err{color:var(--accent);font-size:.85rem;line-height:1.45;padding:.55rem .7rem;border-radius:8px;
+  background:color-mix(in srgb,var(--accent) 12%,transparent);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent)}
 .login-fine{color:var(--muted);font-size:.74rem;line-height:1.55}
 /* hext.js reveals .needs-ext only when a NIP-07 extension is present */
 .needs-ext{display:none;flex-direction:column;gap:1rem}
 html[data-nip07] .needs-ext{display:flex}
-/* signing busy state (hext sets data-nostr-busy on <html>) */
+/* connecting captions: NIP-07 shows while hext signs (data-nostr-busy on <html>);
+   the bunker one is revealed by enhance.js on submit. No-JS: it never shows and
+   the plain POST still works. */
+.signin-status{display:none;align-items:center;color:var(--muted);font-size:.8rem;font-family:var(--mono);line-height:1.4}
+html[data-nostr-busy] .nip07-status{display:flex}
+.bunker-status:not([hidden]){display:flex}
 html[data-nostr-busy] .nip07btn{opacity:.6;pointer-events:none}
+.spin{flex:0 0 auto;display:inline-block;width:13px;height:13px;margin-right:.5rem;border-radius:50%;
+  border:2px solid color-mix(in srgb,var(--accent) 28%,transparent);border-top-color:var(--accent);
+  animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
 `
 
 // signInHTML: minimal, torii-style — a NIP-07 "Sign in with Nostr" button and a
@@ -97,7 +113,7 @@ const helmFoot = `<script src="/helm.js" defer></script>
 
 var signInHTML = htmlHead(styleCSS) + `
 <div class="login"><div class="login-card">
-  <div>
+  <div class="login-head">
     <div class="login-mark">hanami<span class="seal">▪</span></div>
     <div class="login-sub">self-hosted blossom</div>
   </div>
@@ -109,16 +125,20 @@ var signInHTML = htmlHead(styleCSS) + `
     <form action="/nip07" method="post" h-post>
       <button class="nip07btn" type="submit">Sign in with Nostr</button>
     </form>
-    <div class="or">or a bunker</div>
+    <div class="signin-status nip07-status" aria-live="polite"><span class="spin"></span>Waiting for your extension…</div>
+    <div class="or">or connect a bunker</div>
   </div>
 
-  <!-- Bunker: the zero-JS baseline — a plain POST, works with scripts off. -->
+  <!-- Bunker: the zero-JS baseline — a plain POST, works with scripts off.
+       enhance.js reveals a connecting caption on submit; without JS it just
+       navigates. -->
   <form class="bunker" method="post" action="/connect">
     <input name="id" placeholder="bunker://…" autocomplete="off" spellcheck="false">
     <button type="submit">Connect</button>
   </form>
+  <div class="signin-status bunker-status" aria-live="polite" hidden><span class="spin"></span>Connecting — approve the request in your signer app…</div>
 
-  <div class="login-err">{{if .Error}}{{.Error}}{{end}}</div>
+  {{if .Error}}<div class="login-err" role="alert">{{.Error}}</div>{{end}}
   <div class="login-fine">Sign in with your NIP-07 extension (Alby, nos2x, …) or a NIP-46 bunker. Only members of this server can sign in.</div>
 </div></div>
 <script src="/helm.js" defer></script>

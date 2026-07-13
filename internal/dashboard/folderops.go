@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -169,17 +170,68 @@ func (d *Dashboard) RenameApply(w http.ResponseWriter, r *http.Request) {
 }
 
 type moveData struct {
-	Sha     string
-	Name    string
-	Back    string
-	From    string // current folder path ("" = All Files / none)
-	Targets []moveTarget
+	Sha           string
+	Name          string
+	Back          string
+	From          string // current folder path ("" = All Files / none)
+	FromLabel     string // leaf name of the source folder, for the scope line
+	NewFolderHref string // create-a-folder-and-file-into-it, in one step
+	Targets       []moveTarget
 }
 
 type moveTarget struct {
 	ID    string
-	Label string
-	Here  bool // the file is already in this folder
+	Label string // leaf folder name (nesting is shown by indent, not path)
+	Count int    // members currently in the folder
+	PadPx int    // left indent = depth of the folder in the tree
+	Here  bool   // the file is already in this folder
+}
+
+// folderDepth is how deeply a folder path is nested (top-level = 0), used to
+// indent the move list into a tree.
+func folderDepth(path string) int {
+	path = strings.Trim(path, "/")
+	if path == "" {
+		return 0
+	}
+	return strings.Count(path, "/")
+}
+
+// moveTargets builds the folder-tree rows shared by the single-file and batch
+// move modals: every folder (root excluded — it's the "All Files" row), with its
+// member count and indent depth. here marks the folder(s) already holding sha
+// (single-file only; pass "" to skip).
+func moveTargets(fs []folders.Folder, sha string) []moveTarget {
+	var out []moveTarget
+	for _, f := range fs {
+		if f.Path == "" {
+			continue // root is the "All Files" row, not a target
+		}
+		out = append(out, moveTarget{
+			ID:    f.Identifier,
+			Label: f.Name,
+			Count: len(f.SHAs),
+			PadPx: 9 + folderDepth(f.Path)*18,
+			Here:  sha != "" && f.HasFile(sha),
+		})
+	}
+	return out
+}
+
+// sourceLabel is the scope-line label for the folder a move started in (its leaf
+// name); "" when the file isn't in a folder.
+func sourceLabel(fs []folders.Folder, from string) string {
+	from = strings.Trim(from, "/")
+	if from == "" {
+		return ""
+	}
+	if src := folderByPath(fs, from); src != nil {
+		return src.Name
+	}
+	if i := strings.LastIndex(from, "/"); i >= 0 {
+		return from[i+1:]
+	}
+	return from
 }
 
 // Move renders the move modal: a list of the user's folders to file the blob
@@ -195,20 +247,22 @@ func (d *Dashboard) Move(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	from := strings.Trim(r.URL.Query().Get("path"), "/")
+	back := backOf(r)
 	folderList, _, _ := d.cachedView(r.Context(), sess)
 
-	var targets []moveTarget
-	for _, f := range folderList {
-		targets = append(targets, moveTarget{ID: f.Identifier, Label: folderLabel(f), Here: f.HasFile(sha)})
-	}
+	// New-folder-then-file, in one publish. Parent is top level; `from` rides
+	// along so the file also leaves its current folder.
+	nf := url.Values{"sha": {sha}, "from": {from}, "back": {back}}
 
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.moveModal.Execute(w, moveData{
-		Sha:     sha,
-		Name:    orShort(folders.BuildNameMap(folderList)[sha], sha),
-		Back:    backOf(r),
-		From:    from,
-		Targets: targets,
+		Sha:           sha,
+		Name:          orShort(folders.BuildNameMap(folderList)[sha], sha),
+		Back:          back,
+		From:          from,
+		FromLabel:     sourceLabel(folderList, from),
+		NewFolderHref: "/folder/new?" + nf.Encode(),
+		Targets:       moveTargets(folderList, sha),
 	})
 }
 

@@ -13,6 +13,21 @@
     true
   );
 
+  // Bunker sign-in: the NIP-46 handshake can take several seconds while you
+  // approve it in your signer app. Give immediate feedback on submit (the page
+  // then navigates on the plain POST). Without JS this just navigates silently.
+  document.addEventListener('submit', function (e) {
+    var f = e.target;
+    if (!f || !f.matches || !f.matches('form.bunker')) return;
+    var btn = f.querySelector('button');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Connecting…';
+    }
+    var status = document.querySelector('.bunker-status');
+    if (status) status.hidden = false;
+  });
+
   document.addEventListener('change', function (e) {
     var t = e.target;
     if (!t || !t.matches) return;

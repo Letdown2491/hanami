@@ -15,6 +15,10 @@ const durabilityModalHTML = `
     <div class="dura-prog"><div class="dura-bar" style="width:{{.Scrub.Pct}}%"></div></div>
     <div class="dura-progtext mono">{{.Scrub.Checked}} / {{.Scrub.Total}} checked · {{.Scrub.Repaired}} repaired</div>
   {{else if .Scrub.Verified}}
+    <div class="dura-top">
+      {{template "dura-meter" .Scrub}}
+      <p class="dura-headline"><b>{{.Scrub.Healthy}}</b> of <b>{{.Scrub.Total}}</b> file{{if ne .Scrub.Total 1}}s{{end}} meet your {{.Health.Target}}-copy target.</p>
+    </div>
     <div class="dura-grid">
       <div class="dura-row"><span class="hdot" style="background:var(--good)"></span><b>{{.Scrub.Healthy}}</b> healthy <span class="dura-sub">≥ {{.Health.Target}} copies</span></div>
       {{if .Scrub.AtRisk}}<div class="dura-row"><span class="hdot h-atrisk"></span><b>{{.Scrub.AtRisk}}</b> at risk</div>{{end}}
@@ -24,6 +28,10 @@ const durabilityModalHTML = `
     </div>
     <div class="modal-note">HEAD-verified{{if .LastRunAgo}} {{.LastRunAgo}}{{end}}.{{if .Scrub.Repaired}} Added copies to {{.Scrub.Repaired}} file{{if ne .Scrub.Repaired 1}}s{{end}} last run.{{end}}</div>
   {{else}}
+    <div class="dura-top">
+      {{template "dura-meter" .Health}}
+      <p class="dura-headline"><b>{{.Health.Healthy}}</b> of <b>{{.Health.Total}}</b> file{{if ne .Health.Total 1}}s{{end}} meet your {{.Health.Target}}-copy target.</p>
+    </div>
     <div class="dura-grid">
       <div class="dura-row"><span class="hdot" style="background:var(--good)"></span><b>{{.Health.Healthy}}</b> healthy <span class="dura-sub">≥ {{.Health.Target}} copies</span></div>
       {{if .Health.AtRisk}}<div class="dura-row"><span class="hdot h-atrisk"></span><b>{{.Health.AtRisk}}</b> at risk</div>{{end}}

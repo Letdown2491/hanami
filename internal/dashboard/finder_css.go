@@ -105,7 +105,8 @@ a.sb-item:hover{background:var(--panel-2);text-decoration:none}
 .sb-item .gi svg{width:13px;height:13px}
 .sb-item.on .gi{color:#fff}
 .sb-item.on .gi{color:#fff}
-.sb-item .ct{margin-left:auto;font-family:var(--mono);font-size:.7rem;color:var(--muted)}
+.sb-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sb-item .ct{flex:0 0 auto;font-family:var(--mono);font-size:.7rem;color:var(--muted)}
 .sb-item.on .ct{color:rgba(255,255,255,.85)}
 
 .dot{width:7px;height:7px;border-radius:50%;background:var(--muted);opacity:.35;flex:0 0 auto}
@@ -150,7 +151,18 @@ a.sb-item:hover{background:var(--panel-2);text-decoration:none}
   color:#fff;font-size:.62rem;display:flex;align-items:center;justify-content:center;border:2px solid var(--bg)}
 .cardname{font-size:.82rem;line-height:1.25;max-width:110px;overflow:hidden;display:-webkit-box;
   -webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
-.cardmeta{font-family:var(--mono);font-size:.68rem;color:var(--muted);margin-top:.15rem}
+.cardmeta{font-family:var(--mono);font-size:.68rem;color:var(--muted);margin-top:.15rem;
+  max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* an unnamed file shows its hash id as a clearly-secondary mono label, not a title */
+.cardname.unnamed{font-family:var(--mono);font-size:.76rem;color:var(--muted);letter-spacing:.01em;
+  -webkit-line-clamp:1;line-clamp:1}
+/* copy count lives here for every card; color (+ a leading dot) encodes health —
+   one durability signal, never a second corner badge */
+.cardmeta .sep{opacity:.4;margin:0 .12rem}
+.cardmeta .cnt{color:var(--muted);white-space:nowrap}
+.cardmeta .cnt.h-atrisk{color:var(--warn)}
+.cardmeta .cnt.h-critical,.cardmeta .cnt.h-missing{color:var(--accent)}
+.list .nm-t.unnamed{font-family:var(--mono);font-size:.82rem;color:var(--muted)}
 /* encrypted (private) indicator — a small line-art lock in the meta line */
 .enc{display:inline-flex;align-items:center;color:var(--accent)}
 .cardmeta .enc{vertical-align:-2px;margin-left:.3rem}
@@ -255,7 +267,6 @@ summary.upbtn::-webkit-details-marker{display:none}
 .hdot.h-atrisk{background:var(--warn)}
 .hdot.h-critical{background:var(--accent)}
 .hdot.h-missing{background:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 35%,transparent)}
-.grid .hdot{position:absolute;top:6px;left:6px;width:9px;height:9px;box-shadow:0 0 0 2px var(--panel)}
 .cell{position:relative}
 /* sealline durability summary */
 .dura{display:inline-flex;align-items:center;gap:.35rem}
@@ -270,6 +281,17 @@ summary.upbtn::-webkit-details-marker{display:none}
 .dura-prog{height:7px;border-radius:4px;background:var(--panel-2);overflow:hidden;margin:.7rem 0 .35rem}
 .dura-bar{height:100%;background:var(--accent);border-radius:4px;transition:width .4s ease}
 .dura-progtext{font-size:.76rem;color:var(--muted)}
+/* durability meter: a stacked healthy/at-risk/critical proportion bar, shared by
+   the seal line (compact) and the modal headline (full width) */
+.dura-meter{display:inline-flex;height:6px;border-radius:3px;overflow:hidden;background:var(--panel-2);vertical-align:middle}
+.dura-meter .seg{display:block;min-width:3px}
+.dura-meter .seg.ok{background:var(--good)}
+.dura-meter .seg.risk{background:var(--warn)}
+.dura-meter .seg.crit{background:var(--accent)}
+.dura-top{margin:.1rem 0 .2rem}
+.dura-top .dura-meter{display:flex;width:100%;height:9px;border-radius:5px}
+.dura-headline{margin:.6rem 0 .2rem;font-size:.95rem;color:var(--text)}
+.dura-headline b{font-variant-numeric:tabular-nums;font-weight:600}
 
 /* file-details modal */
 #modal:empty{display:none}
@@ -280,6 +302,8 @@ summary.upbtn::-webkit-details-marker{display:none}
 .modal-x{position:absolute;top:.7rem;right:.9rem;font-size:1.4rem;line-height:1;color:var(--muted);cursor:pointer;text-decoration:none}
 .modal-x:hover{color:var(--accent)}
 .modal-title{font-family:var(--serif);font-size:1.15rem;margin:0 1.5rem .7rem 0;word-break:break-word}
+/* a filename named in a dialog title: the cinnabar seal, not italic emphasis */
+.modal-title em{font-style:normal;color:var(--accent)}
 .modal-meta{display:flex;flex-wrap:wrap;gap:.4rem 1.1rem;font-size:.82rem;color:var(--muted);margin-bottom:.5rem}
 .modal-meta b{color:var(--text);font-weight:600;margin-right:.3rem}
 .modal-hash{font-size:.78rem;color:var(--muted);margin-bottom:.5rem;word-break:break-all}
@@ -326,16 +350,34 @@ label.xfer-row:hover{background:var(--panel-2)}
 .btn-ghost{font:inherit;font-size:.85rem;padding:.45rem .9rem;border:1px solid var(--line);border-radius:8px;
   background:none;color:var(--muted);cursor:pointer;text-decoration:none}
 .btn-ghost:hover{color:var(--text);border-color:var(--muted)}
-.movelist{display:flex;flex-direction:column;gap:.15rem;max-height:44vh;overflow:auto;margin:.4rem 0}
-.movelist form{margin:0}
-.move-row{display:flex;align-items:center;gap:.6rem;width:100%;text-align:left;font:inherit;font-size:.88rem;
-  padding:.5rem .6rem;border:1px solid transparent;border-radius:8px;background:none;color:var(--text);cursor:pointer}
-.move-row:hover:not([disabled]){background:var(--panel-2);border-color:var(--line)}
-.move-row[disabled]{color:var(--muted);cursor:default;opacity:.6}
-.move-ic{width:18px;height:14px;flex:0 0 auto;background:var(--panel-2);border:1px solid var(--line);border-radius:2px 4px 4px 4px}
-.move-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.move-here{font-family:var(--mono);font-size:.66rem;color:var(--muted)}
-.move-remove{margin-top:.5rem;text-align:center}
+/* move-to-folder picker: a folder tree with member counts + inline new folder */
+.mv2-scope{font-family:var(--mono);font-size:.7rem;color:var(--muted);margin:.15rem 0 .6rem}
+.mv2-list{display:flex;flex-direction:column;gap:.1rem;max-height:44vh;overflow:auto;margin:0 -.35rem;padding:0 .35rem;
+  scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.mv2-list::-webkit-scrollbar{width:12px;height:12px}
+.mv2-list::-webkit-scrollbar-track{background:transparent}
+.mv2-list::-webkit-scrollbar-thumb{background:var(--line);border:3px solid transparent;background-clip:content-box;border-radius:99px}
+.mv2-list:hover::-webkit-scrollbar-thumb{background:var(--muted)}
+.mv2-list::-webkit-scrollbar-thumb:active{background:var(--accent)}
+.mv2-list form{margin:0}
+.mv2-row,.mv2-out,.mv2-new{display:flex;align-items:center;gap:.6rem;width:100%;text-align:left;font:inherit;
+  font-size:.9rem;background:none;border:0;border-radius:9px;padding:.5rem .55rem;cursor:pointer;color:var(--text)}
+.mv2-row:hover,.mv2-out:hover,.mv2-new:hover{background:var(--panel-2)}
+.mv2-row:hover .mv2-go{opacity:1;transform:translateX(0)}
+.mv2-glyph{width:22px;height:17px;flex:0 0 auto;background:var(--warn);border-radius:2px 4px 4px 4px;position:relative}
+.mv2-glyph::before{content:"";position:absolute;top:-5px;left:2px;width:10px;height:5px;background:var(--warn);border-radius:3px 4px 0 0}
+.mv2-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mv2-count{font-family:var(--mono);font-size:.7rem;color:var(--muted);font-variant-numeric:tabular-nums;flex:0 0 auto}
+.mv2-go{color:var(--accent);flex:0 0 auto;opacity:0;transform:translateX(-4px);transition:opacity .15s,transform .15s}
+.mv2-row.here,.mv2-row.here:hover{cursor:default;background:none}
+.mv2-here{font-family:var(--mono);font-size:.62rem;text-transform:uppercase;letter-spacing:.06em;color:var(--good);
+  border:1px solid var(--good);border-radius:99px;padding:.05rem .4rem;flex:0 0 auto}
+.mv2-lead{width:22px;text-align:center;font-size:1.05rem;line-height:1;flex:0 0 auto}
+.mv2-out{color:var(--muted)} .mv2-out:hover{color:var(--text)}
+.mv2-tag{font-family:var(--mono);font-size:.66rem;color:var(--muted);flex:0 0 auto}
+.mv2-new{color:var(--accent)}
+.mv2-div{height:1px;background:var(--line);margin:.5rem .1rem}
+@media (prefers-reduced-motion:reduce){.mv2-go{transition:none}}
 
 /* unlock (private list) */
 .unlockbar{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin:0 0 1.3rem;padding:.7rem .9rem;
@@ -358,8 +400,19 @@ label.xfer-row:hover{background:var(--panel-2)}
 
 /* empty state — an invitation, not an error */
 .empty-fold{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
-  color:var(--muted);padding:4.5rem 1rem;gap:.6rem}
-.empty-fold .big{font-family:var(--serif);font-size:1.4rem;color:var(--text)}
+  color:var(--muted);padding:4rem 1rem 4.5rem;gap:.5rem}
+/* the ensō brush mark — a quiet cinnabar focal point */
+.empty-mark{color:var(--accent);opacity:.55;line-height:0;margin-bottom:.5rem}
+.empty-mark svg{width:78px;height:78px}
+.empty-fold .big{font-family:var(--serif);font-size:1.5rem;color:var(--text);letter-spacing:-.01em}
+.empty-sub{max-width:46ch;margin:0;font-size:.92rem;line-height:1.55;color:var(--muted);text-wrap:balance}
+.empty-cta{margin-top:1.1rem;padding:.5rem 1.05rem;font-size:.9rem}
+.empty-link{margin-top:.7rem;font-size:.9rem;color:var(--accent)}
+.empty-link:hover{text-decoration:underline}
+@media (prefers-reduced-motion:no-preference){
+  .empty-mark svg path{stroke-dasharray:250;stroke-dashoffset:250;animation:enso .9s ease forwards}
+}
+@keyframes enso{to{stroke-dashoffset:0}}
 
 /* seal line (status bar): counts on the left, durability + freshness on the
    right. Purely informational now — settings/sign-out moved to the header gear. */
@@ -368,14 +421,17 @@ label.xfer-row:hover{background:var(--panel-2)}
 .seal-count{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sealid{display:flex;align-items:center;gap:.8rem;flex:0 0 auto}
 .seal-fresh{color:var(--muted);opacity:.85}
-/* durability status: a proportion (durable / total) with a slim bar, framed as
-   how many are safe rather than a bare alarming "N at risk". Whole thing links
-   to the check-&-repair panel. */
+/* durability status: a compact distribution meter + a severity-led label —
+   "N at risk of loss" (single-copy files) reads as an action, not an abstract
+   "3% protected". Whole thing links to the check-&-repair panel. */
 .dura-foot{display:inline-flex;align-items:center;gap:.45rem;color:var(--muted)}
 .dura-foot:hover{text-decoration:none;color:var(--text)}
 .dura-foot.ok{color:var(--good)}
-.dura-frac{font-variant-numeric:tabular-nums;color:var(--warn)}
-.dura-foot:hover .dura-frac{color:var(--text)}
+.dura-foot .dura-meter{width:54px;flex:0 0 auto}
+.dura-lbl{font-variant-numeric:tabular-nums}
+.dura-lbl.crit{color:var(--accent)}
+.dura-lbl.risk{color:var(--warn)}
+.dura-foot:hover .dura-lbl{color:var(--text)}
 
 @media(max-width:640px){
   .sidebar{display:none}

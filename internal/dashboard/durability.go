@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strconv"
 )
 
 // redundancyTarget is the current durability target (settings-adjustable at
@@ -95,29 +94,6 @@ func (s durabilitySummary) AtRiskTotal() int { return s.AtRisk + s.Critical }
 
 // Total is every file counted, across all health buckets.
 func (s durabilitySummary) Total() int { return s.Healthy + s.AtRisk + s.Critical + s.Missing }
-
-// DurablePct is the share of files meeting the target, 0–100.
-func (s durabilitySummary) DurablePct() int {
-	t := s.Total()
-	if t <= 0 {
-		return 0
-	}
-	return s.Healthy * 100 / t
-}
-
-// DurablePctLabel is DurablePct as a compact string — never flattening a nonzero
-// share down to a bare "0%", which would read as "none safe" when a few are.
-func (s durabilitySummary) DurablePctLabel() string {
-	t := s.Total()
-	if t <= 0 {
-		return "100%"
-	}
-	pct := s.Healthy * 100 / t
-	if pct == 0 && s.Healthy > 0 {
-		return "<1%"
-	}
-	return strconv.Itoa(pct) + "%"
-}
 
 // AllSafe reports whether every file meets the target.
 func (s durabilitySummary) AllSafe() bool { return s.AtRisk+s.Critical+s.Missing == 0 }

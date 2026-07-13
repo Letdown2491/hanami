@@ -123,7 +123,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		sessions:        sessions,
 		pool:            pool,
 		signIn:          template.Must(template.New("signin").Parse(signInHTML)),
-		library:         template.Must(template.New("library").Funcs(iconFuncs).Parse(libraryHTML)),
+		library:         template.Must(template.New("library").Funcs(iconFuncs).Parse(libraryHTML + duraMeterDefine)),
 		settings:        template.Must(template.New("settings").Funcs(settingsFuncs).Parse(settingsHTML)),
 		transferModal:   template.Must(template.New("transfer").Parse(transferModalHTML)),
 		viewModal:       template.Must(template.New("view").Parse(viewModalHTML)),
@@ -131,7 +131,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		moveModal:       template.Must(template.New("move").Parse(moveModalHTML)),
 		uploadModal:     template.Must(template.New("upload").Funcs(iconFuncs).Parse(uploadModalHTML)),
 		newFolder:       template.Must(template.New("newfolder").Parse(newFolderModalHTML)),
-		durabilityModal: template.Must(template.New("durability").Parse(durabilityModalHTML)),
+		durabilityModal: template.Must(template.New("durability").Parse(durabilityModalHTML + duraMeterDefine)),
 		migrateModal:    template.Must(template.New("migrate").Parse(migrateModalHTML)),
 		bulkCopy:        template.Must(template.New("bulkcopy").Parse(bulkCopyModalHTML)),
 		bulkMove:        template.Must(template.New("bulkmove").Parse(bulkMoveModalHTML)),
@@ -355,6 +355,7 @@ type navServer struct {
 // private). One shape drives both the icon grid and the list view.
 type fileItem struct {
 	Name       string
+	Named      bool // a real display name exists (vs. Short, the fallback hash id)
 	Sha        string
 	Short      string
 	Kind       string // folder|image|video|audio|doc|archive|file
@@ -845,8 +846,10 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		}
 	}
 
-	// kindCounts tallies files per display kind across the current location +
-	// search (before the kind filter), so the sidebar shows how many of each.
+	// kindCounts tallies files per display kind across ALL of your files, not just
+	// the current location — so the sidebar Kinds match what clicking one shows:
+	// the global firehose of that type across every folder and server. Populated
+	// below, once privateShas is known.
 	kindCounts := map[string]int{}
 	// health tracks durability across the current view (all pages).
 	health := durabilitySummary{Target: d.redundancyTarget()}
@@ -871,6 +874,21 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		privateShas[e.SHA256] = true
 	}
 
+	// Global Kinds tally: every public blob (minus the private ciphertexts, which
+	// count as their decrypted kind) plus every private file, regardless of the
+	// current view.
+	for i := range lib.Items {
+		if privateShas[lib.Items[i].SHA256] {
+			continue
+		}
+		k, _ := kindAndExt(lib.Items[i].Type, nameBySha[lib.Items[i].SHA256])
+		kindCounts[k]++
+	}
+	for _, e := range priv.Entries {
+		k, _ := kindAndExt(e.Type, e.Name)
+		kindCounts[k]++
+	}
+
 	fileItems := make([]fileItem, 0)
 	for _, it := range pubItems {
 		if privateShas[it.SHA256] {
@@ -880,11 +898,11 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			continue
 		}
 		name := nameBySha[it.SHA256]
+		named := name != ""
 		if name == "" {
 			name = short(it.SHA256)
 		}
 		itemKind, ext := kindAndExt(it.Type, name)
-		kindCounts[itemKind]++
 		if privateView || (kind != "" && itemKind != kind) {
 			continue // the Private view shows no public files
 		}
@@ -909,7 +927,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		hs := healthState(copies, health.Target)
 		tallyHealth(hs)
 		fileItems = append(fileItems, fileItem{
-			Name: name, Sha: it.SHA256, Short: short(it.SHA256),
+			Name: name, Named: named, Sha: it.SHA256, Short: short(it.SHA256),
 			Kind: itemKind, Ext: ext, Size: humanBytes(it.Size),
 			Open: "/blob?sha=" + it.SHA256, Direct: direct, Thumb: thumb,
 			Local: it.Local, Servers: len(servers), Copies: copies, Health: hs, CanWrite: canWrite,
@@ -922,11 +940,11 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			continue
 		}
 		name := e.Name
+		named := name != ""
 		if name == "" {
 			name = short(e.SHA256)
 		}
 		itemKind, ext := kindAndExt(e.Type, name)
-		kindCounts[itemKind]++
 		if !privateView && kind != "" && itemKind != kind {
 			continue
 		}
@@ -958,7 +976,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		hs := healthState(copies, health.Target)
 		tallyHealth(hs)
 		fileItems = append(fileItems, fileItem{
-			Name: name, Sha: e.SHA256, Short: short(e.SHA256),
+			Name: name, Named: named, Sha: e.SHA256, Short: short(e.SHA256),
 			Kind: itemKind, Ext: ext, Size: humanBytes(size),
 			Open: open, Thumb: thumb, Private: true,
 			Local: local, Servers: copies, Copies: copies, Health: hs,
@@ -1029,9 +1047,10 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		})
 	}
 
-	// Sidebar: Kinds — one row per display kind present in the current location,
-	// with counts. Each toggles the filter (clears it when already active),
-	// keeping the current folder/server/search/view.
+	// Sidebar: Kinds — one row per display kind you own, with global counts. A
+	// Kind is a cross-cutting type filter, so clicking it clears the folder/server
+	// scope and shows every file of that type (matching the count); clicking the
+	// active kind clears the filter.
 	navKinds := make([]navKind, 0, len(kindMeta))
 	for _, m := range kindMeta {
 		c := kindCounts[m.Key]
@@ -1046,7 +1065,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			Label:  m.Label,
 			Glyph:  m.Glyph,
 			Count:  c,
-			Href:   viewHref(view, path, server, query, target),
+			Href:   viewHref(view, "", "", query, target),
 			Active: kind == m.Key,
 		})
 	}

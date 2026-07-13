@@ -29,6 +29,8 @@ type bulkMoveData struct {
 	Count                                      int
 	Shas                                       []string
 	From                                       string
+	FromLabel                                  string
+	Back                                       string // view URL, for the inline new-folder redirect
 	Path, Server, Kind, Query, View, Sort, Dir string
 	Targets                                    []moveTarget
 }
@@ -178,17 +180,17 @@ func (d *Dashboard) BulkMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	folderList, _, _ := d.cachedView(r.Context(), sess)
-	var targets []moveTarget
-	for _, f := range folderList {
-		targets = append(targets, moveTarget{ID: f.Identifier, Label: folderLabel(f)})
-	}
+	from := strings.Trim(r.PostFormValue("path"), "/")
+	back := viewHref(orDefault(r.PostFormValue("view"), "icons"), from, r.PostFormValue("server"), r.PostFormValue("q"), r.PostFormValue("kind"))
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.bulkMove.Execute(w, bulkMoveData{
 		Count: len(shas), Shas: shas,
-		From: strings.Trim(r.PostFormValue("path"), "/"),
-		Path: r.PostFormValue("path"), Server: r.PostFormValue("server"), Kind: r.PostFormValue("kind"),
+		From:      from,
+		FromLabel: sourceLabel(folderList, from),
+		Back:      back,
+		Path:      r.PostFormValue("path"), Server: r.PostFormValue("server"), Kind: r.PostFormValue("kind"),
 		Query: r.PostFormValue("q"), View: r.PostFormValue("view"), Sort: r.PostFormValue("sort"), Dir: r.PostFormValue("dir"),
-		Targets: targets,
+		Targets: moveTargets(folderList, ""), // batch: no single "here"
 	})
 }
 
@@ -201,9 +203,9 @@ func (d *Dashboard) BulkMoveRun(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = r.ParseMultipartForm(bulkMaxForm)
 	shas := cleanShaList(r.PostForm["sha"])
-	to := r.PostFormValue("to")
+	to := r.PostFormValue("to") // "" = move out to All Files (remove from source)
 	from := strings.Trim(r.PostFormValue("path"), "/")
-	if len(shas) == 0 || to == "" {
+	if len(shas) == 0 || (to == "" && from == "") {
 		d.blankModal(w)
 		return
 	}
@@ -216,22 +218,24 @@ func (d *Dashboard) BulkMoveRun(w http.ResponseWriter, r *http.Request) {
 	}
 	names := folders.BuildNameMap(folderList)
 
-	target := folderByID(folderList, to)
-	if target == nil {
-		opError(w, "That folder no longer exists.")
-		return
-	}
-	ev, edited := target.EditEvent(func(tags *nostr.Tags) {
-		for _, sha := range shas {
-			if !target.HasFile(sha) {
-				folders.AddMember(tags, sha, names[sha])
-			}
-		}
-	})
-	if edited {
-		if err := d.publish(ctx, sess, ev); err != nil {
-			opError(w, "Move failed: "+err.Error())
+	if to != "" {
+		target := folderByID(folderList, to)
+		if target == nil {
+			opError(w, "That folder no longer exists.")
 			return
+		}
+		ev, edited := target.EditEvent(func(tags *nostr.Tags) {
+			for _, sha := range shas {
+				if !target.HasFile(sha) {
+					folders.AddMember(tags, sha, names[sha])
+				}
+			}
+		})
+		if edited {
+			if err := d.publish(ctx, sess, ev); err != nil {
+				opError(w, "Move failed: "+err.Error())
+				return
+			}
 		}
 	}
 	if from != "" {

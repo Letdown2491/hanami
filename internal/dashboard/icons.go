@@ -46,6 +46,12 @@ var iconFuncs = template.FuncMap{
 	"icoGear": func() template.HTML {
 		return svg(`<circle cx="8" cy="8" r="2"/><path d="M8 1.9v1.5M8 12.6v1.5M14.1 8h-1.5M3.4 8H1.9M12.3 3.7l-1.1 1.1M4.8 11.2l-1.1 1.1M12.3 12.3l-1.1-1.1M4.8 4.8 3.7 3.7"/>`)
 	},
+	// The empty-state mark: an ensō (円相), the single open brush circle of zen
+	// sumi-e — the app's own visual world, standing in for "nothing here yet."
+	// Its own viewBox/scale (CSS sizes it); the gap sits at the top.
+	"icoEnso": func() template.HTML {
+		return template.HTML(`<svg viewBox="0 0 100 100" width="80" height="80" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" aria-hidden="true"><path d="M58 10.8 A40 40 0 1 1 42 10.8"/></svg>`)
+	},
 }
 
 // svg wraps path/shape markup in a consistent 16×16 line-art frame.

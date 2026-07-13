@@ -10,12 +10,13 @@ const newFolderModalHTML = `
   <form class="modal-form" action="/app/folder-new" method="post" h-post h-target="#modal" h-swap="inner">
     <input type="hidden" name="path" value="{{.Parent}}">
     <input type="hidden" name="back" value="{{.Back}}">
+    {{if .Shas}}{{range .Shas}}<input type="hidden" name="sha" value="{{.}}">{{end}}<input type="hidden" name="from" value="{{.From}}">{{end}}
     <label class="modal-lbl" for="nf">Folder name</label>
     <input id="nf" class="modal-input" type="text" name="name" autofocus autocomplete="off" placeholder="e.g. Vacation">
-    <div class="modal-note">Created in <b>{{.ParentLabel}}</b>.</div>
+    <div class="modal-note">{{if .Shas}}Creates the folder and files your {{len .Shas}} file{{if ne (len .Shas) 1}}s{{end}} into it.{{else}}Created in <b>{{.ParentLabel}}</b>.{{end}}</div>
     <div class="modal-actions">
       <a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Cancel</a>
-      <button class="btn-go" type="submit">Create folder</button>
+      <button class="btn-go" type="submit">{{if .Shas}}Create &amp; move{{else}}Create folder{{end}}</button>
     </div>
   </form>
 </div>`
@@ -98,33 +99,35 @@ const moveModalHTML = `
 <a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
 <div class="modal-card modal-sm" role="dialog" aria-modal="true">
   <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
-  <h2 class="modal-title">Move “{{.Name}}”</h2>
-  {{if .Targets}}
-  <div class="modal-note">Choose a folder to file this into{{if .From}} — it'll be removed from the current folder{{end}}.</div>
-  <div class="movelist">
+  <h2 class="modal-title">Move <em>{{.Name}}</em></h2>
+  <p class="mv2-scope">{{if .From}}In {{.FromLabel}} → choose a destination{{else}}Choose a destination folder{{end}}</p>
+  {{if or .Targets .From}}
+  <div class="mv2-list">
+    {{if .From}}
+    <form action="/app/move" method="post" h-post h-target="#modal" h-swap="inner">
+      <input type="hidden" name="sha" value="{{.Sha}}">
+      <input type="hidden" name="path" value="{{.From}}">
+      <input type="hidden" name="to" value="">
+      <input type="hidden" name="back" value="{{.Back}}">
+      <button class="mv2-out" type="submit"><span class="mv2-lead">↑</span><span class="mv2-name">All Files</span><span class="mv2-tag">move out</span></button>
+    </form>
+    {{if .Targets}}<div class="mv2-div"></div>{{end}}
+    {{end}}
     {{range .Targets}}
     <form action="/app/move" method="post" h-post h-target="#modal" h-swap="inner">
       <input type="hidden" name="sha" value="{{$.Sha}}">
       <input type="hidden" name="path" value="{{$.From}}">
       <input type="hidden" name="to" value="{{.ID}}">
       <input type="hidden" name="back" value="{{$.Back}}">
-      <button class="move-row" type="submit" {{if .Here}}disabled{{end}}>
-        <span class="move-ic"></span><span class="move-name">{{.Label}}</span>{{if .Here}}<span class="move-here">here</span>{{end}}
+      <button class="mv2-row{{if .Here}} here{{end}}" type="submit" style="padding-left:{{.PadPx}}px"{{if .Here}} disabled{{end}}>
+        <span class="mv2-glyph"></span><span class="mv2-name">{{.Label}}</span>{{if .Here}}<span class="mv2-here">here</span>{{else}}<span class="mv2-count">{{.Count}}</span><span class="mv2-go">→</span>{{end}}
       </button>
     </form>
     {{end}}
   </div>
-  {{if .From}}
-  <form class="move-remove" action="/app/move" method="post" h-post h-target="#modal" h-swap="inner">
-    <input type="hidden" name="sha" value="{{.Sha}}">
-    <input type="hidden" name="path" value="{{.From}}">
-    <input type="hidden" name="to" value="">
-    <input type="hidden" name="back" value="{{.Back}}">
-    <button class="btn-ghost" type="submit">Remove from this folder</button>
-  </form>
-  {{end}}
   {{else}}
-  <div class="modal-note">You don't have any folders yet. Folder creation is coming soon.</div>
-  <div class="modal-actions"><a class="btn-go" href="/blank" h-get h-target="#modal" h-swap="inner">OK</a></div>
+  <p class="modal-note">You don't have any folders yet — make one to file this into.</p>
   {{end}}
+  <div class="mv2-div"></div>
+  <button class="mv2-new" type="button" h-get="{{.NewFolderHref}}" h-target="#modal" h-swap="inner"><span class="mv2-lead">＋</span><span class="mv2-name">New folder…</span></button>
 </div>`

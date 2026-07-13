@@ -27,9 +27,22 @@ const bulkMoveModalHTML = `
 <div class="modal-card modal-sm" role="dialog" aria-modal="true">
   <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
   <h2 class="modal-title">Move {{.Count}} file{{if ne .Count 1}}s{{end}}</h2>
-  {{if .Targets}}
-  <div class="modal-note">Choose a folder to file the selected files into{{if .From}} — they'll be removed from the current folder{{end}}.</div>
-  <div class="movelist">
+  <p class="mv2-scope">{{if .From}}In {{.FromLabel}} → choose a destination{{else}}Choose a destination folder{{end}}</p>
+  {{if or .Targets .From}}
+  <div class="mv2-list">
+    {{if .From}}
+    <form method="post" action="/app/bulk-move-run" h-post h-target="#modal" h-swap="inner">
+      {{range .Shas}}<input type="hidden" name="sha" value="{{.}}">{{end}}
+      <input type="hidden" name="to" value="">
+      <input type="hidden" name="path" value="{{.Path}}">
+      <input type="hidden" name="server" value="{{.Server}}">
+      <input type="hidden" name="kind" value="{{.Kind}}">
+      <input type="hidden" name="q" value="{{.Query}}">
+      <input type="hidden" name="view" value="{{.View}}">
+      <button class="mv2-out" type="submit"><span class="mv2-lead">↑</span><span class="mv2-name">All Files</span><span class="mv2-tag">move out</span></button>
+    </form>
+    {{if .Targets}}<div class="mv2-div"></div>{{end}}
+    {{end}}
     {{range .Targets}}
     <form method="post" action="/app/bulk-move-run" h-post h-target="#modal" h-swap="inner">
       {{range $.Shas}}<input type="hidden" name="sha" value="{{.}}">{{end}}
@@ -41,14 +54,18 @@ const bulkMoveModalHTML = `
       <input type="hidden" name="view" value="{{$.View}}">
       <input type="hidden" name="sort" value="{{$.Sort}}">
       <input type="hidden" name="dir" value="{{$.Dir}}">
-      <button class="move-row" type="submit"><span class="move-ic"></span><span class="move-name">{{.Label}}</span></button>
+      <button class="mv2-row" type="submit" style="padding-left:{{.PadPx}}px"><span class="mv2-glyph"></span><span class="mv2-name">{{.Label}}</span><span class="mv2-count">{{.Count}}</span><span class="mv2-go">→</span></button>
     </form>
     {{end}}
   </div>
   {{else}}
-  <div class="modal-note">You don't have any folders yet.</div>
-  <div class="modal-actions"><a class="btn-go" href="/blank" h-get h-target="#modal" h-swap="inner">OK</a></div>
+  <p class="modal-note">You don't have any folders yet — make one to file these into.</p>
   {{end}}
+  <div class="mv2-div"></div>
+  {{range .Shas}}<input type="hidden" class="nf-ctx" name="sha" value="{{.}}">{{end}}
+  <input type="hidden" class="nf-ctx" name="from" value="{{.From}}">
+  <input type="hidden" class="nf-ctx" name="back" value="{{.Back}}">
+  <button class="mv2-new" type="button" h-get="/folder/new" h-include=".nf-ctx" h-target="#modal" h-swap="inner"><span class="mv2-lead">＋</span><span class="mv2-name">New folder…</span></button>
 </div>`
 
 const bulkDownloadModalHTML = `
