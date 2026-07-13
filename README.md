@@ -130,11 +130,16 @@ existing data.
 
 ## History
 
-hanami began as a TypeScript pilot (originally "bloom-daemon") that proved the
-riskiest migration seams, then was rewritten in Go for a single static binary,
-native crypto, and consistency with the Go-based infrastructure in the same
-ecosystem. The TypeScript tree has been retired; its behaviour lives on in the
-Go packages above, which carry `// Ports …` attribution to their origins.
+hanami is a Go rewrite of [Bloom](https://github.com/Letdown2491/bloom), a
+TypeScript Blossom client, rebuilt in Go for a single static binary, native
+crypto, and consistency with the Go-based infrastructure in the same ecosystem
+(sibling to [torii](https://github.com/Letdown2491)).
+
+Because it targets the same on-relay formats, hanami stays interoperable with
+Bloom: the same `bloom-folder:` folder lists, the same private-list format, and
+byte-for-byte-compatible private-blob encryption, so your folders and files move
+between the two without conversion. The Go packages carry `// Ports …ts`
+attributions to their Bloom origins.
 
 See [CHANGELOG.md](CHANGELOG.md) for notable changes.
 
