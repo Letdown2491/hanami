@@ -6,9 +6,11 @@ package config
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/BurntSushi/toml"
-	"github.com/nbd-wtf/go-nostr/nip19"
+
+	"hanami/internal/members"
 )
 
 // Config is the hanami server configuration.
@@ -25,8 +27,7 @@ type Config struct {
 	TrustedProxies   []string `toml:"trusted_proxies"`    // CIDRs/IPs whose X-Forwarded-* headers are honored (e.g. a local Caddy)
 	MaxBlobSize      int64    `toml:"max_blob_size"`      // per-upload byte cap (also the per-upload memory ceiling: the server buffers the whole blob to hash it); 0 = default
 
-	memberPubkeys map[string]bool // decoded from Members (+ owner)
-	ownerPubkey   string          // decoded from OwnerNpub
+	members *members.Store // mutable, persisted whitelist (seeded from Members + OwnerNpub)
 }
 
 // Load reads the config file. A missing file is not fatal, hanami boots on
@@ -45,31 +46,6 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("config %s: %w", path, err)
 	}
 
-	cfg.memberPubkeys = map[string]bool{}
-	for _, m := range cfg.Members {
-		prefix, value, err := nip19.Decode(m)
-		if err != nil || prefix != "npub" {
-			return nil, fmt.Errorf("config: %q is not a valid npub: %v", m, err)
-		}
-		pk, ok := value.(string)
-		if !ok {
-			return nil, fmt.Errorf("config: npub %q did not decode to a pubkey", m)
-		}
-		cfg.memberPubkeys[pk] = true
-	}
-
-	// The owner is the sole dashboard operator, and implicitly a member (so they
-	// can store to their own built-in server).
-	if cfg.OwnerNpub != "" {
-		prefix, value, err := nip19.Decode(cfg.OwnerNpub)
-		if err != nil || prefix != "npub" {
-			return nil, fmt.Errorf("config: owner_npub %q is not a valid npub: %v", cfg.OwnerNpub, err)
-		}
-		pk, _ := value.(string)
-		cfg.ownerPubkey = pk
-		cfg.memberPubkeys[pk] = true
-	}
-
 	if cfg.ServiceURL == "" {
 		cfg.ServiceURL = "http://" + cfg.ListenAddr
 	}
@@ -79,19 +55,62 @@ func Load(path string) (*Config, error) {
 	if cfg.MaxBlobSize <= 0 {
 		cfg.MaxBlobSize = 100 << 20 // 100 MiB
 	}
+
+	// The whitelist is mutable + persisted; config seeds it on first run. Opening
+	// also validates the configured owner_npub and members npubs.
+	mstore, err := members.Open(filepath.Join(cfg.DataDir, "members.json"), cfg.OwnerNpub, cfg.Members)
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	cfg.members = mstore
 	return cfg, nil
 }
 
-// IsMember reports whether a pubkey (hex) belongs to the trusted group.
-func (c *Config) IsMember(pubkey string) bool { return c.memberPubkeys[pubkey] }
+// IsMember reports whether a pubkey (hex) is whitelisted. Nil-safe so a Config
+// literal built without Load (tests) reads as "no members".
+func (c *Config) IsMember(pubkey string) bool { return c.members != nil && c.members.IsMember(pubkey) }
 
 // OwnerPubkey returns the owner's hex pubkey and whether one is configured.
-func (c *Config) OwnerPubkey() (string, bool) { return c.ownerPubkey, c.ownerPubkey != "" }
+func (c *Config) OwnerPubkey() (string, bool) {
+	if c.members == nil {
+		return "", false
+	}
+	return c.members.OwnerPubkey()
+}
 
-// IsOwner reports whether a pubkey (hex) is the configured dashboard owner. When
-// no owner is set, no one is the owner (the dashboard can't be signed into),
-// callers treat "no owner configured" as a setup state.
-func (c *Config) IsOwner(pubkey string) bool { return c.ownerPubkey != "" && pubkey == c.ownerPubkey }
+// IsOwner reports whether a pubkey (hex) is the instance owner. When no owner is
+// set, no one is the owner, callers treat that as a setup state.
+func (c *Config) IsOwner(pubkey string) bool { return c.members != nil && c.members.IsOwner(pubkey) }
 
-// MemberCount is the number of configured members.
-func (c *Config) MemberCount() int { return len(c.memberPubkeys) }
+// MemberCount is the number of whitelisted members.
+func (c *Config) MemberCount() int {
+	if c.members == nil {
+		return 0
+	}
+	return c.members.Count()
+}
+
+// AddMember whitelists an npub (owner admin action).
+func (c *Config) AddMember(npub string) error {
+	if c.members == nil {
+		return fmt.Errorf("membership store unavailable")
+	}
+	_, err := c.members.Add(npub)
+	return err
+}
+
+// RemoveMember drops a member by pubkey (owner admin action); the owner can't be removed.
+func (c *Config) RemoveMember(pubkey string) error {
+	if c.members == nil {
+		return nil
+	}
+	return c.members.Remove(pubkey)
+}
+
+// MemberList returns the whitelist for the admin UI.
+func (c *Config) MemberList() []members.Member {
+	if c.members == nil {
+		return nil
+	}
+	return c.members.List()
+}

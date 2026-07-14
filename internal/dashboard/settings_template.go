@@ -103,6 +103,7 @@ const (
 	icStorage  = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="3.2" width="11" height="4" rx="1"/><rect x="2.5" y="8.8" width="11" height="4" rx="1"/><circle cx="5" cy="5.2" r=".55" fill="currentColor" stroke="none"/><circle cx="5" cy="10.8" r=".55" fill="currentColor" stroke="none"/></svg>`
 	icRelays   = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none"/><path d="M4.6 4.6a4.8 4.8 0 0 0 0 6.8M11.4 4.6a4.8 4.8 0 0 1 0 6.8"/></svg>`
 	icAdvanced = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2.5 5h11M2.5 11h11"/><circle cx="6" cy="5" r="1.7" fill="var(--panel)"/><circle cx="10" cy="11" r="1.7" fill="var(--panel)"/></svg>`
+	icMembers  = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5.5" r="2.2"/><path d="M1.8 12.6a4.3 4.3 0 0 1 8.4 0"/><path d="M10.6 3.7a2.2 2.2 0 0 1 0 4.1M11 12.6a4.3 4.3 0 0 0-1.1-2.8"/></svg>`
 )
 
 var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + `
@@ -125,6 +126,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + `
       <a class="sb-item {{if eq .Pane "uploads"}}on{{end}}" href="/settings?p=uploads"><span class="gi">` + icUploads + `</span>Uploads</a>
       <a class="sb-item {{if eq .Pane "storage"}}on{{end}}" href="/settings?p=storage"><span class="gi">` + icStorage + `</span>Storage</a>
       <a class="sb-item {{if eq .Pane "relays"}}on{{end}}" href="/settings?p=relays"><span class="gi">` + icRelays + `</span>Relays</a>
+      {{if .IsAdmin}}<a class="sb-item {{if eq .Pane "members"}}on{{end}}" href="/settings?p=members"><span class="gi">` + icMembers + `</span>Members</a>{{end}}
       <a class="sb-item {{if eq .Pane "advanced"}}on{{end}}" href="/settings?p=advanced"><span class="gi">` + icAdvanced + `</span>Advanced</a>
     </aside>
 
@@ -242,6 +244,16 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + `
           {{if .RelayRows}}<ul class="elist">{{range .RelayRows}}<li><span class="elabel">{{.URL}}</span>{{if $.CanWrite}}<span class="row-acts">{{template "reorder" dict "Action" "/settings/relays" "URL" .URL "First" .First "Last" .Last}}</span>{{end}}</li>{{end}}</ul>{{else}}<p class="sempty">None yet. Add one below to get started.</p>{{end}}
           {{if .CanWrite}}<form class="add-row" method="post" action="/settings/relays" h-boost="false"><input type="hidden" name="action" value="add"><input class="sinput" name="url" placeholder="wss://relay.example.com" autocomplete="off" spellcheck="false"><button class="sbtn" type="submit">Add</button></form>
           <div class="scard-foot"><form method="post" action="/app/resync" h-boost="false"><button class="sbtn" type="submit">Re-sync from relays</button></form></div>{{else}}<p class="sempty">Sign in with a bunker to edit your relays.</p>{{end}}
+        </div>
+
+      {{else if eq .Pane "members"}}
+        <h2 class="pane-title">Members</h2>
+        <div class="pane-sub">Whitelisted npubs. Each can sign in and gets its own isolated space; the owner is the admin and can't be removed.</div>
+        {{if eq .Err "member-add"}}<div class="sbanner">Couldn't add that npub, check it's a valid npub1… and isn't already a member.</div>{{end}}
+        <div class="scard">
+          <div class="scard-h">Whitelist <span class="n">{{.MemberCount}}</span></div>
+          <ul class="elist">{{range .AdminMembers}}<li><span class="elabel mono">{{.Npub}}</span><span class="row-acts">{{if .Owner}}<span class="aside">owner</span>{{else}}<form method="post" action="/settings/members-remove" h-boost="false" h-confirm="Remove this member? They lose access; their files stay."><input type="hidden" name="pubkey" value="{{.Pubkey}}"><button class="sbtn" type="submit">Remove</button></form>{{end}}</span></li>{{end}}</ul>
+          <form class="add-row" method="post" action="/settings/members-add" h-boost="false"><input class="sinput" name="npub" placeholder="npub1… to whitelist" autocomplete="off" spellcheck="false"><button class="sbtn" type="submit">Add member</button></form>
         </div>
 
       {{else if eq .Pane "advanced"}}

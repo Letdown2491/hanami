@@ -23,23 +23,24 @@ func listRows(items []string) []listRow {
 }
 
 type settingsData struct {
-	Npub        string
-	Mode        string
-	CanWrite    bool
-	IsAdmin     bool // the session is the owner; gates instance-wide controls
-	RelayRows   []listRow
-	ServerRows  []listRow
-	Err         string // "publish" → a failure banner
-	BuiltinURL  string
-	BuiltinWarn bool // service_url looks local/unroutable to other clients
-	ServiceURL  string
-	ListenAddr  string
-	DataDir     string
-	Members     []string
-	PublicReads bool
-	MemberCount int
-	BlobCount   int
-	TotalBytes  string
+	Npub         string
+	Mode         string
+	CanWrite     bool
+	IsAdmin      bool // the session is the owner; gates instance-wide controls
+	RelayRows    []listRow
+	ServerRows   []listRow
+	Err          string // "publish" → a failure banner
+	BuiltinURL   string
+	BuiltinWarn  bool // service_url looks local/unroutable to other clients
+	ServiceURL   string
+	ListenAddr   string
+	DataDir      string
+	Members      []string
+	AdminMembers []memberRow // full whitelist for the owner-only Members pane
+	PublicReads  bool
+	MemberCount  int
+	BlobCount    int
+	TotalBytes   string
 
 	// Durability
 	Target        int
@@ -64,6 +65,13 @@ type settingsData struct {
 }
 
 type sortDef struct{ Key, Label string }
+
+// memberRow is one whitelist entry for the owner-only Members pane.
+type memberRow struct {
+	Npub   string // shortened, for display
+	Pubkey string // hex, for the remove form
+	Owner  bool
+}
 
 // SetRedundancy updates the runtime redundancy target from the settings form.
 func (d *Dashboard) SetRedundancy(w http.ResponseWriter, r *http.Request) {
@@ -93,9 +101,12 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 	} else if sess.CanUpload() {
 		mode = "bunker (full signing)"
 	}
-	members := make([]string, 0, len(d.cfg.Members))
-	for _, m := range d.cfg.Members {
-		members = append(members, shortNpub(m))
+	memberList := d.cfg.MemberList()
+	members := make([]string, 0, len(memberList))
+	adminMembers := make([]memberRow, 0, len(memberList))
+	for _, m := range memberList {
+		members = append(members, shortNpub(m.Npub))
+		adminMembers = append(adminMembers, memberRow{Npub: shortNpub(m.Npub), Pubkey: m.Pubkey, Owner: m.Owner})
 	}
 	count, total := d.store.Stats()
 
@@ -124,6 +135,10 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 	switch pane {
 	case "layout", "uploads", "storage", "relays", "advanced":
 		// valid
+	case "members":
+		if !d.cfg.IsOwner(sess.Pubkey) {
+			pane = "general" // members admin is owner-only
+		}
 	default:
 		pane = "general"
 	}
@@ -131,23 +146,24 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.settings.Execute(w, settingsData{
-		Npub:        npub,
-		Mode:        mode,
-		CanWrite:    sess.CanUpload(),
-		IsAdmin:     d.cfg.IsOwner(sess.Pubkey),
-		RelayRows:   listRows(sess.Relays),
-		ServerRows:  listRows(sess.Servers),
-		Err:         r.URL.Query().Get("e"),
-		BuiltinURL:  d.cfg.ServiceURL,
-		BuiltinWarn: strings.Contains(d.cfg.ServiceURL, "127.0.0.1") || strings.Contains(d.cfg.ServiceURL, "localhost") || strings.Contains(d.cfg.ServiceURL, "0.0.0.0"),
-		ServiceURL:  d.cfg.ServiceURL,
-		ListenAddr:  d.cfg.ListenAddr,
-		DataDir:     d.cfg.DataDir,
-		Members:     members,
-		PublicReads: d.cfg.AllowPublicReads,
-		MemberCount: d.cfg.MemberCount(),
-		BlobCount:   count,
-		TotalBytes:  humanBytes(total),
+		Npub:         npub,
+		Mode:         mode,
+		CanWrite:     sess.CanUpload(),
+		IsAdmin:      d.cfg.IsOwner(sess.Pubkey),
+		RelayRows:    listRows(sess.Relays),
+		ServerRows:   listRows(sess.Servers),
+		Err:          r.URL.Query().Get("e"),
+		BuiltinURL:   d.cfg.ServiceURL,
+		BuiltinWarn:  strings.Contains(d.cfg.ServiceURL, "127.0.0.1") || strings.Contains(d.cfg.ServiceURL, "localhost") || strings.Contains(d.cfg.ServiceURL, "0.0.0.0"),
+		ServiceURL:   d.cfg.ServiceURL,
+		ListenAddr:   d.cfg.ListenAddr,
+		DataDir:      d.cfg.DataDir,
+		Members:      members,
+		AdminMembers: adminMembers,
+		PublicReads:  d.cfg.AllowPublicReads,
+		MemberCount:  d.cfg.MemberCount(),
+		BlobCount:    count,
+		TotalBytes:   humanBytes(total),
 
 		Target:        d.redundancyTarget(),
 		TargetOptions: []int{1, 2, 3, 4, 5, 6},

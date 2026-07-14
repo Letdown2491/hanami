@@ -1,0 +1,51 @@
+package dashboard
+
+import (
+	"net/http"
+	"strings"
+)
+
+// MembersAdd whitelists an npub. Owner-only: adding a member grants dashboard +
+// storage access to that key.
+func (d *Dashboard) MembersAdd(w http.ResponseWriter, r *http.Request) {
+	if !d.requireOwner(w, r) {
+		return
+	}
+	npub := strings.TrimSpace(r.PostFormValue("npub"))
+	if err := d.cfg.AddMember(npub); err != nil {
+		http.Redirect(w, r, "/settings?p=members&e=member-add", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/settings?p=members", http.StatusSeeOther)
+}
+
+// MembersRemove drops a member from the whitelist and evicts any active session
+// they hold. Owner-only. Their files are left intact (keep, not purge).
+func (d *Dashboard) MembersRemove(w http.ResponseWriter, r *http.Request) {
+	if !d.requireOwner(w, r) {
+		return
+	}
+	pk := strings.ToLower(strings.TrimSpace(r.PostFormValue("pubkey")))
+	if err := d.cfg.RemoveMember(pk); err != nil {
+		http.Redirect(w, r, "/settings?p=members&e=member-remove", http.StatusSeeOther)
+		return
+	}
+	// Evict the removed member's live session(s) so access ends immediately.
+	for _, s := range d.sessions.Sessions() {
+		if s.Pubkey == pk {
+			d.sessions.Disconnect(s.Token)
+		}
+	}
+	http.Redirect(w, r, "/settings?p=members", http.StatusSeeOther)
+}
+
+// requireOwner redirects and reports false unless the request's session is the
+// instance owner. Used to gate admin-only actions.
+func (d *Dashboard) requireOwner(w http.ResponseWriter, r *http.Request) bool {
+	sess := d.sessions.ForRequest(r)
+	if sess == nil || !d.cfg.IsOwner(sess.Pubkey) {
+		http.Redirect(w, r, "/settings", http.StatusSeeOther)
+		return false
+	}
+	return true
+}
