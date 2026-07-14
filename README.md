@@ -11,10 +11,10 @@ touches the daemon), private-by-default, thin, dependency-light, ~zero JS.
 
 ## What it does
 
-- **Built-in Blossom server**: `khatru/blossom` over a content-addressed
-  filesystem store, gated to a trusted allowlist of npubs (BUD-01/02/04:
-  upload / get / list / delete / mirror). The same module [haven](https://github.com/bitvora/haven)
-  runs in production.
+- **Built-in Blossom server**: built on `khatru/blossom`, the same
+  production-proven Blossom module [haven](https://github.com/bitvora/haven) uses,
+  over a content-addressed filesystem store, gated to a trusted allowlist of npubs
+  (BUD-01/02/04: upload / get / list / delete / mirror).
 - **Keyless sign-in**: a NIP-07 browser extension (Alby, nos2x, …) or a NIP-46
   bunker; your key never touches the daemon. Any whitelisted npub can sign in,
   the `owner_npub` is the admin. The session **persists** across restarts and
