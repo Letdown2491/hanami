@@ -160,7 +160,7 @@ func TestRepairRequiresSigner(t *testing.T) {
 	d, _ := testDash(t, sessions)
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
-	_, _ = sessions.ConnectReadOnly(context.Background(), npub)
+	readonlySession(t, sessions, npub)
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/app/repair", nil)
@@ -178,7 +178,7 @@ func TestDurabilityPanel(t *testing.T) {
 	// Seed one local-only blob → 1 copy → critical at target 3.
 	_ = seedBlob(t, d, store, pk, []byte("solo"), "text/plain")
 	npub, _ := nip19.EncodePublicKey(pk)
-	_, _ = sessions.ConnectReadOnly(context.Background(), npub)
+	readonlySession(t, sessions, npub)
 
 	rec := httptest.NewRecorder()
 	d.Durability(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/durability", nil)))

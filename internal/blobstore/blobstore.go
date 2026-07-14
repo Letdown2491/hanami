@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -49,9 +50,10 @@ type record struct {
 
 // Store is a content-addressed blob store + ownership index.
 type Store struct {
-	dir   string
-	mu    sync.RWMutex
-	index map[string]*record // sha256 -> record
+	dir     string
+	mu      sync.RWMutex
+	index   map[string]*record // sha256 -> record
+	writeMu sync.Mutex         // serializes index-file writes (flush runs off s.mu)
 }
 
 // Open readies the store rooted at dir, loading any existing index.
@@ -80,9 +82,25 @@ func (s *Store) load() error {
 	return json.Unmarshal(data, &s.index)
 }
 
-// persist writes the index atomically. Caller holds s.mu.
-func (s *Store) persist() error {
-	data, err := json.MarshalIndent(s.index, "", "  ")
+// flush persists the index to disk. It snapshots the index under a read lock,
+// then marshals and writes the bytes OUTSIDE any lock, so a single upload/delete
+// no longer holds the store lock across a full marshal + file write (which used
+// to serialize every concurrent store operation behind it). writeMu serializes
+// the file writes themselves. Callers must NOT hold s.mu.
+func (s *Store) flush() error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
+	s.mu.RLock()
+	snap := make(map[string]*record, len(s.index))
+	for sha, r := range s.index {
+		cp := *r
+		cp.Owners = maps.Clone(r.Owners)
+		snap[sha] = &cp
+	}
+	s.mu.RUnlock()
+
+	data, err := json.Marshal(snap)
 	if err != nil {
 		return err
 	}
@@ -194,7 +212,6 @@ func (s *Store) DeleteBlob(ctx context.Context, sha256 string, ext string) error
 // Keep records that pubkey owns the described blob.
 func (s *Store) Keep(ctx context.Context, blob blossom.BlobDescriptor, pubkey string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	r := s.index[blob.SHA256]
 	if r == nil {
 		r = &record{Owners: map[string]bool{}}
@@ -207,7 +224,8 @@ func (s *Store) Keep(ctx context.Context, blob blossom.BlobDescriptor, pubkey st
 	}
 	r.Descriptor = blob
 	r.Owners[pubkey] = true
-	return s.persist()
+	s.mu.Unlock()
+	return s.flush()
 }
 
 // BackfillTypes fills a content-type for any stored blob that lacks one (or has
@@ -243,7 +261,6 @@ func (s *Store) BackfillTypes() (int, error) {
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	n := 0
 	for sha, t := range detected {
 		if r := s.index[sha]; r != nil && r.Descriptor.Type != t {
@@ -251,10 +268,11 @@ func (s *Store) BackfillTypes() (int, error) {
 			n++
 		}
 	}
+	s.mu.Unlock()
 	if n == 0 {
 		return 0, nil
 	}
-	return n, s.persist()
+	return n, s.flush()
 }
 
 // List streams the descriptors owned by pubkey.
@@ -298,16 +316,17 @@ func (s *Store) Get(ctx context.Context, sha256 string) (*blossom.BlobDescriptor
 // is removed. (The byte deletion is handled separately via DeleteBlob.)
 func (s *Store) Delete(ctx context.Context, sha256 string, pubkey string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	r := s.index[sha256]
 	if r == nil {
+		s.mu.Unlock()
 		return nil
 	}
 	delete(r.Owners, pubkey)
 	if len(r.Owners) == 0 {
 		delete(s.index, sha256)
 	}
-	return s.persist()
+	s.mu.Unlock()
+	return s.flush()
 }
 
 // Release drops pubkey's ownership of sha and removes the bytes only when no
@@ -329,9 +348,8 @@ func (s *Store) Release(ctx context.Context, sha256, pubkey string) error {
 	if orphaned {
 		delete(s.index, sha256)
 	}
-	err := s.persist()
 	s.mu.Unlock()
-	if err != nil {
+	if err := s.flush(); err != nil {
 		return err
 	}
 	if orphaned {
@@ -394,9 +412,8 @@ func (s *Store) ReleaseAllFor(ctx context.Context, pubkey string) (int, error) {
 			orphaned = append(orphaned, sha)
 		}
 	}
-	err := s.persist()
 	s.mu.Unlock()
-	if err != nil {
+	if err := s.flush(); err != nil {
 		return 0, err
 	}
 	for _, sha := range orphaned {

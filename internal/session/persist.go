@@ -9,9 +9,11 @@ import (
 // Persisted is the on-disk sign-in state, written so a restart keeps the user
 // signed in. For a bunker session it stores the ephemeral client key and the
 // bunker URL, enough to reconnect without re-approval; the user's nsec is never
-// here. For read-only it stores just the pubkey.
+// here. A NIP-07 session persists just the pubkey (the key lives in the browser).
 type Persisted struct {
-	Kind   string `json:"kind"` // "bunker" | "npub"
+	// Kind is "bunker" or "nip07". ("npub" is a legacy read-only kind that is no
+	// longer created; Restore drops any it finds.)
+	Kind   string `json:"kind"`
 	Pubkey string `json:"pubkey"`
 	// ClientSecretHex is the NIP-46 client key. It is NOT the user's nsec, but it
 	// is a durable bearer credential: with it (plus BunkerURL) anyone can resume a

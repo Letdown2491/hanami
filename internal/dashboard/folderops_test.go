@@ -124,7 +124,7 @@ func TestFolderOpsRequireSigner(t *testing.T) {
 	d, _ := testDash(t, sessions)
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
-	_, _ = sessions.ConnectReadOnly(context.Background(), npub) // read-only, no signer
+	readonlySession(t, sessions, npub) // read-only, no signer
 
 	rec := httptest.NewRecorder()
 	d.Rename(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/rename?sha="+opSha, nil)))

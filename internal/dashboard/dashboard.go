@@ -1236,15 +1236,15 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	_ = d.library.Execute(w, data)
 }
 
-// Connect signs in from the pasted id: a bunker:// URI (full signing) or an
-// npub (read-only). Networked, it discovers the user's servers.
+// Connect signs in from the pasted id: a bunker:// URI (full signing). The NIP-07
+// browser-extension path has its own handler. Networked, it discovers the user's servers.
 func (d *Dashboard) Connect(w http.ResponseWriter, r *http.Request) {
 	if !requirePost(w, r) {
 		return
 	}
 	id := strings.TrimSpace(r.PostFormValue("id"))
 	if id == "" {
-		d.serveSignIn(w, r, "Paste a bunker:// URI or an npub.")
+		d.serveSignIn(w, r, "Paste a bunker:// URI, or use Sign in with Nostr above.")
 		return
 	}
 	var err error

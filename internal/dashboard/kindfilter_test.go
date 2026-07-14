@@ -42,9 +42,7 @@ func TestKindFilterAndCounts(t *testing.T) {
 	pdf := seedBlob(t, d, store, pk, []byte("pdf-bytes"), "application/pdf")
 
 	npub, _ := nip19.EncodePublicKey(pk)
-	if _, err := sessions.ConnectReadOnly(context.Background(), npub); err != nil {
-		t.Fatal(err)
-	}
+	readonlySession(t, sessions, npub)
 
 	render := func(url string) string {
 		rec := httptest.NewRecorder()

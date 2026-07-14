@@ -43,9 +43,7 @@ func TestFolderDrillDown(t *testing.T) {
 	})
 
 	npub, _ := nip19.EncodePublicKey(pk)
-	if _, err := sessions.ConnectReadOnly(ctx, npub); err != nil {
-		t.Fatal(err)
-	}
+	readonlySession(t, sessions, npub)
 
 	render := func(path string) string {
 		rec := httptest.NewRecorder()

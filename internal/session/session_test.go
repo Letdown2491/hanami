@@ -5,12 +5,11 @@ import (
 	"testing"
 
 	"github.com/nbd-wtf/go-nostr"
-	"github.com/nbd-wtf/go-nostr/nip19"
 
 	"hanami/internal/session"
 )
 
-func TestReadOnlyConnectAndDisconnect(t *testing.T) {
+func TestConnectAndDisconnect(t *testing.T) {
 	stubServers := []string{"https://blossom.example.com"}
 	m := session.NewManager(func(ctx context.Context, pubkey string) ([]string, []string) {
 		return stubServers, []string{"wss://relay.example.com"}
@@ -21,12 +20,10 @@ func TestReadOnlyConnectAndDisconnect(t *testing.T) {
 	}
 
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
-	npub, _ := nip19.EncodePublicKey(pk)
 
-	tok, err := m.ConnectReadOnly(context.Background(), npub)
-	if err != nil {
-		t.Fatalf("ConnectReadOnly: %v", err)
-	}
+	// A NIP-07 session with no browser-signer factory (as in these tests) is
+	// signer-less: identity present, no upload capability.
+	tok := m.ConnectNIP07(context.Background(), pk)
 	// Identity is available immediately; servers resolve in the background.
 	s := m.Session(tok)
 	if s == nil {
@@ -36,7 +33,7 @@ func TestReadOnlyConnectAndDisconnect(t *testing.T) {
 		t.Errorf("pubkey = %s, want %s", s.Pubkey, pk)
 	}
 	if s.CanUpload() {
-		t.Error("read-only session should not be able to upload")
+		t.Error("signer-less session should not be able to upload")
 	}
 	m.WaitDiscovery(tok)
 	s = m.Session(tok)
@@ -55,11 +52,9 @@ func TestConcurrentSessionsAreIsolated(t *testing.T) {
 	m := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
 	pkA, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	pkB, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
-	npubA, _ := nip19.EncodePublicKey(pkA)
-	npubB, _ := nip19.EncodePublicKey(pkB)
 
-	tokA, _ := m.ConnectReadOnly(context.Background(), npubA)
-	tokB, _ := m.ConnectReadOnly(context.Background(), npubB)
+	tokA := m.ConnectNIP07(context.Background(), pkA)
+	tokB := m.ConnectNIP07(context.Background(), pkB)
 
 	if tokA == tokB {
 		t.Fatal("distinct sign-ins must get distinct tokens")
@@ -92,12 +87,8 @@ func TestConnectDoesNotBlockOnSlowDiscovery(t *testing.T) {
 		return []string{"https://late.example"}, nil
 	})
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
-	npub, _ := nip19.EncodePublicKey(pk)
 
-	tok, err := m.ConnectReadOnly(context.Background(), npub)
-	if err != nil {
-		t.Fatal(err)
-	}
+	tok := m.ConnectNIP07(context.Background(), pk)
 	// Returned without waiting on discovery: identity present, servers not yet.
 	s := m.Session(tok)
 	if s == nil || s.Pubkey != pk {
@@ -114,14 +105,3 @@ func TestConnectDoesNotBlockOnSlowDiscovery(t *testing.T) {
 	}
 }
 
-func TestConnectReadOnlyRejectsBadInput(t *testing.T) {
-	m := session.NewManager(func(ctx context.Context, pubkey string) ([]string, []string) {
-		return nil, nil
-	})
-	if _, err := m.ConnectReadOnly(context.Background(), "not-an-npub"); err == nil {
-		t.Error("expected an error for invalid npub")
-	}
-	if len(m.Sessions()) != 0 {
-		t.Error("failed connect must not set a session")
-	}
-}

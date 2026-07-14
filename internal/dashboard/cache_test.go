@@ -28,10 +28,7 @@ func TestHydrateCaching(t *testing.T) {
 
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
-	tok, err := sessions.ConnectReadOnly(context.Background(), npub)
-	if err != nil {
-		t.Fatal(err)
-	}
+	tok := readonlySession(t, sessions, npub)
 
 	render := func() {
 		rec := httptest.NewRecorder()

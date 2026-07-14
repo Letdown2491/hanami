@@ -29,7 +29,7 @@ func TestPrivateDeleteRequiresSigner(t *testing.T) {
 	d, _ := testDash(t, sessions)
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
-	_, _ = sessions.ConnectReadOnly(context.Background(), npub) // no signer
+	readonlySession(t, sessions, npub) // no signer
 
 	if rec := postPrivateDelete(t, d, opSha); rec.Code != http.StatusForbidden {
 		t.Errorf("no-signer private delete = %d, want 403", rec.Code)

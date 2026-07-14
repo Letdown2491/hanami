@@ -1,8 +1,7 @@
 // Package session holds hanami's sign-in state: a set of in-memory sessions the
 // daemon serves, one per signed-in browser, keyed by an opaque cookie token. A
-// session is either read-only (an npub, no signer) or signing (a NIP-46 bunker
-// or a NIP-07 browser bridge). On connect it discovers the user's Blossom
-// servers so the library can be assembled across them.
+// session signs with a NIP-46 bunker or a NIP-07 browser bridge. On connect it
+// discovers the user's Blossom servers so the library can be assembled across them.
 //
 // Multiple sessions can be live at once (multi-member): every accessor is keyed
 // by the request's cookie, so concurrent users never see each other's state.
@@ -15,13 +14,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"fmt"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
-	"github.com/nbd-wtf/go-nostr/nip19"
 
 	"hanami/internal/signer"
 )
@@ -44,14 +41,14 @@ type Discoverer func(ctx context.Context, pubkey string) (servers, relays []stri
 // Session is one active sign-in.
 type Session struct {
 	Pubkey  string
-	Signer  signer.Signer // nil for read-only npub sign-in
+	Signer  signer.Signer // signs uploads/events; nil only if the session has no signer
 	Servers []string
 	Relays  []string
 	PassKey []byte // derived AES key for a passphrase-locked private list (in-memory only)
 	Token   string // opaque cookie token binding a browser to this session
 }
 
-// CanUpload reports whether the session can sign (i.e. is not read-only).
+// CanUpload reports whether the session can sign (has a signer).
 func (s *Session) CanUpload() bool { return s != nil && s.Signer != nil }
 
 // entry is one live session plus the bookkeeping the Manager keeps for it.
@@ -275,21 +272,6 @@ func (m *Manager) Resync(token string, d time.Duration) {
 	}
 	m.discoverAsync(token, pubkey)
 	m.WaitDiscoveryFor(token, d)
-}
-
-// ConnectReadOnly signs in read-only from an npub: no signer, just a pubkey to
-// browse. Returns the new session's cookie token.
-func (m *Manager) ConnectReadOnly(ctx context.Context, npub string) (string, error) {
-	prefix, value, err := nip19.Decode(npub)
-	if err != nil || prefix != "npub" {
-		return "", fmt.Errorf("not a valid npub: %w", err)
-	}
-	pubkey, _ := value.(string)
-	tok := newToken()
-	m.install(&Session{Pubkey: pubkey, Token: tok}, &Persisted{Kind: "npub", Pubkey: pubkey, Token: tok})
-	m.saveAll()
-	m.discoverAsync(tok, pubkey)
-	return tok, nil
 }
 
 // ConnectNIP07 signs in an authenticated identity from a verified NIP-98 event.

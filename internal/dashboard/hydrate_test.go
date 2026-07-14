@@ -37,9 +37,7 @@ func TestLibraryRendersFoldersAndPrivate(t *testing.T) {
 
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
-	if _, err := sessions.ConnectReadOnly(context.Background(), npub); err != nil {
-		t.Fatal(err)
-	}
+	readonlySession(t, sessions, npub)
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -75,9 +73,7 @@ func TestPrivateViewShowsFolderedFiles(t *testing.T) {
 
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
-	if _, err := sessions.ConnectReadOnly(context.Background(), npub); err != nil {
-		t.Fatal(err)
-	}
+	readonlySession(t, sessions, npub)
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/?kind=private", nil)
@@ -105,7 +101,7 @@ func TestClearHrefWellFormedAtRoot(t *testing.T) {
 	})
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
-	_, _ = sessions.ConnectReadOnly(context.Background(), npub)
+	readonlySession(t, sessions, npub)
 
 	rec := httptest.NewRecorder()
 	d.ServeIndex(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/", nil)))
@@ -132,7 +128,7 @@ func TestPartialPageOneKeepsFolders(t *testing.T) {
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	_ = store.Keep(context.Background(), khatrublossom.BlobDescriptor{SHA256: sha, Size: 1, Type: "text/plain"}, pk)
 	npub, _ := nip19.EncodePublicKey(pk)
-	_, _ = sessions.ConnectReadOnly(context.Background(), npub)
+	readonlySession(t, sessions, npub)
 
 	rec := httptest.NewRecorder()
 	d.ServeIndex(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/?partial=1", nil)))

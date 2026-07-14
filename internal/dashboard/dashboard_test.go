@@ -29,6 +29,20 @@ func authReq(d *Dashboard, r *http.Request) *http.Request {
 	return r
 }
 
+// readonlySession installs a signer-less browsing session for npub. It stands in
+// for the retired ConnectReadOnly (a session with a pubkey but no signer, so it
+// can browse but not upload). Adopt skips discovery, which is a no-op here anyway
+// since these tests wire stub discoverers.
+func readonlySession(t *testing.T, sessions *session.Manager, npub string) string {
+	t.Helper()
+	_, v, err := nip19.Decode(npub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk, _ := v.(string)
+	return sessions.Adopt(&session.Session{Pubkey: pk})
+}
+
 func testDash(t *testing.T, sessions *session.Manager) (*Dashboard, *blobstore.Store) {
 	t.Helper()
 	dir := t.TempDir()
@@ -80,9 +94,7 @@ func TestLibraryViewWhenSignedIn(t *testing.T) {
 
 	// Sign in read-only (stub discoverer → no remote servers).
 	npub, _ := nip19.EncodePublicKey(pk)
-	if _, err := sessions.ConnectReadOnly(ctx, npub); err != nil {
-		t.Fatal(err)
-	}
+	readonlySession(t, sessions, npub)
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -114,9 +126,7 @@ func TestViewModalRendersDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	npub, _ := nip19.EncodePublicKey(pk)
-	if _, err := sessions.ConnectReadOnly(ctx, npub); err != nil {
-		t.Fatal(err)
-	}
+	readonlySession(t, sessions, npub)
 
 	rec := httptest.NewRecorder()
 	d.View(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/view?sha="+sha, nil)))
@@ -155,9 +165,7 @@ func TestViewLocationUsesPublicServiceURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	npub, _ := nip19.EncodePublicKey(pk)
-	if _, err := sessions.ConnectReadOnly(ctx, npub); err != nil {
-		t.Fatal(err)
-	}
+	readonlySession(t, sessions, npub)
 
 	rec := httptest.NewRecorder()
 	d.View(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/view?sha="+sha, nil)))
@@ -175,7 +183,7 @@ func TestLogoutClearsSession(t *testing.T) {
 	d, _ := testDash(t, sessions)
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
-	_, _ = sessions.ConnectReadOnly(context.Background(), npub)
+	readonlySession(t, sessions, npub)
 	if len(sessions.Sessions()) == 0 {
 		t.Fatal("expected a session")
 	}

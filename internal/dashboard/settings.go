@@ -97,11 +97,9 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	npub, _ := nip19.EncodePublicKey(sess.Pubkey)
-	mode := "read-only (npub)"
+	mode := "bunker (full signing)"
 	if usesBrowserSigner(sess) {
 		mode = "browser extension (NIP-07)"
-	} else if sess.CanUpload() {
-		mode = "bunker (full signing)"
 	}
 	isAdmin := d.cfg.IsOwner(sess.Pubkey)
 	memberList := d.cfg.MemberList()

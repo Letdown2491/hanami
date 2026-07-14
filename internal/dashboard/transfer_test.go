@@ -49,7 +49,7 @@ func TestCopyRequiresSigner(t *testing.T) {
 	d, _ := testDash(t, sessions)
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
-	_, _ = sessions.ConnectReadOnly(context.Background(), npub)
+	readonlySession(t, sessions, npub)
 
 	rec := httptest.NewRecorder()
 	d.Copy(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/copy?sha="+opSha, nil)))
