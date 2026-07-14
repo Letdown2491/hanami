@@ -121,6 +121,44 @@ func TestReleaseAllFor(t *testing.T) {
 	}
 }
 
+// OverQuota: unlimited allows anything; over the limit rejects; an already-owned
+// blob is free even when the member is over quota.
+func TestOverQuota(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	owned := hex64('a')
+	if err := s.StoreBlob(ctx, owned, "", make([]byte, 100)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Keep(ctx, khatrublossom.BlobDescriptor{SHA256: owned, Size: 100}, "alice"); err != nil {
+		t.Fatal(err)
+	}
+
+	// quota 0 = unlimited: never over, whatever the size.
+	if s.OverQuota("alice", hex64('z'), 1<<40, 0) {
+		t.Error("quota 0 should be unlimited")
+	}
+	// alice already uses 100. Adding 50 with a 120 quota exceeds.
+	if !s.OverQuota("alice", hex64('z'), 50, 120) {
+		t.Error("100 used + 50 new > 120 quota should be over")
+	}
+	// Adding 50 with a 200 quota fits.
+	if s.OverQuota("alice", hex64('z'), 50, 200) {
+		t.Error("100 used + 50 new <= 200 quota should fit")
+	}
+	// Re-storing the blob alice already owns is free even under a tiny quota.
+	if s.OverQuota("alice", owned, 100, 10) {
+		t.Error("a blob the member already owns must not trip the quota")
+	}
+	// A different member starts at 0 usage.
+	if s.OverQuota("bob", hex64('z'), 50, 120) {
+		t.Error("bob has no usage; 50 <= 120 should fit")
+	}
+}
+
 func TestReleaseSingleOwnerRemovesBytes(t *testing.T) {
 	s, err := Open(t.TempDir())
 	if err != nil {

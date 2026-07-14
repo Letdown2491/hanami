@@ -44,7 +44,20 @@ func New(cfg *config.Config, store *blobstore.Store) (*khatru.Relay, *blossom.Bl
 
 	bl.RejectUpload = append(bl.RejectUpload,
 		func(ctx context.Context, auth *nostr.Event, size int, ext string) (bool, string, int) {
-			return memberGate(auth)
+			if reject, msg, code := memberGate(auth); reject {
+				return reject, msg, code
+			}
+			// Per-member storage quota. The sha comes from the auth event's "x" tag
+			// (always present + hash-verified on /mirror, client-declared on upload;
+			// absent just forgoes the dedup credit). 0 quota = unlimited.
+			sha := ""
+			if tag := auth.Tags.GetFirst([]string{"x"}); tag != nil {
+				sha = tag.Value()
+			}
+			if store.OverQuota(auth.PubKey, sha, int64(size), cfg.MemberQuota(auth.PubKey)) {
+				return true, "storage quota exceeded", 413
+			}
+			return false, "", 0
 		})
 	bl.RejectDelete = append(bl.RejectDelete,
 		func(ctx context.Context, auth *nostr.Event, sha256, ext string) (bool, string, int) {

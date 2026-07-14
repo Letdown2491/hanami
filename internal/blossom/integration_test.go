@@ -113,3 +113,55 @@ func TestClientServerRoundTrip(t *testing.T) {
 		t.Fatal("blob bytes should be gone after delete")
 	}
 }
+
+// The wire path enforces a member's storage quota: an upload that would exceed it
+// is rejected, and lifting the quota lets the same upload through.
+func TestUploadQuotaEnforced(t *testing.T) {
+	dir := t.TempDir()
+	memberSK := nostr.GeneratePrivateKey()
+	memberPK, _ := nostr.GetPublicKey(memberSK)
+	memberNpub, _ := nip19.EncodePublicKey(memberPK)
+
+	cfgTOML := "listen_addr = \"127.0.0.1:0\"\ndata_dir = \"" + filepath.ToSlash(dir) +
+		"\"\nmembers = [\"" + memberNpub + "\"]\n"
+	cfgPath := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(cfgPath, []byte(cfgTOML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatalf("config: %v", err)
+	}
+	store, err := blobstore.Open(dir)
+	if err != nil {
+		t.Fatalf("blobstore: %v", err)
+	}
+
+	relay, bl := server.New(cfg, store)
+	srv := httptest.NewServer(relay)
+	defer srv.Close()
+	bl.ServiceURL = srv.URL
+
+	memberSigner, _ := signer.NewLocal(memberSK)
+	ctx := context.Background()
+	body := []byte("fifty-ish bytes of blob content for the quota test!!")
+
+	// Quota smaller than the blob: rejected.
+	if err := cfg.SetMemberQuota(memberPK, 10); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := blossom.Upload(ctx, srv.URL, body, "text/plain", memberSigner); err == nil {
+		t.Fatal("upload over quota should be rejected")
+	}
+	if store.Has(blossom.SHA256Hex(body)) {
+		t.Fatal("a rejected upload must not store bytes")
+	}
+
+	// Lift the quota: the same upload succeeds.
+	if err := cfg.SetMemberQuota(memberPK, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := blossom.Upload(ctx, srv.URL, body, "text/plain", memberSigner); err != nil {
+		t.Fatalf("upload within quota should succeed: %v", err)
+	}
+}

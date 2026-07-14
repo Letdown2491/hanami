@@ -138,17 +138,21 @@ func (d *Dashboard) uploadPrivate(w http.ResponseWriter, r *http.Request, sess *
 	var stored []string
 	var rows []transferRow
 	if d.cfg.IsMember(sess.Pubkey) && wants(localTarget) {
-		err := d.store.StoreBlob(ctx, sha, "", ciphertext)
-		if err == nil {
-			err = d.store.Keep(ctx, khatrublossom.BlobDescriptor{
-				URL: d.cfg.ServiceURL + "/" + sha, SHA256: sha,
-				Size: len(ciphertext), Type: "application/octet-stream", Uploaded: nostr.Now(),
-			}, sess.Pubkey)
+		if d.store.OverQuota(sess.Pubkey, sha, int64(len(ciphertext)), d.cfg.MemberQuota(sess.Pubkey)) {
+			rows = append(rows, transferRow{Label: "This server", OK: false, Note: "storage quota exceeded"})
+		} else {
+			err := d.store.StoreBlob(ctx, sha, "", ciphertext)
+			if err == nil {
+				err = d.store.Keep(ctx, khatrublossom.BlobDescriptor{
+					URL: d.cfg.ServiceURL + "/" + sha, SHA256: sha,
+					Size: len(ciphertext), Type: "application/octet-stream", Uploaded: nostr.Now(),
+				}, sess.Pubkey)
+			}
+			if err == nil {
+				stored = append(stored, d.cfg.ServiceURL)
+			}
+			rows = append(rows, transferRow{Label: "This server", OK: err == nil, Note: okNote(err, "stored")})
 		}
-		if err == nil {
-			stored = append(stored, d.cfg.ServiceURL)
-		}
-		rows = append(rows, transferRow{Label: "This server", OK: err == nil, Note: okNote(err, "stored")})
 	}
 	for _, srv := range sess.Servers {
 		if !wants(srv) {

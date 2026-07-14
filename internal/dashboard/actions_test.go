@@ -112,6 +112,48 @@ func TestUploadStoresLocallyAndReplicates(t *testing.T) {
 	}
 }
 
+// A member over their quota is skipped on the built-in store but still replicates
+// to their own remote servers (which this instance's quota doesn't govern).
+func TestUploadOverQuotaSkipsLocal(t *testing.T) {
+	memberSK := nostr.GeneratePrivateKey()
+	memberPK, _ := nostr.GetPublicKey(memberSK)
+	memberNpub, _ := nip19.EncodePublicKey(memberPK)
+	sgn, _ := signer.NewLocal(memberSK)
+
+	remoteURL, remoteStore := bootRemote(t, memberNpub)
+
+	localDir := t.TempDir()
+	cfg := memberConfig(t, localDir, memberNpub)
+	if err := cfg.SetMemberQuota(memberPK, 5); err != nil { // 5 bytes: anything real exceeds
+		t.Fatal(err)
+	}
+	localStore, _ := blobstore.Open(localDir)
+	sessions := session.NewManager(func(ctx context.Context, pk string) ([]string, []string) { return nil, nil })
+	sessions.Adopt(&session.Session{Pubkey: memberPK, Signer: sgn, Servers: []string{remoteURL}})
+	d := New(cfg, localStore, sessions, nil)
+
+	data := []byte("this payload is well over five bytes")
+	sha := blossom.SHA256Hex(data)
+	body, ctype := multipartFile(t, "file", "note.txt", "text/plain", data)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/app/upload", body)
+	req.Header.Set("Content-Type", ctype)
+	d.Upload(rec, authReq(d, req))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("upload status = %d, want 200", rec.Code)
+	}
+	if localStore.Has(sha) {
+		t.Error("over-quota upload must not store on the built-in server")
+	}
+	if !remoteStore.Has(sha) {
+		t.Error("the user's own remote server should still receive the blob")
+	}
+	if b := rec.Body.String(); !strings.Contains(b, "quota exceeded") {
+		t.Errorf("result should report the quota rejection; got\n%s", b)
+	}
+}
+
 // An explicit Name overrides the file's own name in the result (and downstream
 // in the kind:30065 metadata, though that needs a relay to publish).
 func TestUploadNameOverride(t *testing.T) {

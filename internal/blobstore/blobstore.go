@@ -355,6 +355,28 @@ func (s *Store) UsageByOwner() map[string]int64 {
 	return out
 }
 
+// OverQuota reports whether storing addBytes for pubkey would push them past
+// quota (quota <= 0 means unlimited). A blob pubkey already owns (matched by sha)
+// is a re-store of bytes already counted, so it never trips the limit. Usage is
+// logical, matching UsageByOwner.
+func (s *Store) OverQuota(pubkey, sha string, addBytes, quota int64) bool {
+	if quota <= 0 {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if r := s.index[sha]; r != nil && r.Owners[pubkey] {
+		return false
+	}
+	var used int64
+	for _, r := range s.index {
+		if r.Owners[pubkey] {
+			used += int64(r.Descriptor.Size)
+		}
+	}
+	return used+addBytes > quota
+}
+
 // ReleaseAllFor drops pubkey's ownership of every blob it owns, removing the
 // bytes of any blob left with no owner (refcounted, so a blob another member
 // also owns is kept). Returns how many blobs' bytes were freed. Used to purge a
