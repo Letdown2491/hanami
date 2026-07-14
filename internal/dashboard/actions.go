@@ -234,8 +234,7 @@ func (d *Dashboard) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	if d.cfg.IsMember(sess.Pubkey) {
-		_ = d.store.DeleteBlob(ctx, sha, "")
-		_ = d.store.Delete(ctx, sha, sess.Pubkey)
+		_ = d.store.Release(ctx, sha, sess.Pubkey)
 	}
 	if sess.Signer != nil {
 		for _, srv := range sess.Servers {

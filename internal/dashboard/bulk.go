@@ -433,8 +433,7 @@ func (d *Dashboard) BulkDelete(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if d.cfg.IsMember(sess.Pubkey) {
-			_ = d.store.DeleteBlob(ctx, sha, "")
-			_ = d.store.Delete(ctx, sha, sess.Pubkey)
+			_ = d.store.Release(ctx, sha, sess.Pubkey)
 		}
 		for _, srv := range sess.Servers {
 			_ = blossom.Delete(ctx, srv, sha, sess.Signer)
@@ -498,8 +497,7 @@ func (d *Dashboard) bulkDeletePrivate(ctx context.Context, sess *session.Session
 			_ = blossom.Delete(ctx, srv, sha, sess.Signer)
 		}
 		if d.cfg.IsMember(sess.Pubkey) {
-			_ = d.store.DeleteBlob(ctx, sha, "")
-			_ = d.store.Delete(ctx, sha, sess.Pubkey)
+			_ = d.store.Release(ctx, sha, sess.Pubkey)
 		}
 	}
 }

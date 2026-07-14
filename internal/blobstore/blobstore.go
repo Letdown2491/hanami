@@ -309,3 +309,33 @@ func (s *Store) Delete(ctx context.Context, sha256 string, pubkey string) error 
 	}
 	return s.persist()
 }
+
+// Release drops pubkey's ownership of sha and removes the bytes only when no
+// other owner remains (refcounted deletion). Absence is not an error. The
+// dashboard's own delete paths use this instead of DeleteBlob so one member's
+// delete can't remove a blob another member also owns. Byte removal happens
+// after the index update (not under the lock), matching the wire path's
+// Delete-then-DeleteBlob pattern.
+func (s *Store) Release(ctx context.Context, sha256, pubkey string) error {
+	if !validSHA(sha256) {
+		return fmt.Errorf("blobstore: invalid sha %q", sha256)
+	}
+	s.mu.Lock()
+	r := s.index[sha256]
+	if r != nil {
+		delete(r.Owners, pubkey)
+	}
+	orphaned := r == nil || len(r.Owners) == 0
+	if orphaned {
+		delete(s.index, sha256)
+	}
+	err := s.persist()
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if orphaned {
+		return s.DeleteBlob(ctx, sha256, "")
+	}
+	return nil
+}

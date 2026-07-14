@@ -51,8 +51,7 @@ func (d *Dashboard) DeletePrivate(w http.ResponseWriter, r *http.Request) {
 		_ = blossom.Delete(ctx, srv, sha, sess.Signer)
 	}
 	if d.cfg.IsMember(sess.Pubkey) {
-		_ = d.store.DeleteBlob(ctx, sha, "")
-		_ = d.store.Delete(ctx, sha, sess.Pubkey)
+		_ = d.store.Release(ctx, sha, sess.Pubkey)
 	}
 	d.invalidateCache()
 	d.finishDelete(w, r, sess)
