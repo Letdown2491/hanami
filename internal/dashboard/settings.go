@@ -26,6 +26,7 @@ type settingsData struct {
 	Npub        string
 	Mode        string
 	CanWrite    bool
+	IsAdmin     bool // the session is the owner; gates instance-wide controls
 	RelayRows   []listRow
 	ServerRows  []listRow
 	Err         string // "publish" → a failure banner
@@ -66,8 +67,9 @@ type sortDef struct{ Key, Label string }
 
 // SetRedundancy updates the runtime redundancy target from the settings form.
 func (d *Dashboard) SetRedundancy(w http.ResponseWriter, r *http.Request) {
-	if sess := d.sessions.ForRequest(r); sess == nil {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+	// Instance-wide durability target: owner-only (not a per-member setting).
+	if sess := d.sessions.ForRequest(r); sess == nil || !d.cfg.IsOwner(sess.Pubkey) {
+		http.Redirect(w, r, "/settings?p=storage", http.StatusSeeOther)
 		return
 	}
 	if n, err := strconv.Atoi(r.PostFormValue("target")); err == nil {
@@ -132,6 +134,7 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 		Npub:        npub,
 		Mode:        mode,
 		CanWrite:    sess.CanUpload(),
+		IsAdmin:     d.cfg.IsOwner(sess.Pubkey),
 		RelayRows:   listRows(sess.Relays),
 		ServerRows:  listRows(sess.Servers),
 		Err:         r.URL.Query().Get("e"),

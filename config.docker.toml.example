@@ -13,8 +13,9 @@ data_dir = "/data"
 # this to your reverse-proxied https:// host; for loopback/Tailscale use that.
 service_url = "http://127.0.0.1:8787"
 
-# npubs allowed to upload/delete/list on the built-in Blossom server.
-# Add yours here, e.g. members = ["npub1abc..."]. Empty = read-only until set.
+# Whitelisted members: each npub can sign into the dashboard (its own isolated
+# space) and store blobs on the built-in server. The owner is always a member.
+# Add yours here, e.g. members = ["npub1abc..."].
 members = []
 
 # When false, GET /<sha> is member-gated too (a fully private instance).

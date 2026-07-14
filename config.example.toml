@@ -17,9 +17,10 @@ service_url = "http://127.0.0.1:8787"
 # member, so you can store to your own built-in server.)
 # owner_npub = "npub1youyour..."
 
-# npubs allowed to upload/delete/list on the built-in Blossom server over the wire
-# (BUD-11 auth). Leave empty for an owner-only server; add npubs to let others
-# store blobs on your instance. The owner is always a member.
+# Whitelisted members. Each listed npub can sign into the dashboard (with its own
+# isolated space) and upload/delete/list on the built-in Blossom server over the
+# wire (BUD-11 auth). Leave empty for an owner-only instance; the owner is always
+# a member. Adding an npub here is how you grant someone access.
 members = []
 
 # When false, GET /<sha> is member-gated too (a fully private instance).

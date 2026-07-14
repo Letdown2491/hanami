@@ -324,9 +324,9 @@ func (d *Dashboard) ServeIndex(w http.ResponseWriter, r *http.Request) {
 func signInErr(r *http.Request) string {
 	switch r.URL.Query().Get("e") {
 	case "member":
-		return "That key isn't the owner of this instance."
+		return "That key isn't a member of this instance."
 	case "setup":
-		return "No owner is set yet, add owner_npub to the config to claim this instance, then sign in."
+		return "No members are set yet, add your npub to members (or owner_npub) in the config, then sign in."
 	case "auth":
 		return "Sign-in verification failed, try again."
 	}
@@ -1261,14 +1261,14 @@ func (d *Dashboard) Connect(w http.ResponseWriter, r *http.Request) {
 		d.serveSignIn(w, r, err.Error())
 		return
 	}
-	// Only the configured owner may hold a dashboard session (this also closes the
-	// old gap where bunker sign-in did no membership check at all).
+	// Only a whitelisted member may hold a dashboard session. Each member gets
+	// their own isolated space; the owner (auto-added to members) is the admin.
 	sess := d.sessions.Session(tok)
-	if sess == nil || !d.cfg.IsOwner(sess.Pubkey) {
+	if sess == nil || !d.cfg.IsMember(sess.Pubkey) {
 		d.sessions.Disconnect(tok)
-		msg := "That key isn't the owner of this instance."
-		if _, ok := d.cfg.OwnerPubkey(); !ok {
-			msg = "No owner is set yet, add owner_npub to the config to claim this instance, then sign in."
+		msg := "That key isn't a member of this instance."
+		if d.cfg.MemberCount() == 0 {
+			msg = "No members are set yet, add your npub to members (or owner_npub) in the config, then sign in."
 		}
 		d.serveSignIn(w, r, msg)
 		return

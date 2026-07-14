@@ -214,7 +214,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + `
           </div>
           {{if .CanWrite}}<div class="srow">
             <div class="srow-main"><div class="srow-label">Keep every file on at least</div><div class="srow-desc">A higher target means more copies, and more local disk for the built-in store.</div></div>
-            <div class="srow-ctl"><form method="post" action="/settings/durability" h-boost="false"><select class="sselect" name="target" data-autosubmit aria-label="Redundancy target">{{range .TargetOptions}}<option value="{{.}}"{{if eq . $.Target}} selected{{end}}>{{.}} location{{if ne . 1}}s{{end}}</option>{{end}}</select></form></div>
+            <div class="srow-ctl">{{if .IsAdmin}}<form method="post" action="/settings/durability" h-boost="false"><select class="sselect" name="target" data-autosubmit aria-label="Redundancy target">{{range .TargetOptions}}<option value="{{.}}"{{if eq . $.Target}} selected{{end}}>{{.}} location{{if ne . 1}}s{{end}}</option>{{end}}</select></form>{{else}}<span class="srow-val">{{.Target}} location{{if ne .Target 1}}s{{end}}</span>{{end}}</div>
           </div>{{end}}
         </div>
         <div class="scard">
@@ -225,7 +225,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + `
         <div class="scard">
           <div class="scard-h">This server <span class="aside">built-in</span></div>
           <div class="srow"><div class="srow-label">{{.BuiltinURL}}</div><div class="srow-ctl srow-val">{{.BlobCount}} blobs · {{.TotalBytes}}</div></div>
-          <div class="srow"><div class="srow-main"><div class="srow-label">Thumbnail cache</div><div class="srow-desc">Cached previews on disk. Cleared caches regenerate on demand.</div></div><div class="srow-ctl"><form method="post" action="/settings/clear-thumbs" h-boost="false"><button class="sbtn" type="submit">Clear cache</button></form></div></div>
+          <div class="srow"><div class="srow-main"><div class="srow-label">Thumbnail cache</div><div class="srow-desc">Cached previews on disk. Cleared caches regenerate on demand.</div></div><div class="srow-ctl">{{if .IsAdmin}}<form method="post" action="/settings/clear-thumbs" h-boost="false"><button class="sbtn" type="submit">Clear cache</button></form>{{end}}</div></div>
           {{if .BuiltinWarn}}<div class="scard-foot"><span class="swarn">⚠ service_url points at a local address, blob URLs won't be reachable by other clients. Set it to your public/Tailscale URL in config.toml.</span></div>{{end}}
         </div>
         {{if .CanWrite}}<div class="scard">

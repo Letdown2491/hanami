@@ -47,8 +47,9 @@ func (d *Dashboard) thumbPath(sha string) string {
 
 // ClearThumbCache deletes the on-disk thumbnail cache (regenerated on demand).
 func (d *Dashboard) ClearThumbCache(w http.ResponseWriter, r *http.Request) {
-	if d.sessions.ForRequest(r) == nil {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+	// The thumbnail cache is shared instance state: owner-only.
+	if sess := d.sessions.ForRequest(r); sess == nil || !d.cfg.IsOwner(sess.Pubkey) {
+		http.Redirect(w, r, "/settings?p=storage", http.StatusSeeOther)
 		return
 	}
 	_ = os.RemoveAll(filepath.Join(d.cfg.DataDir, "thumbs"))

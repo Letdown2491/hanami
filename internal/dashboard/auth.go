@@ -110,7 +110,7 @@ func (d *Dashboard) NIP07Verify(w http.ResponseWriter, r *http.Request) {
 		redirectHelm(w, "/?e=auth")
 		return
 	}
-	if !d.ownerOK(w, pk) {
+	if !d.memberOK(w, pk) {
 		return
 	}
 	tok := d.sessions.ConnectNIP07(r.Context(), pk)
@@ -119,15 +119,15 @@ func (d *Dashboard) NIP07Verify(w http.ResponseWriter, r *http.Request) {
 	redirectHelm(w, "/")
 }
 
-// ownerOK verifies pk is the configured owner, writing a sign-in error redirect
-// and returning false otherwise. When no owner is configured, sign-in is refused
-// with a setup hint (the operator must set owner_npub in the config).
-func (d *Dashboard) ownerOK(w http.ResponseWriter, pk string) bool {
-	if _, ok := d.cfg.OwnerPubkey(); !ok {
+// memberOK verifies pk is a whitelisted member (the owner is auto-added), writing
+// a sign-in error redirect and returning false otherwise. When no members are
+// configured at all, sign-in is refused with a setup hint.
+func (d *Dashboard) memberOK(w http.ResponseWriter, pk string) bool {
+	if d.cfg.MemberCount() == 0 {
 		redirectHelm(w, "/?e=setup")
 		return false
 	}
-	if !d.cfg.IsOwner(pk) {
+	if !d.cfg.IsMember(pk) {
 		redirectHelm(w, "/?e=member")
 		return false
 	}
