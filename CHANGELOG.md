@@ -22,8 +22,8 @@ first release. Until then everything lives under **Unreleased**.
   filesystem store, gated to a trusted npub allowlist, BUD-01/02/04
   (get / upload / list / delete / mirror) with BUD-11 (kind:24242) auth.
 - **Keyless sign-in**: NIP-07 browser extension (Alby, nos2x, …) with full
-  parity to a NIP-46 bunker; the daemon never holds your key. Single-owner
-  model via `owner_npub`: only the configured owner can sign into the dashboard.
+  parity to a NIP-46 bunker; the daemon never holds your key. Any whitelisted
+  member can sign in; `owner_npub` is the admin.
 - **Cross-server library**: your blobs across every server in your kind:10063
   list, deduped by hash, each showing where it lives, corrected with
   HEAD-verified placement.

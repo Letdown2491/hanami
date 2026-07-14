@@ -16,9 +16,14 @@ touches the daemon), private-by-default, thin, dependency-light, ~zero JS.
   upload / get / list / delete / mirror). The same module [haven](https://github.com/bitvora/haven)
   runs in production.
 - **Keyless sign-in**: a NIP-07 browser extension (Alby, nos2x, …) or a NIP-46
-  bunker; your key never touches the daemon. Single-owner: only the configured
-  `owner_npub` may sign into the dashboard. The session **persists** across
-  restarts and reconnects without re-approval.
+  bunker; your key never touches the daemon. Any whitelisted npub can sign in,
+  the `owner_npub` is the admin. The session **persists** across restarts and
+  reconnects without re-approval.
+- **Multi-member**: whitelist several npubs, each with an isolated space (their
+  own files, folders, and settings; identical uploads are not deduped across
+  members). The owner admin section adds/removes members, sets per-member storage
+  quotas, and removes with keep-or-purge of their files. Deletion is refcounted,
+  so removing a shared blob never affects another member's copy.
 - **Cross-server library**: lists your blobs across every server in your
   `kind-10063` list, deduped by hash, each showing **where it lives** (local
   and/or how many servers), corrected with HEAD-verified placement. The built-in
@@ -55,7 +60,7 @@ go build -o hanami ./cmd/hanami
 ```
 
 Open <http://127.0.0.1:8787> and sign in with your NIP-07 browser extension or a
-`bunker://…` URI. Only the configured `owner_npub` can sign into the dashboard.
+`bunker://…` URI. Any whitelisted npub can sign in; the `owner_npub` is the admin.
 
 ## Docker
 
@@ -73,16 +78,17 @@ Binds to loopback by default. Set `HANAMI_BIND` (e.g. a Tailscale IP) in a
 listen_addr = "127.0.0.1:8787"
 data_dir = ".data"
 service_url = "http://127.0.0.1:8787"
-owner_npub = "npub1youownernpub…"   # the only key that can sign into the dashboard
-members = []                         # extra npubs allowed to store blobs
+owner_npub = "npub1youownernpub…"   # the instance admin (manages members + quotas)
+members = []                         # whitelisted npubs; each gets an isolated space
 allow_public_reads = true
 redundancy_target = 3
 ```
 
-- **`owner_npub`**: the single operator who can sign into the dashboard. Only
-  this key is accepted; everyone else is turned away. Also implicitly a member.
-- **`members`**: additional npubs allowed to upload/delete/list on the built-in
-  Blossom server over the wire (BUD-11). Empty = owner-only.
+- **`owner_npub`**: the instance admin. Always a member, and the only key that can
+  manage the whitelist and per-member storage quotas (Settings → Members).
+- **`members`**: the whitelisted npubs. Each can sign into the dashboard with its
+  own isolated space and upload/delete/list on the built-in Blossom server over
+  the wire (BUD-11). Empty = owner-only.
 - **`allow_public_reads`**: when `false`, `GET /<sha>` is member-gated too
   (a fully private instance). Blobs are content-addressed, so public reads are
   the common default.
@@ -99,9 +105,10 @@ redundancy_target = 3
 cmd/hanami            one binary: dashboard + Blossom server on one port
 internal/
   server              khatru/blossom + the trusted-npub allowlist (Reject* hooks)
-  blobstore           content-addressed filesystem store + BlobIndex
+  blobstore           content-addressed filesystem store + BlobIndex + quota accounting
+  members             mutable, persisted npub whitelist + per-member quotas
   dashboard           server-rendered UI (sumi-e), embeds helm.js
-  session             single-user sign-in; bunker/npub; persistence; lazy discovery
+  session             per-member sign-in (bunker/NIP-07); persistence; lazy discovery
   signer              Signer interface, LocalSigner + NIP-46 BunkerSigner
   blossom             client: BUD-11 auth, list/upload/delete, FetchBlob (local fast-path + healing)
   library             cross-server assembly (dedupe by hash, replication tracking)

@@ -1,9 +1,11 @@
 # Deploying hanami publicly (VPS + Caddy)
 
-hanami is single-owner: exactly one npub (`owner_npub`) can sign into the
-dashboard, and the dashboard is gated by a session cookie. The Blossom wire
-protocol (public blob reads + BUD-11-signed uploads) is served on the same port
-and is meant to be public. This guide puts hanami behind Caddy for TLS.
+hanami is multi-member: any whitelisted npub can sign into the dashboard, and
+each gets an isolated space (their own files, folders, and settings). The
+`owner_npub` is the admin, they manage the member whitelist and per-member
+storage quotas. Every dashboard session is gated by a session cookie. The Blossom
+wire protocol (public blob reads + BUD-11-signed uploads) is served on the same
+port and is meant to be public. This guide puts hanami behind Caddy for TLS.
 
 > **The one rule:** bind hanami to **loopback** and let Caddy be the only public
 > listener. Reaching the port is not authentication for the *wire* protocol's
@@ -17,11 +19,12 @@ In `/etc/hanami/config.toml`:
 listen_addr     = "127.0.0.1:8787"          # loopback ONLY
 data_dir        = "/var/lib/hanami"
 service_url     = "https://files.example.com"
-owner_npub      = "npub1you..."             # only you can sign in
+owner_npub      = "npub1you..."             # the admin (manages members + quotas)
 allowed_hosts   = ["files.example.com"]     # anti-DNS-rebinding
 trusted_proxies = ["127.0.0.1", "::1"]      # trust Caddy's X-Forwarded-Proto
 allow_public_reads = true                    # false = fully private (member-gated reads)
-members = []                                 # add npubs to let others upload to your server
+members = []                                 # whitelisted npubs; each gets an isolated dashboard space
+# max_concurrent_uploads = 8                 # bounds peak memory (~this * max_blob_size)
 ```
 
 `owner_npub` is what claims the instance, there's no first-visitor race, because
@@ -55,19 +58,23 @@ Then open `https://files.example.com`, sign in with your `owner_npub` key
 
 | Surface | Exposure |
 | --- | --- |
-| Dashboard (`/`, `/app/*`, `/settings/*`, `/blob`, `/view`, …) | **Owner-only**, session cookie + `owner_npub` |
+| Dashboard (`/`, `/app/*`, `/view`, …) | **Members only**, session cookie; each member sees only their own space |
+| Admin (`/settings/members-*`) | **Owner-only**, manages the whitelist + quotas |
 | Blossom `GET /<sha>` | Public if `allow_public_reads = true`, else member-gated |
 | Blossom `PUT /upload`, `DELETE` | **Members only**, per-request BUD-11 signature |
 
-Defense-in-depth already in place: CSRF (same-origin) checks on mutations, a Host
-allowlist (DNS-rebinding), a strict CSP + `nosniff`, SSRF-guarded outbound fetches,
-content-addressed path validation, and image-decode/upload size caps.
+Defense-in-depth already in place: real per-member isolation (scoped enumeration +
+refcounted deletion, so one member's delete never touches another's copy), CSRF
+(same-origin) checks on mutations, a Host allowlist (DNS-rebinding), a strict CSP +
+`nosniff`, SSRF-guarded outbound fetches, content-addressed path validation, an
+upload-concurrency cap, and image-decode/upload size caps.
 
 ## Hardening you still own
 
 - **Rate limiting.** Caddy has none built in, use the `caddy-ratelimit` plugin,
   nftables per-source connection caps, or an nginx front. Pair with fail2ban.
-- **Storage.** Public/member uploads consume disk. Watch `data_dir`; there's no
-  hard quota yet.
+- **Storage.** Uploads consume disk. Set per-member quotas from the owner admin
+  section (Settings -> Members) to bound each member; watch `data_dir` for the
+  instance total. `max_concurrent_uploads` bounds *memory* (not disk).
 - **Backups.** `data_dir/blobs` + `data_dir/index.json`. Note `session.json` holds
   a durable bunker credential (file-perm protected), treat it as key-equivalent.

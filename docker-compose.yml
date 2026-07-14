@@ -16,7 +16,7 @@ services:
     #   HANAMI_BIND=100.x.y.z    → a Tailscale IP only (recommended for remote)
     # For a public instance, keep 127.0.0.1 and front it with a TLS reverse proxy.
     # HANAMI_PORT sets the HOST port; the container always listens on 8787 (leave
-    # listen_addr in config.docker.toml alone — change the host port here).
+    # listen_addr in config.docker.toml alone, change the host port here).
     ports:
       - "${HANAMI_BIND:-127.0.0.1}:${HANAMI_PORT:-8787}:8787"
     volumes:

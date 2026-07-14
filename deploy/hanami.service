@@ -6,7 +6,7 @@
 #   (set data_dir = "/var/lib/hanami" in the config)
 #   systemctl enable --now hanami
 [Unit]
-Description=hanami — self-hosted Blossom server + file manager
+Description=hanami, self-hosted Blossom server + file manager
 After=network-online.target
 Wants=network-online.target
 

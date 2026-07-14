@@ -1,8 +1,8 @@
 # hanami configuration
 
 # Bind address. Keep this on loopback and let a reverse proxy (Caddy) be the only
-# public listener, hanami has a single-owner model, so the port must not be
-# exposed directly. See deploy/PUBLIC-DEPLOYMENT.md.
+# public listener; the dashboard's safety depends on TLS + the session cookie, so
+# the port must not be exposed directly. See deploy/PUBLIC-DEPLOYMENT.md.
 listen_addr = "127.0.0.1:8787"
 
 data_dir = ".data"
@@ -12,9 +12,9 @@ data_dir = ".data"
 # it makes the session cookie Secure.
 service_url = "http://127.0.0.1:8787"
 
-# The single operator allowed to sign into the dashboard. Set this to YOUR npub,
-# only this key can sign in; everyone else is turned away. (Also implicitly a
-# member, so you can store to your own built-in server.)
+# The instance admin. Set this to YOUR npub. The owner is always a member, and is
+# the only key that can manage the whitelist and per-member quotas (Settings ->
+# Members). Other members sign in too, each into their own isolated space.
 # owner_npub = "npub1youyour..."
 
 # Whitelisted members. Each listed npub can sign into the dashboard (with its own

@@ -7,20 +7,21 @@
 # On the hanami side (config.toml), before you expose it:
 #   - listen_addr = "127.0.0.1:8787"      (loopback only; don't also publish :8787)
 #   - service_url = "https://files.example.com"
-#   - owner_npub  = "npub1you..."          (only you can sign into the dashboard)
+#   - owner_npub  = "npub1you..."          (the admin; whitelist members in config/UI)
 #   - allowed_hosts   = ["files.example.com"]   (anti-DNS-rebinding)
 #   - trusted_proxies = ["127.0.0.1", "::1"]    (so the Secure cookie is set)
 #
-# Auth model: the dashboard is gated by a session cookie AND owner_npub, so only
-# you can operate it. The Blossom wire — GET /<sha> (public reads) and PUT /upload
-# / DELETE (BUD-11 signed auth) — is intentionally public, which is what lets
-# other clients use your server. There is no path-based split to configure here.
+# Auth model: the dashboard is gated by a session cookie; any whitelisted member
+# can sign in and operate their own isolated space, and owner_npub is the admin.
+# The Blossom wire, GET /<sha> (public reads) and PUT /upload / DELETE (BUD-11
+# signed auth), is intentionally public, which is what lets other clients use your
+# server. There is no path-based split to configure here.
 
 {
 	servers {
 		timeouts {
 			# Bound header-read time (slow-loris). Don't set a short read/write
-			# timeout — large uploads and Range downloads need long-lived streams.
+			# timeout, large uploads and Range downloads need long-lived streams.
 			read_header 10s
 		}
 	}
@@ -29,7 +30,8 @@
 files.example.com {
 	# TLS is automatic (Let's Encrypt / ZeroSSL). Nothing to configure.
 
-	# Blob uploads can be large; cap generously (hanami's own limit is ~200 MiB).
+	# Blob uploads can be large; cap generously. hanami's wire limit is
+	# max_blob_size (default 100 MiB); the dashboard accepts up to 200 MiB.
 	# Lower this if you don't want to accept big blobs at the edge.
 	request_body {
 		max_size 210MB

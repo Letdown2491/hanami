@@ -13,6 +13,10 @@ data_dir = "/data"
 # this to your reverse-proxied https:// host; for loopback/Tailscale use that.
 service_url = "http://127.0.0.1:8787"
 
+# The instance admin. Set this to YOUR npub. The owner manages the member
+# whitelist and per-member quotas (Settings -> Members), and is always a member.
+# owner_npub = "npub1youyour..."
+
 # Whitelisted members: each npub can sign into the dashboard (its own isolated
 # space) and store blobs on the built-in server. The owner is always a member.
 # Add yours here, e.g. members = ["npub1abc..."].
@@ -30,6 +34,10 @@ redundancy_target = 3
 # Largest blob accepted by PUT /upload, in bytes. Doubles as the per-upload
 # memory ceiling (the server buffers the whole blob to hash it). Default 100 MiB.
 # max_blob_size = 104857600
+
+# Cap on simultaneous in-flight blob ingestions; peak memory is roughly this
+# times max_blob_size, so tune down on small containers. Default 8.
+# max_concurrent_uploads = 8
 
 # Background durability scrub interval in minutes (0 = off, repair on demand
 # only). Needs a live signing session (e.g. a persistent bunker) to repair while
