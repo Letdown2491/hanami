@@ -339,3 +339,46 @@ func (s *Store) Release(ctx context.Context, sha256, pubkey string) error {
 	}
 	return nil
 }
+
+// UsageByOwner returns the total bytes each pubkey owns. Usage is logical: a blob
+// shared by several members counts toward each. Backs per-member quotas + the
+// admin view.
+func (s *Store) UsageByOwner() map[string]int64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := map[string]int64{}
+	for _, r := range s.index {
+		for pk := range r.Owners {
+			out[pk] += int64(r.Descriptor.Size)
+		}
+	}
+	return out
+}
+
+// ReleaseAllFor drops pubkey's ownership of every blob it owns, removing the
+// bytes of any blob left with no owner (refcounted, so a blob another member
+// also owns is kept). Returns how many blobs' bytes were freed. Used to purge a
+// removed member's files.
+func (s *Store) ReleaseAllFor(ctx context.Context, pubkey string) (int, error) {
+	s.mu.Lock()
+	var orphaned []string
+	for sha, r := range s.index {
+		if !r.Owners[pubkey] {
+			continue
+		}
+		delete(r.Owners, pubkey)
+		if len(r.Owners) == 0 {
+			delete(s.index, sha)
+			orphaned = append(orphaned, sha)
+		}
+	}
+	err := s.persist()
+	s.mu.Unlock()
+	if err != nil {
+		return 0, err
+	}
+	for _, sha := range orphaned {
+		_ = s.DeleteBlob(ctx, sha, "")
+	}
+	return len(orphaned), nil
+}

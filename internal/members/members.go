@@ -166,6 +166,31 @@ func (s *Store) Remove(pk string) error {
 	return s.save()
 }
 
+// SetQuota sets a member's byte quota (0 = unlimited). Unknown pubkey is a no-op.
+func (s *Store) SetQuota(pk string, quota int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m := s.byPK[pk]
+	if m == nil {
+		return nil
+	}
+	if quota < 0 {
+		quota = 0
+	}
+	m.Quota = quota
+	return s.save()
+}
+
+// Quota returns a member's byte quota (0 = unlimited).
+func (s *Store) Quota(pk string) int64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if m := s.byPK[pk]; m != nil {
+		return m.Quota
+	}
+	return 0
+}
+
 func (s *Store) load() (bool, error) {
 	if s.path == "" {
 		return false, nil

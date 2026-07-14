@@ -92,6 +92,18 @@ const settingsCSS = `
 .ra-del:hover:not(:disabled){background:var(--accent);color:#fff}
 .add-row{display:flex;gap:.5rem;padding:.7rem 1.05rem;border-top:1px solid var(--line)}
 .add-row .sinput{flex:1}
+.mlist{list-style:none;padding:0;margin:0}
+.mrow{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;padding:.55rem 1.05rem;border-top:1px solid var(--line);
+  font-family:var(--mono);font-size:.82rem}
+.mrow .elabel{flex:0 1 auto}
+.mrow .use{margin-left:auto;font-size:.72rem;color:var(--muted);white-space:nowrap}
+.mrow .use b{color:var(--text);font-weight:600}
+.mrow .aside{font-size:.72rem;color:var(--muted)}
+.macts{display:flex;align-items:center;gap:.35rem;flex:0 0 auto}
+.macts form{margin:0;display:flex;gap:.3rem;align-items:center}
+.macts .sinput{width:5em;text-align:right}
+.sbtn.danger{color:var(--accent)}
+.sbtn.danger:hover{background:var(--accent);color:#fff;border-color:var(--accent)}
 .sempty{color:var(--muted);font-style:italic;font-size:.83rem;padding:.7rem 1.05rem;border-top:1px solid var(--line)}
 `
 
@@ -252,7 +264,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + `
         {{if eq .Err "member-add"}}<div class="sbanner">Couldn't add that npub, check it's a valid npub1… and isn't already a member.</div>{{end}}
         <div class="scard">
           <div class="scard-h">Whitelist <span class="n">{{.MemberCount}}</span></div>
-          <ul class="elist">{{range .AdminMembers}}<li><span class="elabel mono">{{.Npub}}</span><span class="row-acts">{{if .Owner}}<span class="aside">owner</span>{{else}}<form method="post" action="/settings/members-remove" h-boost="false" h-confirm="Remove this member? They lose access; their files stay."><input type="hidden" name="pubkey" value="{{.Pubkey}}"><button class="sbtn" type="submit">Remove</button></form>{{end}}</span></li>{{end}}</ul>
+          <ul class="mlist">{{range .AdminMembers}}<li class="mrow"><span class="elabel mono">{{.Npub}}</span>{{if .Owner}}<span class="use"><b>{{.Used}}</b> used</span><span class="aside">owner</span>{{else}}<span class="use"><b>{{.Used}}</b> / {{.Quota}}</span><span class="macts"><form method="post" action="/settings/members-quota" h-boost="false"><input type="hidden" name="pubkey" value="{{.Pubkey}}"><input class="sinput" type="number" min="0" step="0.5" name="gib" value="{{.QuotaGiB}}" placeholder="GiB" aria-label="Quota in GiB"><button class="sbtn" type="submit">Set</button></form><form method="post" action="/settings/members-remove" h-boost="false" h-confirm="Remove this member? They keep their files but lose access."><input type="hidden" name="pubkey" value="{{.Pubkey}}"><input type="hidden" name="mode" value="keep"><button class="sbtn" type="submit">Remove</button></form><form method="post" action="/settings/members-remove" h-boost="false" h-confirm="Purge this member? They lose access and every file only they own is deleted. This can't be undone."><input type="hidden" name="pubkey" value="{{.Pubkey}}"><input type="hidden" name="mode" value="purge"><button class="sbtn danger" type="submit">Purge</button></form></span>{{end}}</li>{{end}}</ul>
           <form class="add-row" method="post" action="/settings/members-add" h-boost="false"><input class="sinput" name="npub" placeholder="npub1… to whitelist" autocomplete="off" spellcheck="false"><button class="sbtn" type="submit">Add member</button></form>
         </div>
 

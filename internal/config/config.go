@@ -114,3 +114,19 @@ func (c *Config) MemberList() []members.Member {
 	}
 	return c.members.List()
 }
+
+// SetMemberQuota sets a member's byte quota (0 = unlimited).
+func (c *Config) SetMemberQuota(pubkey string, quota int64) error {
+	if c.members == nil {
+		return nil
+	}
+	return c.members.SetQuota(pubkey, quota)
+}
+
+// MemberQuota returns a member's byte quota (0 = unlimited).
+func (c *Config) MemberQuota(pubkey string) int64 {
+	if c.members == nil {
+		return 0
+	}
+	return c.members.Quota(pubkey)
+}

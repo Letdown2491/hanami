@@ -1370,6 +1370,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/settings/relays", d.authed(d.EditRelays))
 	mux.HandleFunc("/settings/members-add", d.authed(d.MembersAdd))
 	mux.HandleFunc("/settings/members-remove", d.authed(d.MembersRemove))
+	mux.HandleFunc("/settings/members-quota", d.authed(d.MembersQuota))
 	mux.HandleFunc("/app/resync", d.authed(d.Resync))
 	mux.HandleFunc("/app/upload", d.authed(d.Upload))
 	mux.HandleFunc("/app/delete", d.authed(d.Delete))

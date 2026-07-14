@@ -68,9 +68,12 @@ type sortDef struct{ Key, Label string }
 
 // memberRow is one whitelist entry for the owner-only Members pane.
 type memberRow struct {
-	Npub   string // shortened, for display
-	Pubkey string // hex, for the remove form
-	Owner  bool
+	Npub     string // shortened, for display
+	Pubkey   string // hex, for the remove/quota forms
+	Owner    bool
+	Used     string // human-readable bytes owned
+	Quota    string // human-readable quota, or "unlimited"
+	QuotaGiB string // quota in GiB for the form input, "" when unlimited
 }
 
 // SetRedundancy updates the runtime redundancy target from the settings form.
@@ -104,9 +107,21 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 	memberList := d.cfg.MemberList()
 	members := make([]string, 0, len(memberList))
 	adminMembers := make([]memberRow, 0, len(memberList))
+	usage := d.store.UsageByOwner()
 	for _, m := range memberList {
 		members = append(members, shortNpub(m.Npub))
-		adminMembers = append(adminMembers, memberRow{Npub: shortNpub(m.Npub), Pubkey: m.Pubkey, Owner: m.Owner})
+		row := memberRow{
+			Npub:   shortNpub(m.Npub),
+			Pubkey: m.Pubkey,
+			Owner:  m.Owner,
+			Used:   humanBytes(usage[m.Pubkey]),
+			Quota:  "unlimited",
+		}
+		if m.Quota > 0 {
+			row.Quota = humanBytes(m.Quota)
+			row.QuotaGiB = strconv.FormatFloat(float64(m.Quota)/(1<<30), 'g', -1, 64)
+		}
+		adminMembers = append(adminMembers, row)
 	}
 	count, total := d.store.Stats()
 

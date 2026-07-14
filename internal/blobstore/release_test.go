@@ -50,6 +50,77 @@ func TestReleaseRefcountsOwners(t *testing.T) {
 	}
 }
 
+// UsageByOwner sums each owner's bytes; a shared blob counts toward every owner.
+func TestUsageByOwner(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	solo, shared := hex64('a'), hex64('b')
+	if err := s.StoreBlob(ctx, solo, "", make([]byte, 100)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StoreBlob(ctx, shared, "", make([]byte, 30)); err != nil {
+		t.Fatal(err)
+	}
+	must := func(sha string, size int, pk string) {
+		if err := s.Keep(ctx, khatrublossom.BlobDescriptor{SHA256: sha, Size: size}, pk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(solo, 100, "alice")
+	must(shared, 30, "alice")
+	must(shared, 30, "bob")
+
+	u := s.UsageByOwner()
+	if u["alice"] != 130 {
+		t.Errorf("alice usage = %d, want 130 (100 solo + 30 shared)", u["alice"])
+	}
+	if u["bob"] != 30 {
+		t.Errorf("bob usage = %d, want 30 (shared counts for bob too)", u["bob"])
+	}
+}
+
+// ReleaseAllFor frees the blobs a member solely owns and keeps blobs another
+// member also owns.
+func TestReleaseAllFor(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	solo, shared := hex64('a'), hex64('b')
+	if err := s.StoreBlob(ctx, solo, "", []byte("solo")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StoreBlob(ctx, shared, "", []byte("shared")); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct{ sha, pk string }{{solo, "alice"}, {shared, "alice"}, {shared, "bob"}} {
+		if err := s.Keep(ctx, khatrublossom.BlobDescriptor{SHA256: x.sha, Size: 4}, x.pk); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	freed, err := s.ReleaseAllFor(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if freed != 1 {
+		t.Errorf("freed = %d, want 1 (only the solo blob)", freed)
+	}
+	if s.Has(solo) {
+		t.Error("alice's solo blob should be gone")
+	}
+	if !s.Has(shared) {
+		t.Error("shared blob must stay, bob still owns it")
+	}
+	if u := s.UsageByOwner(); u["alice"] != 0 || u["bob"] != 4 {
+		t.Errorf("after purge: alice=%d bob=%d, want alice=0 bob=4", u["alice"], u["bob"])
+	}
+}
+
 func TestReleaseSingleOwnerRemovesBytes(t *testing.T) {
 	s, err := Open(t.TempDir())
 	if err != nil {

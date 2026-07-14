@@ -50,6 +50,55 @@ func TestOpenSeedsAndPersists(t *testing.T) {
 	}
 }
 
+func TestSetQuotaPersists(t *testing.T) {
+	ownerPK, ownerNpub := newNpub(t)
+	path := filepath.Join(t.TempDir(), "members.json")
+	s, err := members.Open(path, ownerNpub, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addPK, addNpub := newNpub(t)
+	if _, err := s.Add(addNpub); err != nil {
+		t.Fatal(err)
+	}
+
+	if s.Quota(addPK) != 0 {
+		t.Errorf("default quota = %d, want 0 (unlimited)", s.Quota(addPK))
+	}
+	if err := s.SetQuota(addPK, 5<<30); err != nil {
+		t.Fatal(err)
+	}
+	if s.Quota(addPK) != 5<<30 {
+		t.Errorf("quota = %d, want %d", s.Quota(addPK), int64(5<<30))
+	}
+	// A negative quota clamps to 0 (unlimited).
+	if err := s.SetQuota(addPK, -1); err != nil {
+		t.Fatal(err)
+	}
+	if s.Quota(addPK) != 0 {
+		t.Errorf("negative quota should clamp to 0, got %d", s.Quota(addPK))
+	}
+
+	// Quota survives a reopen.
+	if err := s.SetQuota(addPK, 2<<30); err != nil {
+		t.Fatal(err)
+	}
+	s2, _ := members.Open(path, ownerNpub, nil)
+	if s2.Quota(addPK) != 2<<30 {
+		t.Errorf("quota should persist across reopen, got %d", s2.Quota(addPK))
+	}
+	// Setting a quota on the owner is honored; unknown pubkey is a no-op (no panic).
+	if err := s.SetQuota(ownerPK, 1<<30); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetQuota("deadbeef", 1<<30); err != nil {
+		t.Fatal(err)
+	}
+	if s.Quota("deadbeef") != 0 {
+		t.Error("unknown pubkey quota should read 0")
+	}
+}
+
 func TestAddRemoveOwnerProtected(t *testing.T) {
 	ownerPK, ownerNpub := newNpub(t)
 	path := filepath.Join(t.TempDir(), "members.json")
