@@ -50,7 +50,7 @@ var signerJS []byte
 
 // Hydrator fetches a user's folders and private library from their relays.
 // Injectable so the library view can be rendered offline in tests.
-type Hydrator func(ctx context.Context, relays []string, pubkey string, decrypt privatelist.DecryptFunc) ([]folders.Folder, privatelist.PrivateList)
+type Hydrator func(ctx context.Context, relays []string, pubkey string, decrypt privatelist.DecryptFunc, passKey []byte) ([]folders.Folder, privatelist.PrivateList)
 
 // cacheTTL bounds how long a user's fetched folders/private list is reused
 // before a fresh networked fetch. Short enough to feel live, long enough that
@@ -178,7 +178,7 @@ func (d *Dashboard) cachedView(ctx context.Context, sess *session.Session) ([]fo
 	// /list tokens fail on the first paint. Capture that before hydrating so we
 	// know not to cache the incomplete view.
 	signerReady := d.signerReady(sess)
-	fs, pl := d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt)
+	fs, pl := d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt, sess.PassKey)
 	lib := library.Load(ctx, d.store, sess.Servers, sess.Pubkey, sess.Signer)
 	pubMeta := d.fetchPublicMeta(ctx, sess.Relays, sess.Pubkey)
 
@@ -273,13 +273,9 @@ func (d *Dashboard) WithHydrator(h Hydrator) *Dashboard {
 
 // poolHydrate is the real, networked hydrator: fetch folders + private list over
 // the user's relays, bounded so a slow relay can't stall the render.
-func (d *Dashboard) poolHydrate(ctx context.Context, relays []string, pubkey string, decrypt privatelist.DecryptFunc) ([]folders.Folder, privatelist.PrivateList) {
+func (d *Dashboard) poolHydrate(ctx context.Context, relays []string, pubkey string, decrypt privatelist.DecryptFunc, passKey []byte) ([]folders.Folder, privatelist.PrivateList) {
 	if d.pool == nil || len(relays) == 0 {
 		return nil, privatelist.PrivateList{}
-	}
-	var passKey []byte
-	if s := d.sessions.Current(); s != nil {
-		passKey = s.PassKey
 	}
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
@@ -1252,11 +1248,12 @@ func (d *Dashboard) Connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var err error
+	var tok string
 	switch {
 	case strings.HasPrefix(id, "bunker://") || strings.Contains(id, "@"):
 		clientSK := nostr.GeneratePrivateKey()
 		pool := nostr.NewSimplePool(context.Background())
-		err = d.sessions.ConnectBunker(r.Context(), clientSK, id, pool)
+		tok, err = d.sessions.ConnectBunker(r.Context(), clientSK, id, pool)
 	default:
 		err = fmt.Errorf("paste a bunker:// URI, or use Sign in with Nostr above")
 	}
@@ -1266,9 +1263,9 @@ func (d *Dashboard) Connect(w http.ResponseWriter, r *http.Request) {
 	}
 	// Only the configured owner may hold a dashboard session (this also closes the
 	// old gap where bunker sign-in did no membership check at all).
-	sess := d.sessions.Current()
+	sess := d.sessions.Session(tok)
 	if sess == nil || !d.cfg.IsOwner(sess.Pubkey) {
-		d.sessions.Disconnect()
+		d.sessions.Disconnect(tok)
 		msg := "That key isn't the owner of this instance."
 		if _, ok := d.cfg.OwnerPubkey(); !ok {
 			msg = "No owner is set yet, add owner_npub to the config to claim this instance, then sign in."
@@ -1276,10 +1273,10 @@ func (d *Dashboard) Connect(w http.ResponseWriter, r *http.Request) {
 		d.serveSignIn(w, r, msg)
 		return
 	}
-	d.setSessionCookie(w, r, d.sessions.Token())
+	d.setSessionCookie(w, r, tok)
 	// Give discovery a moment to resolve relays/servers so the library lands
 	// populated (reachable relays finish in ~1-2s; dead ones fall through).
-	d.sessions.WaitDiscoveryFor(8 * time.Second)
+	d.sessions.WaitDiscoveryFor(tok, 8*time.Second)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -1288,14 +1285,15 @@ func (d *Dashboard) Resync(w http.ResponseWriter, r *http.Request) {
 	if !requirePost(w, r) {
 		return
 	}
-	if d.sessions.Current() == nil {
+	sess := d.sessions.ForRequest(r)
+	if sess == nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
 	d.mu.Lock()
 	d.cache = map[string]hydrateEntry{} // drop cached folders/private too
 	d.mu.Unlock()
-	d.sessions.Resync(8 * time.Second)
+	d.sessions.Resync(sess.Token, 8*time.Second)
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }
 
@@ -1305,7 +1303,9 @@ func (d *Dashboard) Logout(w http.ResponseWriter, r *http.Request) {
 	if !requirePost(w, r) {
 		return
 	}
-	d.sessions.Disconnect()
+	if sess := d.sessions.ForRequest(r); sess != nil {
+		d.sessions.Disconnect(sess.Token)
+	}
 	d.clearSessionCookie(w)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

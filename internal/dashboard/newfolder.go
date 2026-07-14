@@ -23,7 +23,7 @@ type newFolderData struct {
 // modals' inline "＋ New folder" (one sha from single-file move, many gathered by
 // h-include from a batch selection).
 func (d *Dashboard) NewFolder(w http.ResponseWriter, r *http.Request) {
-	if _, ok := d.requireSigner(w, "create folders"); !ok {
+	if _, ok := d.requireSigner(w, r, "create folders"); !ok {
 		return
 	}
 	parent := strings.Trim(r.URL.Query().Get("path"), "/")
@@ -44,7 +44,7 @@ func (d *Dashboard) NewFolder(w http.ResponseWriter, r *http.Request) {
 // NewFolderApply publishes a fresh bloom-folder event for parent/name and opens
 // the new folder.
 func (d *Dashboard) NewFolderApply(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSigner(w, "create folders")
+	sess, ok := d.requireSigner(w, r, "create folders")
 	if !ok {
 		return
 	}
@@ -112,7 +112,7 @@ func (d *Dashboard) NewFolderApply(w http.ResponseWriter, r *http.Request) {
 // DeleteFolder removes a folder and every descendant via NIP-09 (kind 5),
 // suppressing them locally at once. Blobs are untouched, only the folder lists.
 func (d *Dashboard) DeleteFolder(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSigner(w, "delete folders")
+	sess, ok := d.requireSigner(w, r, "delete folders")
 	if !ok {
 		return
 	}

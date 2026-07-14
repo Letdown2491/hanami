@@ -41,7 +41,7 @@ func TextViewHelper(t *testing.T, name, content string) string {
 	pk := signerSession(t, sessions)
 
 	sha := storeText(t, store, pk, content)
-	d.WithHydrator(func(context.Context, []string, string, privatelist.DecryptFunc) ([]folders.Folder, privatelist.PrivateList) {
+	d.WithHydrator(func(context.Context, []string, string, privatelist.DecryptFunc, []byte) ([]folders.Folder, privatelist.PrivateList) {
 		return []folders.Folder{{
 			Path: "docs", Name: "Docs", SHAs: []string{sha},
 			Files: []folders.FolderFile{{SHA: sha, Name: name}},
@@ -49,7 +49,7 @@ func TextViewHelper(t *testing.T, name, content string) string {
 	})
 
 	rec := httptest.NewRecorder()
-	d.TextView(rec, httptest.NewRequest(http.MethodGet, "/textview?sha="+sha, nil))
+	d.TextView(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/textview?sha="+sha, nil)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("TextView status = %d", rec.Code)
 	}
@@ -100,7 +100,7 @@ func TestTextViewPrivateDecrypts(t *testing.T) {
 	}
 
 	size := int64(len(plaintext))
-	d.WithHydrator(func(context.Context, []string, string, privatelist.DecryptFunc) ([]folders.Folder, privatelist.PrivateList) {
+	d.WithHydrator(func(context.Context, []string, string, privatelist.DecryptFunc, []byte) ([]folders.Folder, privatelist.PrivateList) {
 		return nil, privatelist.PrivateList{Entries: []privatelist.PrivateEntry{{
 			SHA256: sha, Name: "secret.md", Type: "text/plain", Size: &size,
 			Encryption: &privatelist.Encryption{Algorithm: "AES-GCM", Key: keyB64, IV: ivB64},
@@ -108,7 +108,7 @@ func TestTextViewPrivateDecrypts(t *testing.T) {
 	})
 
 	rec := httptest.NewRecorder()
-	d.TextView(rec, httptest.NewRequest(http.MethodGet, "/textview?sha="+sha, nil))
+	d.TextView(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/textview?sha="+sha, nil)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}

@@ -24,7 +24,7 @@ type uploadModalData struct {
 // replaces the old cramped dropdown. Pure hypermedia, it posts to /app/upload
 // like before, just with more options.
 func (d *Dashboard) UploadModal(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSession(w)
+	sess, ok := d.requireSession(w, r)
 	if !ok {
 		return
 	}

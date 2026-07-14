@@ -70,7 +70,7 @@ func (d *Dashboard) bulkShas(r *http.Request) []string {
 
 // BulkCopy renders the server picker for copying the selected files.
 func (d *Dashboard) BulkCopy(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSigner(w, "copy")
+	sess, ok := d.requireSigner(w, r, "copy")
 	if !ok {
 		return
 	}
@@ -93,7 +93,7 @@ func (d *Dashboard) BulkCopy(w http.ResponseWriter, r *http.Request) {
 // BulkCopyRun copies every selected file to every chosen destination, reusing
 // the HEAD-verified replicateTo, and renders a per-destination summary.
 func (d *Dashboard) BulkCopyRun(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSigner(w, "copy")
+	sess, ok := d.requireSigner(w, r, "copy")
 	if !ok {
 		return
 	}
@@ -170,7 +170,7 @@ func (d *Dashboard) copyToLocal(ctx context.Context, sess *session.Session, sha,
 
 // BulkMove renders the folder picker for filing the selected files.
 func (d *Dashboard) BulkMove(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSigner(w, "move files")
+	sess, ok := d.requireSigner(w, r, "move files")
 	if !ok {
 		return
 	}
@@ -197,7 +197,7 @@ func (d *Dashboard) BulkMove(w http.ResponseWriter, r *http.Request) {
 // BulkMoveRun adds every selected file to the target folder (one folder-event
 // rewrite), removes them from the source folder, then reloads the view.
 func (d *Dashboard) BulkMoveRun(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSigner(w, "move files")
+	sess, ok := d.requireSigner(w, r, "move files")
 	if !ok {
 		return
 	}
@@ -257,7 +257,7 @@ func (d *Dashboard) BulkMoveRun(w http.ResponseWriter, r *http.Request) {
 // BulkDownload offers a single zip of the selected files. Private files are
 // encrypted and can't be zipped, so they're excluded (and counted).
 func (d *Dashboard) BulkDownload(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSession(w)
+	sess, ok := d.requireSession(w, r)
 	if !ok {
 		return
 	}
@@ -288,7 +288,7 @@ func (d *Dashboard) BulkDownload(w http.ResponseWriter, r *http.Request) {
 // locally-first, then healed across the user's servers (the browser never talks
 // to a remote host), so this is a proxied, content-addressed archive.
 func (d *Dashboard) BulkZip(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSession(w)
+	sess, ok := d.requireSession(w, r)
 	if !ok {
 		return
 	}
@@ -406,7 +406,7 @@ func (d *Dashboard) reRenderView(w http.ResponseWriter, r *http.Request, sess *s
 // files via a single re-encrypted private-list rewrite, then re-renders the
 // grid so the removed tiles disappear in place.
 func (d *Dashboard) BulkDelete(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSigner(w, "delete files")
+	sess, ok := d.requireSigner(w, r, "delete files")
 	if !ok {
 		return
 	}

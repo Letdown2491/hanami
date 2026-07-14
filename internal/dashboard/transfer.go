@@ -64,7 +64,7 @@ func viewPartialHref(r *http.Request) string {
 // Copy renders the "Copy to servers" picker: each server + the built-in store
 // with its current status (has it / missing), the missing ones pre-checked.
 func (d *Dashboard) Copy(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSigner(w, "copy")
+	sess, ok := d.requireSigner(w, r, "copy")
 	if !ok {
 		return
 	}
@@ -93,7 +93,7 @@ func (d *Dashboard) Copy(w http.ResponseWriter, r *http.Request) {
 // in-process pull for the built-in store), then renders per-target results in
 // the same modal, no full-page navigation.
 func (d *Dashboard) Mirror(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSigner(w, "copy")
+	sess, ok := d.requireSigner(w, r, "copy")
 	if !ok {
 		return
 	}

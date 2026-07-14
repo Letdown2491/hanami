@@ -92,7 +92,7 @@ func writePrefs(w http.ResponseWriter, p uiPrefs) {
 
 // SetLayout saves browsing defaults from the settings Layout controls.
 func (d *Dashboard) SetLayout(w http.ResponseWriter, r *http.Request) {
-	if d.sessions.Current() == nil {
+	if d.sessions.ForRequest(r) == nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
@@ -118,7 +118,7 @@ func (d *Dashboard) SetLayout(w http.ResponseWriter, r *http.Request) {
 
 // SetUploads saves upload-processing defaults (metadata stripping).
 func (d *Dashboard) SetUploads(w http.ResponseWriter, r *http.Request) {
-	if d.sessions.Current() == nil {
+	if d.sessions.ForRequest(r) == nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}

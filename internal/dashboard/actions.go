@@ -58,7 +58,7 @@ func uploadPref(r *http.Request) (set map[string]bool, present bool) {
 // member) and replicates it to the user's declared Blossom servers via their
 // signer. Plain multipart form target, works without JS.
 func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSession(w)
+	sess, ok := d.requireSession(w, r)
 	if !ok {
 		return
 	}
@@ -223,7 +223,7 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 
 // Delete removes a blob from the built-in store and the user's declared servers.
 func (d *Dashboard) Delete(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSession(w)
+	sess, ok := d.requireSession(w, r)
 	if !ok {
 		return
 	}

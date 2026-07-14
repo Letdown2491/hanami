@@ -66,8 +66,13 @@ func (d *Dashboard) RunBackgroundScrub(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if sess := d.sessions.Current(); sess != nil && sess.Signer != nil {
-				d.StartScrub(sess)
+			// Scrub every signed-in member's blobs. (StartScrub is single-flight,
+			// so per-member scheduling is a later refinement; today there is one
+			// signed-in user in practice.)
+			for _, sess := range d.sessions.Sessions() {
+				if sess.Signer != nil {
+					d.StartScrub(sess)
+				}
 			}
 		}
 	}

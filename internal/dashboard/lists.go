@@ -91,7 +91,7 @@ func normalizeRelay(raw string) string {
 // EditServers applies an add/remove/reorder to the Blossom server list and
 // republishes kind:10063, then updates the session so the change shows at once.
 func (d *Dashboard) EditServers(w http.ResponseWriter, r *http.Request) {
-	sess := d.sessions.Current()
+	sess := d.sessions.ForRequest(r)
 	if sess == nil || sess.Signer == nil {
 		http.Redirect(w, r, "/settings?p=storage", http.StatusSeeOther)
 		return
@@ -106,7 +106,7 @@ func (d *Dashboard) EditServers(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/settings?p=storage&e=publish", http.StatusSeeOther)
 		return
 	}
-	d.sessions.SetServers(next)
+	d.sessions.SetServers(sess.Token, next)
 	d.invalidateCache()
 	http.Redirect(w, r, "/settings?p=storage", http.StatusSeeOther)
 }
@@ -115,7 +115,7 @@ func (d *Dashboard) EditServers(w http.ResponseWriter, r *http.Request) {
 // kind:10002. The event goes to the current relays first (so a removed relay
 // still receives the update) before the session switches to the new set.
 func (d *Dashboard) EditRelays(w http.ResponseWriter, r *http.Request) {
-	sess := d.sessions.Current()
+	sess := d.sessions.ForRequest(r)
 	if sess == nil || sess.Signer == nil {
 		http.Redirect(w, r, "/settings?p=relays", http.StatusSeeOther)
 		return
@@ -130,6 +130,6 @@ func (d *Dashboard) EditRelays(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/settings?p=relays&e=publish", http.StatusSeeOther)
 		return
 	}
-	d.sessions.SetRelays(next)
+	d.sessions.SetRelays(sess.Token, next)
 	http.Redirect(w, r, "/settings?p=relays", http.StatusSeeOther)
 }

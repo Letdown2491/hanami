@@ -27,7 +27,7 @@ type durabilityData struct {
 // Durability renders the durability panel. When a HEAD-verified scrub has run,
 // it shows those (accurate) numbers; otherwise the /list-derived estimate.
 func (d *Dashboard) Durability(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSession(w)
+	sess, ok := d.requireSession(w, r)
 	if !ok {
 		return
 	}
@@ -37,7 +37,7 @@ func (d *Dashboard) Durability(w http.ResponseWriter, r *http.Request) {
 // Repair starts a background HEAD-verified scrub + repair (single-flight) and
 // immediately re-renders the panel, which then polls for progress.
 func (d *Dashboard) Repair(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSigner(w, "repair")
+	sess, ok := d.requireSigner(w, r, "repair")
 	if !ok {
 		return
 	}

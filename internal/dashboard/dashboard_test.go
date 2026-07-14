@@ -22,8 +22,9 @@ import (
 // request auth gate (ForRequest / the authed wrapper) that production requests
 // carry. Handler-level tests that call handlers directly don't need it.
 func authReq(d *Dashboard, r *http.Request) *http.Request {
-	if tok := d.sessions.Token(); tok != "" {
-		r.AddCookie(&http.Cookie{Name: session.CookieName, Value: tok})
+	// Tests establish a single session; bind the request to it.
+	if ss := d.sessions.Sessions(); len(ss) > 0 {
+		r.AddCookie(&http.Cookie{Name: session.CookieName, Value: ss[0].Token})
 	}
 	return r
 }
@@ -49,7 +50,7 @@ func TestSignInPageWhenSignedOut(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Header.Set("Accept", "text/html")
-	Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}), d).ServeHTTP(rec, req)
+	Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}), d).ServeHTTP(rec, authReq(d, req))
 
 	body := rec.Body.String()
 	for _, want := range []string{"hanami", "Sign in with Nostr", "bunker://", "/nip07", "members"} {
@@ -79,7 +80,7 @@ func TestLibraryViewWhenSignedIn(t *testing.T) {
 
 	// Sign in read-only (stub discoverer → no remote servers).
 	npub, _ := nip19.EncodePublicKey(pk)
-	if err := sessions.ConnectReadOnly(ctx, npub); err != nil {
+	if _, err := sessions.ConnectReadOnly(ctx, npub); err != nil {
 		t.Fatal(err)
 	}
 
@@ -113,12 +114,12 @@ func TestViewModalRendersDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	npub, _ := nip19.EncodePublicKey(pk)
-	if err := sessions.ConnectReadOnly(ctx, npub); err != nil {
+	if _, err := sessions.ConnectReadOnly(ctx, npub); err != nil {
 		t.Fatal(err)
 	}
 
 	rec := httptest.NewRecorder()
-	d.View(rec, httptest.NewRequest(http.MethodGet, "/view?sha="+sha, nil))
+	d.View(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/view?sha="+sha, nil)))
 
 	got := rec.Body.String()
 	// service_url is loopback (localhost:8787), so the built-in "This server"
@@ -154,12 +155,12 @@ func TestViewLocationUsesPublicServiceURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	npub, _ := nip19.EncodePublicKey(pk)
-	if err := sessions.ConnectReadOnly(ctx, npub); err != nil {
+	if _, err := sessions.ConnectReadOnly(ctx, npub); err != nil {
 		t.Fatal(err)
 	}
 
 	rec := httptest.NewRecorder()
-	d.View(rec, httptest.NewRequest(http.MethodGet, "/view?sha="+sha, nil))
+	d.View(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/view?sha="+sha, nil)))
 	got := rec.Body.String()
 	if !strings.Contains(got, "https://files.example.com/"+sha) {
 		t.Errorf("public service_url not used for the This server link\n%s", got)
@@ -174,14 +175,15 @@ func TestLogoutClearsSession(t *testing.T) {
 	d, _ := testDash(t, sessions)
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
-	_ = sessions.ConnectReadOnly(context.Background(), npub)
-	if sessions.Current() == nil {
+	_, _ = sessions.ConnectReadOnly(context.Background(), npub)
+	if len(sessions.Sessions()) == 0 {
 		t.Fatal("expected a session")
 	}
 
+	// Logout resolves which session to end from the request's cookie.
 	rec := httptest.NewRecorder()
-	d.Logout(rec, httptest.NewRequest(http.MethodPost, "/logout", nil))
-	if sessions.Current() != nil {
+	d.Logout(rec, authReq(d, httptest.NewRequest(http.MethodPost, "/logout", nil)))
+	if len(sessions.Sessions()) != 0 {
 		t.Error("logout should clear the session")
 	}
 	if rec.Code != http.StatusSeeOther {
@@ -191,11 +193,11 @@ func TestLogoutClearsSession(t *testing.T) {
 	// GET must not mutate, it's CSRF-triggerable via <img src>.
 	sessions.Adopt(&session.Session{Pubkey: pk})
 	rec = httptest.NewRecorder()
-	d.Logout(rec, httptest.NewRequest(http.MethodGet, "/logout", nil))
+	d.Logout(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/logout", nil)))
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Errorf("GET logout status = %d, want 405", rec.Code)
 	}
-	if sessions.Current() == nil {
+	if len(sessions.Sessions()) == 0 {
 		t.Error("GET logout must not clear the session")
 	}
 }
@@ -209,13 +211,13 @@ func TestWrapRoutingIntact(t *testing.T) {
 	h := Wrap(relay, d)
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/deadbeef", nil))
+	h.ServeHTTP(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/deadbeef", nil)))
 	if !reached {
 		t.Error("blob path should pass through to the relay")
 	}
 
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/helm.js", nil))
+	h.ServeHTTP(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/helm.js", nil)))
 	if rec.Code != 200 || !strings.Contains(rec.Header().Get("content-type"), "javascript") {
 		t.Errorf("helm.js not served: code=%d", rec.Code)
 	}

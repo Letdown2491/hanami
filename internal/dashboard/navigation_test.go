@@ -36,14 +36,14 @@ func TestFolderDrillDown(t *testing.T) {
 		}
 	}
 
-	d.WithHydrator(func(ctx context.Context, relays []string, pubkey string, dec privatelist.DecryptFunc) ([]folders.Folder, privatelist.PrivateList) {
+	d.WithHydrator(func(ctx context.Context, relays []string, pubkey string, dec privatelist.DecryptFunc, passKey []byte) ([]folders.Folder, privatelist.PrivateList) {
 		return []folders.Folder{
 			{Path: "music", Name: "Music", SHAs: []string{shaA}, Visibility: "public"},
 		}, privatelist.PrivateList{}
 	})
 
 	npub, _ := nip19.EncodePublicKey(pk)
-	if err := sessions.ConnectReadOnly(ctx, npub); err != nil {
+	if _, err := sessions.ConnectReadOnly(ctx, npub); err != nil {
 		t.Fatal(err)
 	}
 

@@ -6,10 +6,10 @@ import (
 	"hanami/internal/session"
 )
 
-// requireSession returns the current session, or writes a 403 ("sign in first")
-// and reports false, the standard read-path guard.
-func (d *Dashboard) requireSession(w http.ResponseWriter) (*session.Session, bool) {
-	sess := d.sessions.Current()
+// requireSession returns the session bound to the request's cookie, or writes a
+// 403 ("sign in first") and reports false, the standard read-path guard.
+func (d *Dashboard) requireSession(w http.ResponseWriter, r *http.Request) (*session.Session, bool) {
+	sess := d.sessions.ForRequest(r)
 	if sess == nil {
 		http.Error(w, "sign in first", http.StatusForbidden)
 		return nil, false
@@ -29,11 +29,11 @@ func requirePost(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// requireSigner returns the current session only when it can sign (a bunker),
+// requireSigner returns the request's session only when it can sign (a bunker),
 // otherwise writes a 403 naming the action ("sign in with a bunker to <verb>")
 // and reports false, the standard write-path guard.
-func (d *Dashboard) requireSigner(w http.ResponseWriter, verb string) (*session.Session, bool) {
-	sess := d.sessions.Current()
+func (d *Dashboard) requireSigner(w http.ResponseWriter, r *http.Request, verb string) (*session.Session, bool) {
+	sess := d.sessions.ForRequest(r)
 	if sess == nil || sess.Signer == nil {
 		http.Error(w, "sign in with a bunker to "+verb, http.StatusForbidden)
 		return nil, false

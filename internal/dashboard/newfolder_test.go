@@ -20,7 +20,7 @@ func TestNewFolderModalRenders(t *testing.T) {
 	d.WithHydrator(stubFolders())
 
 	rec := httptest.NewRecorder()
-	d.NewFolder(rec, httptest.NewRequest(http.MethodGet, "/folder/new?path=Images", nil))
+	d.NewFolder(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/folder/new?path=Images", nil)))
 	body := rec.Body.String()
 	for _, want := range []string{`name="name"`, "/app/folder-new", "Images", `name="path" value="Images"`} {
 		if !strings.Contains(body, want) {
@@ -39,7 +39,7 @@ func TestNewFolderApplyValidation(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/app/folder-new", strings.NewReader(form))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		rec := httptest.NewRecorder()
-		d.NewFolderApply(rec, req)
+		d.NewFolderApply(rec, authReq(d, req))
 		return rec.Body.String()
 	}
 	if !strings.Contains(post("name=&path="), "name") {
@@ -63,7 +63,7 @@ func TestDeleteFolderBadIDAndMissing(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/app/folder-delete", strings.NewReader("id=nope"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
-	d.DeleteFolder(rec, req)
+	d.DeleteFolder(rec, authReq(d, req))
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("bad id = %d, want 400", rec.Code)
 	}
@@ -72,7 +72,7 @@ func TestDeleteFolderBadIDAndMissing(t *testing.T) {
 	req2 := httptest.NewRequest(http.MethodPost, "/app/folder-delete", strings.NewReader("id="+folders.FolderPrefix+"Ghost&back=/"))
 	req2.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec2 := httptest.NewRecorder()
-	d.DeleteFolder(rec2, req2)
+	d.DeleteFolder(rec2, authReq(d, req2))
 	if rec2.Header().Get("H-Redirect") == "" {
 		t.Error("deleting an absent folder should still redirect cleanly")
 	}

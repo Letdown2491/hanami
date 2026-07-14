@@ -113,9 +113,9 @@ func (d *Dashboard) NIP07Verify(w http.ResponseWriter, r *http.Request) {
 	if !d.ownerOK(w, pk) {
 		return
 	}
-	d.sessions.ConnectNIP07(r.Context(), pk)
-	d.setSessionCookie(w, r, d.sessions.Token())
-	d.sessions.WaitDiscoveryFor(8 * time.Second)
+	tok := d.sessions.ConnectNIP07(r.Context(), pk)
+	d.setSessionCookie(w, r, tok)
+	d.sessions.WaitDiscoveryFor(tok, 8*time.Second)
 	redirectHelm(w, "/")
 }
 

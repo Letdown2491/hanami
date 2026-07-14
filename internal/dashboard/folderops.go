@@ -60,7 +60,7 @@ type renameData struct {
 // docs/private-files.md), so renaming works whether or not the file is in a
 // folder, and is always a Nostr metadata edit, never a re-upload.
 func (d *Dashboard) Rename(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSigner(w, "rename")
+	sess, ok := d.requireSigner(w, r, "rename")
 	if !ok {
 		return
 	}
@@ -98,7 +98,7 @@ func (d *Dashboard) Rename(w http.ResponseWriter, r *http.Request) {
 // file it replaces the kind:30065 event (the canonical name) and keeps any
 // folder-hint names in sync as the legacy fallback. Works for loose files.
 func (d *Dashboard) RenameApply(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSigner(w, "rename")
+	sess, ok := d.requireSigner(w, r, "rename")
 	if !ok {
 		return
 	}
@@ -237,7 +237,7 @@ func sourceLabel(fs []folders.Folder, from string) string {
 // Move renders the move modal: a list of the user's folders to file the blob
 // into. Moving is add-to-target (+ remove-from-source), all as folder-list edits.
 func (d *Dashboard) Move(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSigner(w, "move files")
+	sess, ok := d.requireSigner(w, r, "move files")
 	if !ok {
 		return
 	}
@@ -269,7 +269,7 @@ func (d *Dashboard) Move(w http.ResponseWriter, r *http.Request) {
 // MoveApply adds the blob to the target folder, removes it from the source
 // folder (when the move originated inside one), republishes both, and refreshes.
 func (d *Dashboard) MoveApply(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSigner(w, "move files")
+	sess, ok := d.requireSigner(w, r, "move files")
 	if !ok {
 		return
 	}

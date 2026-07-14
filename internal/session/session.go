@@ -1,8 +1,11 @@
-// Package session holds hanami's single-user sign-in state, the one in-memory
-// session the daemon serves (matching the TypeScript daemon's model: one user,
-// no cookies). A session is either read-only (an npub, no signer) or signing
-// (a NIP-46 bunker). On connect it discovers the user's Blossom servers so the
-// library can be assembled across them.
+// Package session holds hanami's sign-in state: a set of in-memory sessions the
+// daemon serves, one per signed-in browser, keyed by an opaque cookie token. A
+// session is either read-only (an npub, no signer) or signing (a NIP-46 bunker
+// or a NIP-07 browser bridge). On connect it discovers the user's Blossom
+// servers so the library can be assembled across them.
+//
+// Multiple sessions can be live at once (multi-member): every accessor is keyed
+// by the request's cookie, so concurrent users never see each other's state.
 //
 // Discovery is injected as a Discoverer so the networked relay lookup can be
 // stubbed in tests; production wires it to the real NIP-65 / kind-10063 lookup.
@@ -11,7 +14,6 @@ package session
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
 	"net/http"
@@ -24,12 +26,12 @@ import (
 	"hanami/internal/signer"
 )
 
-// CookieName is the session cookie that binds a browser to the active session.
-// The daemon holds one session; the cookie proves the request is from the browser
-// that signed in (so reaching the port isn't, by itself, authentication).
+// CookieName is the session cookie that binds a browser to its session. Reaching
+// the port is not, by itself, authentication; the cookie's token is.
 const CookieName = "hanami_session"
 
-// newToken mints a random opaque session token.
+// newToken mints a random opaque session token (256-bit, unguessable, so a map
+// lookup by the token is a safe authentication check).
 func newToken() string {
 	b := make([]byte, 32)
 	_, _ = rand.Read(b)
@@ -39,7 +41,7 @@ func newToken() string {
 // Discoverer resolves a pubkey's Blossom servers and relays (networked).
 type Discoverer func(ctx context.Context, pubkey string) (servers, relays []string)
 
-// Session is the active sign-in.
+// Session is one active sign-in.
 type Session struct {
 	Pubkey  string
 	Signer  signer.Signer // nil for read-only npub sign-in
@@ -52,13 +54,19 @@ type Session struct {
 // CanUpload reports whether the session can sign (i.e. is not read-only).
 func (s *Session) CanUpload() bool { return s != nil && s.Signer != nil }
 
-// Manager owns the single current session.
+// entry is one live session plus the bookkeeping the Manager keeps for it.
+type entry struct {
+	sess      *Session
+	persisted *Persisted    // nil when the session isn't persistable (Adopt / local key)
+	discovery chan struct{} // closed when this session's latest background discovery finishes
+}
+
+// Manager owns the set of live sessions, keyed by cookie token.
 type Manager struct {
 	mu            sync.RWMutex
-	current       *Session
+	sessions      map[string]*entry
 	discover      Discoverer
 	persist       *FileStore                    // optional
-	discoveryDone chan struct{}                 // closed when the latest background discovery finishes
 	browserSigner func(pubkey string) SignerAny // builds a NIP-07 browser-bridge signer (optional)
 }
 
@@ -84,102 +92,128 @@ func (m *Manager) newBrowserSigner(pubkey string) signer.Signer {
 
 // NewManager builds a Manager with the given (networked) discoverer.
 func NewManager(discover Discoverer) *Manager {
-	return &Manager{discover: discover}
+	return &Manager{sessions: map[string]*entry{}, discover: discover}
 }
 
-// WithPersistence enables saving/restoring the session to disk.
+// WithPersistence enables saving/restoring sessions to disk.
 func (m *Manager) WithPersistence(fs *FileStore) *Manager {
 	m.persist = fs
 	return m
 }
 
-func (m *Manager) save(p Persisted) {
-	if m.persist != nil {
-		_ = m.persist.Save(p)
-	}
-}
-
-// Current returns a snapshot of the active session, or nil. It's a copy so
-// callers can read Servers/Relays safely while background discovery updates them.
-func (m *Manager) Current() *Session {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	if m.current == nil {
+// snapshot copies a session so callers read Servers/Relays/PassKey safely while
+// background discovery mutates the live one.
+func snapshot(s *Session) *Session {
+	if s == nil {
 		return nil
 	}
-	cp := *m.current
-	cp.Servers = append([]string(nil), m.current.Servers...)
-	cp.Relays = append([]string(nil), m.current.Relays...)
-	cp.PassKey = append([]byte(nil), m.current.PassKey...)
+	cp := *s
+	cp.Servers = append([]string(nil), s.Servers...)
+	cp.Relays = append([]string(nil), s.Relays...)
+	cp.PassKey = append([]byte(nil), s.PassKey...)
 	return &cp
 }
 
-// ForRequest returns a snapshot of the active session only when r carries the
-// matching session cookie, the per-request authentication gate. A missing or
-// mismatched cookie yields nil, even though a session exists server-side.
+// ForRequest resolves the session bound to r's cookie, or nil. This is the
+// per-request authentication gate: a missing or unknown cookie yields nil even
+// though other sessions exist server-side.
 func (m *Manager) ForRequest(r *http.Request) *Session {
 	c, err := r.Cookie(CookieName)
 	if err != nil || c.Value == "" {
 		return nil
 	}
 	m.mu.RLock()
-	tok := ""
-	if m.current != nil {
-		tok = m.current.Token
+	defer m.mu.RUnlock()
+	if e := m.sessions[c.Value]; e != nil {
+		return snapshot(e.sess)
 	}
-	m.mu.RUnlock()
-	if tok == "" || subtle.ConstantTimeCompare([]byte(c.Value), []byte(tok)) != 1 {
-		return nil
-	}
-	return m.Current()
+	return nil
 }
 
-// Token returns the current session's cookie token (for the sign-in handler to
-// set the cookie). Empty when there's no session.
-func (m *Manager) Token() string {
+// Session returns a snapshot of the session with the given token, or nil. Used
+// right after a connect (before the cookie is set) to inspect the new session.
+func (m *Manager) Session(token string) *Session {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if m.current == nil {
-		return ""
+	if e := m.sessions[token]; e != nil {
+		return snapshot(e.sess)
 	}
-	return m.current.Token
+	return nil
 }
 
-// SetPassKey caches the derived passphrase key on the current session (in memory
-// only; cleared on disconnect). No-op if there's no session.
-func (m *Manager) SetPassKey(key []byte) {
+// Sessions returns a snapshot of every live session, for background jobs that
+// act on all signed-in users (e.g. the durability scrub).
+func (m *Manager) Sessions() []*Session {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]*Session, 0, len(m.sessions))
+	for _, e := range m.sessions {
+		out = append(out, snapshot(e.sess))
+	}
+	return out
+}
+
+// SetPassKey caches the derived passphrase key on one session (in memory only;
+// cleared on disconnect). No-op if the token is unknown.
+func (m *Manager) SetPassKey(token string, key []byte) {
 	m.mu.Lock()
-	if m.current != nil {
-		m.current.PassKey = key
+	if e := m.sessions[token]; e != nil {
+		e.sess.PassKey = key
 	}
 	m.mu.Unlock()
 }
 
-// SetServers replaces the current session's Blossom server list (after the user
-// edits + republishes their kind:10063). No-op without a session.
-func (m *Manager) SetServers(servers []string) {
+// SetServers replaces one session's Blossom server list (after the user edits +
+// republishes their kind:10063).
+func (m *Manager) SetServers(token string, servers []string) {
 	m.mu.Lock()
-	if m.current != nil {
-		m.current.Servers = append([]string(nil), servers...)
+	if e := m.sessions[token]; e != nil {
+		e.sess.Servers = append([]string(nil), servers...)
 	}
 	m.mu.Unlock()
 }
 
-// SetRelays replaces the current session's relay list (after a kind:10002 edit).
-func (m *Manager) SetRelays(relays []string) {
+// SetRelays replaces one session's relay list (after a kind:10002 edit).
+func (m *Manager) SetRelays(token string, relays []string) {
 	m.mu.Lock()
-	if m.current != nil {
-		m.current.Relays = append([]string(nil), relays...)
+	if e := m.sessions[token]; e != nil {
+		e.sess.Relays = append([]string(nil), relays...)
 	}
 	m.mu.Unlock()
 }
 
-// discoverAsync resolves the pubkey's servers in the background and folds them
-// into the current session, so sign-in and startup never block on relays.
-func (m *Manager) discoverAsync(pubkey string) {
+// install adds a session to the set. p is its persistable form, or nil.
+func (m *Manager) install(s *Session, p *Persisted) {
+	m.mu.Lock()
+	m.sessions[s.Token] = &entry{sess: s, persisted: p}
+	m.mu.Unlock()
+}
+
+// saveAll writes every persistable session to disk (the whole set, so an add or
+// remove is reflected atomically).
+func (m *Manager) saveAll() {
+	if m.persist == nil {
+		return
+	}
+	m.mu.RLock()
+	ps := make([]Persisted, 0, len(m.sessions))
+	for _, e := range m.sessions {
+		if e.persisted != nil {
+			ps = append(ps, *e.persisted)
+		}
+	}
+	m.mu.RUnlock()
+	_ = m.persist.SaveAll(ps)
+}
+
+// discoverAsync resolves the token's pubkey servers in the background and folds
+// them into that session, so sign-in and startup never block on relays.
+func (m *Manager) discoverAsync(token, pubkey string) {
 	done := make(chan struct{})
 	m.mu.Lock()
-	m.discoveryDone = done
+	if e := m.sessions[token]; e != nil {
+		e.discovery = done
+	}
 	m.mu.Unlock()
 	go func() {
 		defer close(done)
@@ -187,31 +221,37 @@ func (m *Manager) discoverAsync(pubkey string) {
 		// the discoverer bounds its own time.
 		servers, relays := m.discover(context.Background(), pubkey)
 		m.mu.Lock()
-		if m.current != nil && m.current.Pubkey == pubkey {
-			m.current.Servers = servers
-			m.current.Relays = relays
+		if e := m.sessions[token]; e != nil && e.sess.Pubkey == pubkey {
+			e.sess.Servers = servers
+			e.sess.Relays = relays
 		}
 		m.mu.Unlock()
 	}()
 }
 
-// WaitDiscovery blocks until the in-flight background discovery finishes. Mainly
-// for tests and for callers that want a fully-resolved view before rendering.
-func (m *Manager) WaitDiscovery() {
+// WaitDiscovery blocks until the token's in-flight background discovery finishes.
+// Mainly for tests and callers that want a fully-resolved view before rendering.
+func (m *Manager) WaitDiscovery(token string) {
 	m.mu.RLock()
-	ch := m.discoveryDone
+	var ch chan struct{}
+	if e := m.sessions[token]; e != nil {
+		ch = e.discovery
+	}
 	m.mu.RUnlock()
 	if ch != nil {
 		<-ch
 	}
 }
 
-// WaitDiscoveryFor waits up to d for background discovery to finish, then
-// proceeds regardless. Used on sign-in so the library lands populated for
+// WaitDiscoveryFor waits up to d for the token's background discovery to finish,
+// then proceeds regardless. Used on sign-in so the library lands populated for
 // reachable relays without hanging forever on dead ones.
-func (m *Manager) WaitDiscoveryFor(d time.Duration) {
+func (m *Manager) WaitDiscoveryFor(token string, d time.Duration) {
 	m.mu.RLock()
-	ch := m.discoveryDone
+	var ch chan struct{}
+	if e := m.sessions[token]; e != nil {
+		ch = e.discovery
+	}
 	m.mu.RUnlock()
 	if ch == nil {
 		return
@@ -222,124 +262,125 @@ func (m *Manager) WaitDiscoveryFor(d time.Duration) {
 	}
 }
 
-// Resync re-runs discovery for the current session (a manual refresh), blocking
-// up to d for it to complete.
-func (m *Manager) Resync(d time.Duration) {
+// Resync re-runs discovery for one session (a manual refresh), blocking up to d.
+func (m *Manager) Resync(token string, d time.Duration) {
 	m.mu.RLock()
-	s := m.current
+	pubkey := ""
+	if e := m.sessions[token]; e != nil {
+		pubkey = e.sess.Pubkey
+	}
 	m.mu.RUnlock()
-	if s == nil {
+	if pubkey == "" {
 		return
 	}
-	m.discoverAsync(s.Pubkey)
-	m.WaitDiscoveryFor(d)
+	m.discoverAsync(token, pubkey)
+	m.WaitDiscoveryFor(token, d)
 }
 
 // ConnectReadOnly signs in read-only from an npub: no signer, just a pubkey to
-// browse (proves discovery + listing without any signing capability).
-func (m *Manager) ConnectReadOnly(ctx context.Context, npub string) error {
+// browse. Returns the new session's cookie token.
+func (m *Manager) ConnectReadOnly(ctx context.Context, npub string) (string, error) {
 	prefix, value, err := nip19.Decode(npub)
 	if err != nil || prefix != "npub" {
-		return fmt.Errorf("not a valid npub: %w", err)
+		return "", fmt.Errorf("not a valid npub: %w", err)
 	}
 	pubkey, _ := value.(string)
 	tok := newToken()
-	m.set(&Session{Pubkey: pubkey, Token: tok})
-	m.save(Persisted{Kind: "npub", Pubkey: pubkey, Token: tok})
-	m.discoverAsync(pubkey) // servers resolve in the background
-	return nil
+	m.install(&Session{Pubkey: pubkey, Token: tok}, &Persisted{Kind: "npub", Pubkey: pubkey, Token: tok})
+	m.saveAll()
+	m.discoverAsync(tok, pubkey)
+	return tok, nil
 }
 
 // ConnectNIP07 signs in an authenticated identity from a verified NIP-98 event.
-// There is no server-side signer (the key lives in the browser extension), so
-// signing operations are done client-side; local built-in-server management
-// works via the member check.
-func (m *Manager) ConnectNIP07(ctx context.Context, pubkey string) {
+// The key lives in the browser extension (signing is client-side via the bridge).
+// Returns the new session's cookie token.
+func (m *Manager) ConnectNIP07(ctx context.Context, pubkey string) string {
 	tok := newToken()
-	m.set(&Session{Pubkey: pubkey, Signer: m.newBrowserSigner(pubkey), Token: tok})
-	m.save(Persisted{Kind: "nip07", Pubkey: pubkey, Token: tok})
-	m.discoverAsync(pubkey)
+	m.install(&Session{Pubkey: pubkey, Signer: m.newBrowserSigner(pubkey), Token: tok},
+		&Persisted{Kind: "nip07", Pubkey: pubkey, Token: tok})
+	m.saveAll()
+	m.discoverAsync(tok, pubkey)
+	return tok
 }
 
 // ConnectBunker signs in with a NIP-46 bunker (full signing). clientSecretHex is
-// an ephemeral client key; pool carries the encrypted RPC traffic.
-func (m *Manager) ConnectBunker(ctx context.Context, clientSecretHex, bunkerURL string, pool *nostr.SimplePool) error {
+// an ephemeral client key; pool carries the encrypted RPC traffic. Returns the
+// new session's cookie token.
+func (m *Manager) ConnectBunker(ctx context.Context, clientSecretHex, bunkerURL string, pool *nostr.SimplePool) (string, error) {
 	bs, err := signer.ConnectBunker(ctx, clientSecretHex, bunkerURL, pool)
 	if err != nil {
-		return err
+		return "", err
 	}
 	tok := newToken()
-	m.set(&Session{Pubkey: bs.PublicKey(), Signer: bs, Token: tok})
-	m.save(Persisted{
+	m.install(&Session{Pubkey: bs.PublicKey(), Signer: bs, Token: tok}, &Persisted{
 		Kind:            "bunker",
 		Pubkey:          bs.PublicKey(),
 		ClientSecretHex: clientSecretHex,
 		BunkerURL:       bunkerURL,
 		Token:           tok,
 	})
-	m.discoverAsync(bs.PublicKey())
-	return nil
+	m.saveAll()
+	m.discoverAsync(tok, bs.PublicKey())
+	return tok, nil
 }
 
-// Restore rebuilds the session from disk on startup: a bunker session
-// reconnects without re-approval; a read-only session re-resolves its servers.
-// A restore failure clears the stale persisted state and returns the error.
+// Restore rebuilds sessions from disk on startup: bunker sessions reconnect
+// without re-approval. Returns the first reconnect error (if any); failed and
+// legacy entries are dropped from disk.
 func (m *Manager) Restore(ctx context.Context, pool *nostr.SimplePool) error {
 	if m.persist == nil {
 		return nil
 	}
-	p, err := m.persist.Load()
-	if err != nil || p == nil {
+	all, err := m.persist.LoadAll()
+	if err != nil {
 		return err
 	}
-	switch p.Kind {
-	case "nip07": // authenticated identity (client-side signer)
-		if !nostr.IsValidPublicKey(p.Pubkey) {
-			_ = m.persist.Clear()
-			return fmt.Errorf("persisted pubkey is invalid")
+	var firstErr error
+	for _, p := range all {
+		pp := p
+		switch p.Kind {
+		case "nip07": // authenticated identity (client-side signer)
+			if !nostr.IsValidPublicKey(p.Pubkey) {
+				continue
+			}
+			m.install(&Session{Pubkey: p.Pubkey, Signer: m.newBrowserSigner(p.Pubkey), Token: p.Token}, &pp)
+			m.discoverAsync(p.Token, p.Pubkey)
+		case "npub":
+			// Legacy read-only sessions are no longer supported: drop them so the
+			// user signs in with a real signer instead of being trapped signer-less.
+			continue
+		case "bunker":
+			bs, rErr := signer.RestoreBunker(ctx, p.ClientSecretHex, p.BunkerURL, pool)
+			if rErr != nil {
+				if firstErr == nil {
+					firstErr = rErr
+				}
+				continue
+			}
+			m.install(&Session{Pubkey: bs.PublicKey(), Signer: bs, Token: p.Token}, &pp)
+			m.discoverAsync(p.Token, bs.PublicKey())
 		}
-		m.set(&Session{Pubkey: p.Pubkey, Signer: m.newBrowserSigner(p.Pubkey), Token: p.Token})
-		m.discoverAsync(p.Pubkey)
-		return nil
-	case "npub":
-		// Legacy read-only sessions are no longer supported, clear it so the
-		// user signs in with a real signer (bunker/NIP-07) instead of being
-		// trapped signer-less (which makes every authed /list fail).
-		_ = m.persist.Clear()
-		return nil
-	case "bunker":
-		bs, rErr := signer.RestoreBunker(ctx, p.ClientSecretHex, p.BunkerURL, pool)
-		if rErr != nil {
-			_ = m.persist.Clear()
-			return rErr
-		}
-		m.set(&Session{Pubkey: bs.PublicKey(), Signer: bs, Token: p.Token})
-		m.discoverAsync(bs.PublicKey())
-		return nil
 	}
-	return nil
+	m.saveAll() // prune dropped/failed entries from disk
+	return firstErr
 }
 
-// Adopt installs a pre-built session directly. Used for a local-key sign-in
-// (an operator whose daemon holds its own key rather than a bunker) and in tests.
-// A token is minted if the caller didn't set one, so the session is cookie-usable.
-func (m *Manager) Adopt(s *Session) {
-	if s != nil && s.Token == "" {
+// Adopt installs a pre-built session directly (a local-key sign-in whose daemon
+// holds its own key, and tests). A token is minted if unset. Returns the token.
+// Adopted sessions are not persisted.
+func (m *Manager) Adopt(s *Session) string {
+	if s.Token == "" {
 		s.Token = newToken()
 	}
-	m.set(s)
+	m.install(s, nil)
+	return s.Token
 }
 
-// Disconnect clears the session and any persisted state.
-func (m *Manager) Disconnect() {
-	m.set(nil)
-	if m.persist != nil {
-		_ = m.persist.Clear()
-	}
-}
-
-func (m *Manager) set(s *Session) {
+// Disconnect removes one session (by cookie token) and updates persisted state.
+func (m *Manager) Disconnect(token string) {
 	m.mu.Lock()
-	m.current = s
+	delete(m.sessions, token)
 	m.mu.Unlock()
+	m.saveAll()
 }

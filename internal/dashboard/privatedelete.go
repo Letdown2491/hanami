@@ -16,7 +16,7 @@ import (
 // from the servers that held it. The list is rewritten first, so a failed blob
 // delete only orphans ciphertext rather than leaving a dangling reference.
 func (d *Dashboard) DeletePrivate(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSigner(w, "delete private files")
+	sess, ok := d.requireSigner(w, r, "delete private files")
 	if !ok {
 		return
 	}

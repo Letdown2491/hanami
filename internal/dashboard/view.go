@@ -20,7 +20,7 @@ func (d *Dashboard) Blank(w http.ResponseWriter, r *http.Request) { w.WriteHeade
 // Range support, so the browser never contacts a remote host. Used for the
 // modal media preview and for click-to-open.
 func (d *Dashboard) Blob(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSession(w)
+	sess, ok := d.requireSession(w, r)
 	if !ok {
 		return
 	}
@@ -84,7 +84,7 @@ func safeContentType(data []byte) (ctype string, attachment bool) {
 // Download serves a blob as an attachment named by its real filename (from the
 // folder hints) rather than the bare sha.
 func (d *Dashboard) Download(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSession(w)
+	sess, ok := d.requireSession(w, r)
 	if !ok {
 		return
 	}
@@ -194,7 +194,7 @@ func isLoopbackHost(hostport string) bool {
 // View renders the file-details modal fragment (metadata + media preview),
 // swapped into #modal by helm. Pure hypermedia, the × and backdrop clear it.
 func (d *Dashboard) View(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSession(w)
+	sess, ok := d.requireSession(w, r)
 	if !ok {
 		return
 	}

@@ -30,7 +30,7 @@ func (d *Dashboard) avatarPath(pk, ver string) string {
 // or it can't be fetched/decoded, a deterministic identicon is served instead,
 // so the header chip always renders something.
 func (d *Dashboard) Avatar(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSession(w)
+	sess, ok := d.requireSession(w, r)
 	if !ok {
 		return
 	}

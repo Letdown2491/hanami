@@ -66,7 +66,7 @@ type sortDef struct{ Key, Label string }
 
 // SetRedundancy updates the runtime redundancy target from the settings form.
 func (d *Dashboard) SetRedundancy(w http.ResponseWriter, r *http.Request) {
-	if sess := d.sessions.Current(); sess == nil {
+	if sess := d.sessions.ForRequest(r); sess == nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
@@ -79,7 +79,7 @@ func (d *Dashboard) SetRedundancy(w http.ResponseWriter, r *http.Request) {
 // ServeSettings shows the signed-in user's discovered relays + Blossom servers
 // and the server's own configuration, so discovery is visible and diagnosable.
 func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
-	sess := d.sessions.Current()
+	sess := d.sessions.ForRequest(r)
 	if sess == nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return

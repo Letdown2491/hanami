@@ -94,8 +94,8 @@ func main() {
 	// session reconnects without re-approval; failures clear the stale state.
 	if err := sessions.Restore(context.Background(), pool); err != nil {
 		log.Printf("session restore failed (signed out): %v", err)
-	} else if s := sessions.Current(); s != nil {
-		log.Printf("restored session for %s", s.Pubkey[:12])
+	} else if n := len(sessions.Sessions()); n > 0 {
+		log.Printf("restored %d session(s)", n)
 	}
 
 	relay, _ := server.New(cfg, store)

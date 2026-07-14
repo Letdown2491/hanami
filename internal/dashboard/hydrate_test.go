@@ -24,7 +24,7 @@ func TestLibraryRendersFoldersAndPrivate(t *testing.T) {
 	d, _ := testDash(t, sessions)
 
 	size := int64(42)
-	d.WithHydrator(func(ctx context.Context, relays []string, pubkey string, decrypt privatelist.DecryptFunc) ([]folders.Folder, privatelist.PrivateList) {
+	d.WithHydrator(func(ctx context.Context, relays []string, pubkey string, decrypt privatelist.DecryptFunc, passKey []byte) ([]folders.Folder, privatelist.PrivateList) {
 		return []folders.Folder{
 				{Path: "music", Name: "Music", SHAs: []string{"aa", "bb"}, Visibility: "private"},
 			},
@@ -37,7 +37,7 @@ func TestLibraryRendersFoldersAndPrivate(t *testing.T) {
 
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
-	if err := sessions.ConnectReadOnly(context.Background(), npub); err != nil {
+	if _, err := sessions.ConnectReadOnly(context.Background(), npub); err != nil {
 		t.Fatal(err)
 	}
 
@@ -62,7 +62,7 @@ func TestPrivateViewShowsFolderedFiles(t *testing.T) {
 	d, _ := testDash(t, sessions)
 
 	size := int64(9)
-	d.WithHydrator(func(ctx context.Context, relays []string, pubkey string, decrypt privatelist.DecryptFunc) ([]folders.Folder, privatelist.PrivateList) {
+	d.WithHydrator(func(ctx context.Context, relays []string, pubkey string, decrypt privatelist.DecryptFunc, passKey []byte) ([]folders.Folder, privatelist.PrivateList) {
 		return []folders.Folder{
 				{Path: "Books", Name: "Books", SHAs: []string{"pub1"}},
 			},
@@ -75,7 +75,7 @@ func TestPrivateViewShowsFolderedFiles(t *testing.T) {
 
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
-	if err := sessions.ConnectReadOnly(context.Background(), npub); err != nil {
+	if _, err := sessions.ConnectReadOnly(context.Background(), npub); err != nil {
 		t.Fatal(err)
 	}
 
@@ -100,12 +100,12 @@ func TestPrivateViewShowsFolderedFiles(t *testing.T) {
 func TestClearHrefWellFormedAtRoot(t *testing.T) {
 	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
 	d, _ := testDash(t, sessions)
-	d.WithHydrator(func(context.Context, []string, string, privatelist.DecryptFunc) ([]folders.Folder, privatelist.PrivateList) {
+	d.WithHydrator(func(context.Context, []string, string, privatelist.DecryptFunc, []byte) ([]folders.Folder, privatelist.PrivateList) {
 		return nil, privatelist.PrivateList{}
 	})
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
-	_ = sessions.ConnectReadOnly(context.Background(), npub)
+	_, _ = sessions.ConnectReadOnly(context.Background(), npub)
 
 	rec := httptest.NewRecorder()
 	d.ServeIndex(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/", nil)))
@@ -123,7 +123,7 @@ func TestClearHrefWellFormedAtRoot(t *testing.T) {
 func TestPartialPageOneKeepsFolders(t *testing.T) {
 	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
 	d, store := testDash(t, sessions)
-	d.WithHydrator(func(context.Context, []string, string, privatelist.DecryptFunc) ([]folders.Folder, privatelist.PrivateList) {
+	d.WithHydrator(func(context.Context, []string, string, privatelist.DecryptFunc, []byte) ([]folders.Folder, privatelist.PrivateList) {
 		return []folders.Folder{{Path: "Music", Name: "Music", SHAs: []string{"aa"}}}, privatelist.PrivateList{}
 	})
 	// a loose file so the grid isn't empty
@@ -132,7 +132,7 @@ func TestPartialPageOneKeepsFolders(t *testing.T) {
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	_ = store.Keep(context.Background(), khatrublossom.BlobDescriptor{SHA256: sha, Size: 1, Type: "text/plain"}, pk)
 	npub, _ := nip19.EncodePublicKey(pk)
-	_ = sessions.ConnectReadOnly(context.Background(), npub)
+	_, _ = sessions.ConnectReadOnly(context.Background(), npub)
 
 	rec := httptest.NewRecorder()
 	d.ServeIndex(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/?partial=1", nil)))

@@ -21,14 +21,15 @@ func TestHydrateCaching(t *testing.T) {
 	d, _ := testDash(t, sessions)
 
 	calls := 0
-	d.WithHydrator(func(ctx context.Context, relays []string, pubkey string, dec privatelist.DecryptFunc) ([]folders.Folder, privatelist.PrivateList) {
+	d.WithHydrator(func(ctx context.Context, relays []string, pubkey string, dec privatelist.DecryptFunc, passKey []byte) ([]folders.Folder, privatelist.PrivateList) {
 		calls++
 		return nil, privatelist.PrivateList{}
 	})
 
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
-	if err := sessions.ConnectReadOnly(context.Background(), npub); err != nil {
+	tok, err := sessions.ConnectReadOnly(context.Background(), npub)
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -46,7 +47,7 @@ func TestHydrateCaching(t *testing.T) {
 	}
 
 	// A passphrase unlock changes the key length → cache invalidated.
-	sessions.SetPassKey([]byte("derivedkey"))
+	sessions.SetPassKey(tok, []byte("derivedkey"))
 	render()
 	if calls != 2 {
 		t.Fatalf("after passphrase unlock, hydrator called %d times, want 2", calls)

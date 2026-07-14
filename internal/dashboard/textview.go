@@ -46,7 +46,7 @@ func isMarkdown(name string) bool {
 // with their per-file key (nsec never involved). Markdown is rendered; everything
 // else is shown as escaped monospace.
 func (d *Dashboard) TextView(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSession(w)
+	sess, ok := d.requireSession(w, r)
 	if !ok {
 		return
 	}

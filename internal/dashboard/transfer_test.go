@@ -34,7 +34,7 @@ func TestCopyPickerRenders(t *testing.T) {
 	sha := seedBlob(t, d, store, memberPK, []byte("copy me"), "text/plain")
 
 	rec := httptest.NewRecorder()
-	d.Copy(rec, httptest.NewRequest(http.MethodGet, "/copy?sha="+sha, nil))
+	d.Copy(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/copy?sha="+sha, nil)))
 	body := rec.Body.String()
 	for _, want := range []string{"Copy", "This server", `type="checkbox"`, "/app/mirror", "has it",
 		`name="refresh"`} { // carries the grid-refresh href through to the mirror result
@@ -49,10 +49,10 @@ func TestCopyRequiresSigner(t *testing.T) {
 	d, _ := testDash(t, sessions)
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
-	_ = sessions.ConnectReadOnly(context.Background(), npub)
+	_, _ = sessions.ConnectReadOnly(context.Background(), npub)
 
 	rec := httptest.NewRecorder()
-	d.Copy(rec, httptest.NewRequest(http.MethodGet, "/copy?sha="+opSha, nil))
+	d.Copy(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/copy?sha="+opSha, nil)))
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("copy without signer = %d, want 403", rec.Code)
 	}

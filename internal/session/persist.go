@@ -34,12 +34,12 @@ type FileStore struct {
 // NewFileStore stores the session at path.
 func NewFileStore(path string) *FileStore { return &FileStore{path: path} }
 
-// Save atomically writes the persisted session.
-func (f *FileStore) Save(p Persisted) error {
+// SaveAll atomically writes the set of persisted sessions as a JSON array.
+func (f *FileStore) SaveAll(ps []Persisted) error {
 	if err := os.MkdirAll(filepath.Dir(f.path), 0o700); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(p, "", "  ")
+	data, err := json.MarshalIndent(ps, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -50,8 +50,10 @@ func (f *FileStore) Save(p Persisted) error {
 	return os.Rename(tmp, f.path)
 }
 
-// Load reads the persisted session, or (nil, nil) if none exists.
-func (f *FileStore) Load() (*Persisted, error) {
+// LoadAll reads the persisted sessions, or (nil, nil) if none exist. It accepts
+// both the current array form and the legacy single-object form (a file written
+// before multi-session), so an existing sign-in survives the upgrade.
+func (f *FileStore) LoadAll() ([]Persisted, error) {
 	data, err := os.ReadFile(f.path)
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -59,11 +61,15 @@ func (f *FileStore) Load() (*Persisted, error) {
 	if err != nil {
 		return nil, err
 	}
-	var p Persisted
-	if err := json.Unmarshal(data, &p); err != nil {
+	var ps []Persisted
+	if err := json.Unmarshal(data, &ps); err == nil {
+		return ps, nil
+	}
+	var one Persisted // legacy single-object format
+	if err := json.Unmarshal(data, &one); err != nil {
 		return nil, err
 	}
-	return &p, nil
+	return []Persisted{one}, nil
 }
 
 // Clear removes the persisted session.

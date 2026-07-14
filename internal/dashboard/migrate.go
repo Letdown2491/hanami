@@ -159,7 +159,7 @@ type migrateData struct {
 
 // MigratePrivate renders the migration panel (polls itself while running).
 func (d *Dashboard) MigratePrivate(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSession(w)
+	sess, ok := d.requireSession(w, r)
 	if !ok {
 		return
 	}
@@ -168,7 +168,7 @@ func (d *Dashboard) MigratePrivate(w http.ResponseWriter, r *http.Request) {
 
 // MigratePrivateRun starts the background migration and re-renders the panel.
 func (d *Dashboard) MigratePrivateRun(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSigner(w, "migrate private files")
+	sess, ok := d.requireSigner(w, r, "migrate private files")
 	if !ok {
 		return
 	}

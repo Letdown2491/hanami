@@ -47,7 +47,7 @@ func (d *Dashboard) thumbPath(sha string) string {
 
 // ClearThumbCache deletes the on-disk thumbnail cache (regenerated on demand).
 func (d *Dashboard) ClearThumbCache(w http.ResponseWriter, r *http.Request) {
-	if d.sessions.Current() == nil {
+	if d.sessions.ForRequest(r) == nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
@@ -60,7 +60,7 @@ func (d *Dashboard) ClearThumbCache(w http.ResponseWriter, r *http.Request) {
 // browser never contacts a remote host (no IP/referrer leak), resizes it, and
 // caches the result on disk. Non-images 415.
 func (d *Dashboard) Thumb(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSession(w)
+	sess, ok := d.requireSession(w, r)
 	if !ok {
 		return
 	}

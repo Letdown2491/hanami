@@ -95,7 +95,7 @@ func TestUploadStoresLocallyAndReplicates(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/app/upload", body)
 	req.Header.Set("Content-Type", ctype)
-	d.Upload(rec, req)
+	d.Upload(rec, authReq(d, req))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("upload status = %d, want 200 (result page)", rec.Code)
@@ -137,7 +137,7 @@ func TestUploadNameOverride(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/app/upload", body)
 	req.Header.Set("Content-Type", ctype)
-	d.Upload(rec, req)
+	d.Upload(rec, authReq(d, req))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -163,7 +163,7 @@ func TestUploadModalRenders(t *testing.T) {
 	d.WithHydrator(stubFolders())
 
 	rec := httptest.NewRecorder()
-	d.UploadModal(rec, httptest.NewRequest(http.MethodGet, "/upload-modal", nil))
+	d.UploadModal(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/upload-modal", nil)))
 	body := rec.Body.String()
 	for _, want := range []string{`type="file"`, `name="name"`, "Store on", "Private", "/app/upload"} {
 		if !strings.Contains(body, want) {
@@ -218,7 +218,7 @@ func TestUploadHonorsTargetSelection(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/app/upload", body)
 	req.Header.Set("Content-Type", ctype)
 	rec := httptest.NewRecorder()
-	d.Upload(rec, req)
+	d.Upload(rec, authReq(d, req))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("upload status = %d", rec.Code)
@@ -254,7 +254,7 @@ func TestUploadRejectsEmptySelection(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/app/upload", body)
 	req.Header.Set("Content-Type", ctype)
 	rec := httptest.NewRecorder()
-	d.Upload(rec, req)
+	d.Upload(rec, authReq(d, req))
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("empty selection = %d, want 400", rec.Code)
 	}
@@ -294,7 +294,7 @@ func TestDeleteRemovesEverywhere(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("H-Request", "true")
 	rec := httptest.NewRecorder()
-	d.Delete(rec, req)
+	d.Delete(rec, authReq(d, req))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("helm delete = %d, want 200", rec.Code)
@@ -314,7 +314,7 @@ func TestDeleteRemovesEverywhere(t *testing.T) {
 	req2 := httptest.NewRequest(http.MethodPost, "/app/delete", bytes.NewBufferString("sha="+sha))
 	req2.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec2 := httptest.NewRecorder()
-	d.Delete(rec2, req2)
+	d.Delete(rec2, authReq(d, req2))
 	if rec2.Code != http.StatusSeeOther {
 		t.Errorf("plain delete = %d, want 303 redirect", rec2.Code)
 	}
@@ -351,7 +351,7 @@ func TestMirrorReplicatesToOtherServer(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/app/mirror", bytes.NewBufferString(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
-	d.Mirror(rec, req)
+	d.Mirror(rec, authReq(d, req))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("mirror status = %d", rec.Code)
@@ -372,7 +372,7 @@ func TestUploadRequiresSession(t *testing.T) {
 	d, _ := testDash(t, sessions) // no session adopted
 	req := httptest.NewRequest(http.MethodPost, "/app/upload", nil)
 	rec := httptest.NewRecorder()
-	d.Upload(rec, req)
+	d.Upload(rec, authReq(d, req))
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("upload without session = %d, want 403", rec.Code)
 	}
@@ -411,7 +411,7 @@ func TestUploadStripsExifByDefault(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/app/upload", body)
 	req.Header.Set("Content-Type", ctype)
 	rec := httptest.NewRecorder()
-	d.Upload(rec, req)
+	d.Upload(rec, authReq(d, req))
 
 	if !localStore.Has(cleanSha) {
 		t.Error("the stored blob should be the stripped (clean) image")

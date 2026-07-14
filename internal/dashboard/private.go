@@ -19,7 +19,7 @@ import (
 // involved. Ports src/blossom/privateBlob.ts. Requires a signing session, since
 // opening the private list needs NIP-44 decryption.
 func (d *Dashboard) PrivateBlob(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSigner(w, "view private files")
+	sess, ok := d.requireSigner(w, r, "view private files")
 	if !ok {
 		return
 	}
@@ -57,7 +57,7 @@ func (d *Dashboard) Unlock(w http.ResponseWriter, r *http.Request) {
 	if !requirePost(w, r) {
 		return
 	}
-	sess, ok := d.requireSession(w)
+	sess, ok := d.requireSession(w, r)
 	if !ok {
 		return
 	}
@@ -83,7 +83,7 @@ func (d *Dashboard) Unlock(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, failURL, http.StatusSeeOther)
 		return
 	}
-	d.sessions.SetPassKey(key)
+	d.sessions.SetPassKey(sess.Token, key)
 	http.Redirect(w, r, back, http.StatusSeeOther)
 }
 

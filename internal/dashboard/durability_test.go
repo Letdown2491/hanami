@@ -93,7 +93,7 @@ func TestRepairMirrorsUnderTarget(t *testing.T) {
 	// 1 copy (url1), target 3 → repair pulls into the built-in store (+1) and
 	// mirrors to the reachable server that lacks it (+1) → 3 copies.
 	it := &library.Item{SHA256: sha, Type: "text/plain", Servers: []string{url1}}
-	if !d.repairOne(ctx, sessions.Current(), it, []string{url1}, []string{url1, url2}, 3) {
+	if !d.repairOne(ctx, sessions.Sessions()[0], it, []string{url1}, []string{url1, url2}, 3) {
 		t.Fatal("repairOne should have added copies")
 	}
 	if !localStore.Has(sha) {
@@ -141,7 +141,7 @@ func TestRepairPreEmptiveOnSunset(t *testing.T) {
 	// Target 2 → repair pulls into the built-in store (+1 durable) and mirrors to
 	// url2 (+1 durable), reaching target without re-pushing to url1.
 	it := &library.Item{SHA256: sha, Type: "text/plain", Servers: nil}
-	if !d.repairOne(ctx, sessions.Current(), it, []string{url1}, []string{url1, url2}, 2) {
+	if !d.repairOne(ctx, sessions.Sessions()[0], it, []string{url1}, []string{url1, url2}, 2) {
 		t.Fatal("repairOne should have added durable copies ahead of the sunset")
 	}
 	if !localStore.Has(sha) {
@@ -160,11 +160,11 @@ func TestRepairRequiresSigner(t *testing.T) {
 	d, _ := testDash(t, sessions)
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
-	_ = sessions.ConnectReadOnly(context.Background(), npub)
+	_, _ = sessions.ConnectReadOnly(context.Background(), npub)
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/app/repair", nil)
-	d.Repair(rec, req)
+	d.Repair(rec, authReq(d, req))
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("repair without signer = %d, want 403", rec.Code)
 	}
@@ -178,10 +178,10 @@ func TestDurabilityPanel(t *testing.T) {
 	// Seed one local-only blob → 1 copy → critical at target 3.
 	_ = seedBlob(t, d, store, pk, []byte("solo"), "text/plain")
 	npub, _ := nip19.EncodePublicKey(pk)
-	_ = sessions.ConnectReadOnly(context.Background(), npub)
+	_, _ = sessions.ConnectReadOnly(context.Background(), npub)
 
 	rec := httptest.NewRecorder()
-	d.Durability(rec, httptest.NewRequest(http.MethodGet, "/durability", nil))
+	d.Durability(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/durability", nil)))
 	body := rec.Body.String()
 	if !strings.Contains(body, "Durability") || !strings.Contains(body, "critical") {
 		t.Errorf("durability panel missing expected content:\n%s", body)

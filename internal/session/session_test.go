@@ -11,24 +11,24 @@ import (
 )
 
 func TestReadOnlyConnectAndDisconnect(t *testing.T) {
-	// Stub discoverer, no network.
 	stubServers := []string{"https://blossom.example.com"}
 	m := session.NewManager(func(ctx context.Context, pubkey string) ([]string, []string) {
 		return stubServers, []string{"wss://relay.example.com"}
 	})
 
-	if m.Current() != nil {
+	if len(m.Sessions()) != 0 {
 		t.Fatal("expected no session initially")
 	}
 
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
 
-	if err := m.ConnectReadOnly(context.Background(), npub); err != nil {
+	tok, err := m.ConnectReadOnly(context.Background(), npub)
+	if err != nil {
 		t.Fatalf("ConnectReadOnly: %v", err)
 	}
 	// Identity is available immediately; servers resolve in the background.
-	s := m.Current()
+	s := m.Session(tok)
 	if s == nil {
 		t.Fatal("expected a session after connect")
 	}
@@ -38,15 +38,48 @@ func TestReadOnlyConnectAndDisconnect(t *testing.T) {
 	if s.CanUpload() {
 		t.Error("read-only session should not be able to upload")
 	}
-	m.WaitDiscovery()
-	s = m.Current()
+	m.WaitDiscovery(tok)
+	s = m.Session(tok)
 	if len(s.Servers) != 1 || s.Servers[0] != stubServers[0] {
 		t.Errorf("servers = %v, want %v", s.Servers, stubServers)
 	}
 
-	m.Disconnect()
-	if m.Current() != nil {
+	m.Disconnect(tok)
+	if len(m.Sessions()) != 0 {
 		t.Error("expected no session after disconnect")
+	}
+}
+
+// Two concurrent sessions with different pubkeys resolve independently by token.
+func TestConcurrentSessionsAreIsolated(t *testing.T) {
+	m := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
+	pkA, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
+	pkB, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
+	npubA, _ := nip19.EncodePublicKey(pkA)
+	npubB, _ := nip19.EncodePublicKey(pkB)
+
+	tokA, _ := m.ConnectReadOnly(context.Background(), npubA)
+	tokB, _ := m.ConnectReadOnly(context.Background(), npubB)
+
+	if tokA == tokB {
+		t.Fatal("distinct sign-ins must get distinct tokens")
+	}
+	if s := m.Session(tokA); s == nil || s.Pubkey != pkA {
+		t.Errorf("tokA resolves to %+v, want pubkey %s", s, pkA)
+	}
+	if s := m.Session(tokB); s == nil || s.Pubkey != pkB {
+		t.Errorf("tokB resolves to %+v, want pubkey %s", s, pkB)
+	}
+	if len(m.Sessions()) != 2 {
+		t.Fatalf("Sessions() = %d, want 2", len(m.Sessions()))
+	}
+	// Logging one out leaves the other untouched.
+	m.Disconnect(tokA)
+	if m.Session(tokA) != nil {
+		t.Error("tokA should be gone after disconnect")
+	}
+	if s := m.Session(tokB); s == nil || s.Pubkey != pkB {
+		t.Error("tokB should survive tokA's logout")
 	}
 }
 
@@ -61,11 +94,12 @@ func TestConnectDoesNotBlockOnSlowDiscovery(t *testing.T) {
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
 
-	if err := m.ConnectReadOnly(context.Background(), npub); err != nil {
+	tok, err := m.ConnectReadOnly(context.Background(), npub)
+	if err != nil {
 		t.Fatal(err)
 	}
 	// Returned without waiting on discovery: identity present, servers not yet.
-	s := m.Current()
+	s := m.Session(tok)
 	if s == nil || s.Pubkey != pk {
 		t.Fatalf("session not usable immediately: %+v", s)
 	}
@@ -74,8 +108,8 @@ func TestConnectDoesNotBlockOnSlowDiscovery(t *testing.T) {
 	}
 
 	close(release) // let discovery finish
-	m.WaitDiscovery()
-	if s := m.Current(); len(s.Servers) != 1 {
+	m.WaitDiscovery(tok)
+	if s := m.Session(tok); len(s.Servers) != 1 {
 		t.Errorf("servers after discovery = %v, want 1", s.Servers)
 	}
 }
@@ -84,10 +118,10 @@ func TestConnectReadOnlyRejectsBadInput(t *testing.T) {
 	m := session.NewManager(func(ctx context.Context, pubkey string) ([]string, []string) {
 		return nil, nil
 	})
-	if err := m.ConnectReadOnly(context.Background(), "not-an-npub"); err == nil {
+	if _, err := m.ConnectReadOnly(context.Background(), "not-an-npub"); err == nil {
 		t.Error("expected an error for invalid npub")
 	}
-	if m.Current() != nil {
+	if len(m.Sessions()) != 0 {
 		t.Error("failed connect must not set a session")
 	}
 }

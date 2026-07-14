@@ -60,7 +60,7 @@ func TestPrivateBlobDecryptsAndServesWithRange(t *testing.T) {
 	sessions.Adopt(&session.Session{Pubkey: pk, Signer: sgn})
 
 	d := New(cfg, store, sessions, nil).WithHydrator(
-		func(ctx context.Context, relays []string, pubkey string, dec privatelist.DecryptFunc) ([]folders.Folder, privatelist.PrivateList) {
+		func(ctx context.Context, relays []string, pubkey string, dec privatelist.DecryptFunc, passKey []byte) ([]folders.Folder, privatelist.PrivateList) {
 			return nil, privatelist.PrivateList{Entries: []privatelist.PrivateEntry{{
 				SHA256: sha,
 				Type:   "text/plain",
@@ -74,7 +74,7 @@ func TestPrivateBlobDecryptsAndServesWithRange(t *testing.T) {
 
 	// Full fetch → decrypt.
 	rec := httptest.NewRecorder()
-	d.PrivateBlob(rec, httptest.NewRequest(http.MethodGet, "/app/private-blob?sha="+sha, nil))
+	d.PrivateBlob(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/app/private-blob?sha="+sha, nil)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
@@ -86,7 +86,7 @@ func TestPrivateBlobDecryptsAndServesWithRange(t *testing.T) {
 	rec = httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/app/private-blob?sha="+sha, nil)
 	req.Header.Set("Range", "bytes=0-6")
-	d.PrivateBlob(rec, req)
+	d.PrivateBlob(rec, authReq(d, req))
 	if rec.Code != http.StatusPartialContent {
 		t.Fatalf("range status = %d, want 206", rec.Code)
 	}

@@ -52,7 +52,7 @@ func TestNIP07Challenge(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "http://host.test/nip07", nil)
 	rec := httptest.NewRecorder()
-	d.NIP07Challenge(rec, req)
+	d.NIP07Challenge(rec, authReq(d, req))
 
 	if rec.Header().Get("H-Nostr-Sign") != "/nip07/verify" {
 		t.Errorf("missing/incorrect H-Nostr-Sign: %q", rec.Header().Get("H-Nostr-Sign"))
@@ -76,12 +76,12 @@ func TestNIP07VerifyMemberSucceeds(t *testing.T) {
 	body := signNIP98(t, sk, "http://host.test/nip07/verify")
 	req := httptest.NewRequest(http.MethodPost, "http://host.test/nip07/verify", bytes.NewReader(body))
 	rec := httptest.NewRecorder()
-	d.NIP07Verify(rec, req)
+	d.NIP07Verify(rec, authReq(d, req))
 
 	if got := rec.Header().Get("H-Redirect"); got != "/" {
 		t.Fatalf("H-Redirect = %q, want / (member should be signed in)", got)
 	}
-	if s := sessions.Current(); s == nil || s.Pubkey != pk {
+	if ss := sessions.Sessions(); len(ss) != 1 || ss[0].Pubkey != pk {
 		t.Fatal("session not established for the member")
 	}
 }
@@ -95,12 +95,12 @@ func TestNIP07VerifyNonMemberRejected(t *testing.T) {
 	body := signNIP98(t, outsiderSK, "http://host.test/nip07/verify")
 	req := httptest.NewRequest(http.MethodPost, "http://host.test/nip07/verify", bytes.NewReader(body))
 	rec := httptest.NewRecorder()
-	d.NIP07Verify(rec, req)
+	d.NIP07Verify(rec, authReq(d, req))
 
 	if got := rec.Header().Get("H-Redirect"); got != "/?e=member" {
 		t.Errorf("H-Redirect = %q, want /?e=member", got)
 	}
-	if sessions.Current() != nil {
+	if len(sessions.Sessions()) != 0 {
 		t.Error("non-member must not get a session")
 	}
 }
@@ -115,12 +115,12 @@ func TestNIP07VerifyWrongEndpointRejected(t *testing.T) {
 	body := signNIP98(t, sk, "http://evil.example/nip07/verify")
 	req := httptest.NewRequest(http.MethodPost, "http://host.test/nip07/verify", bytes.NewReader(body))
 	rec := httptest.NewRecorder()
-	d.NIP07Verify(rec, req)
+	d.NIP07Verify(rec, authReq(d, req))
 
 	if got := rec.Header().Get("H-Redirect"); got != "/?e=auth" {
 		t.Errorf("H-Redirect = %q, want /?e=auth", got)
 	}
-	if sessions.Current() != nil {
+	if len(sessions.Sessions()) != 0 {
 		t.Error("wrong-endpoint event must not get a session")
 	}
 }

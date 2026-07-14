@@ -20,7 +20,7 @@ func postPrivateDelete(t *testing.T, d *Dashboard, sha string) *httptest.Respons
 	req := httptest.NewRequest(http.MethodPost, "/app/private-delete", strings.NewReader("sha="+sha))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
-	d.DeletePrivate(rec, req)
+	d.DeletePrivate(rec, authReq(d, req))
 	return rec
 }
 
@@ -29,7 +29,7 @@ func TestPrivateDeleteRequiresSigner(t *testing.T) {
 	d, _ := testDash(t, sessions)
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
-	_ = sessions.ConnectReadOnly(context.Background(), npub) // no signer
+	_, _ = sessions.ConnectReadOnly(context.Background(), npub) // no signer
 
 	if rec := postPrivateDelete(t, d, opSha); rec.Code != http.StatusForbidden {
 		t.Errorf("no-signer private delete = %d, want 403", rec.Code)
@@ -63,7 +63,7 @@ func TestPrivateItemMenu(t *testing.T) {
 	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
 	d, _ := testDash(t, sessions)
 	signerSession(t, sessions)
-	d.hydrate = func(context.Context, []string, string, privatelist.DecryptFunc) ([]folders.Folder, privatelist.PrivateList) {
+	d.hydrate = func(context.Context, []string, string, privatelist.DecryptFunc, []byte) ([]folders.Folder, privatelist.PrivateList) {
 		return nil, privatelist.PrivateList{Entries: []privatelist.PrivateEntry{{SHA256: opSha, Name: "secret.pdf"}}}
 	}
 
