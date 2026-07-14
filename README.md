@@ -12,7 +12,7 @@ touches the daemon), private-by-default, thin, dependency-light, ~zero JS.
 ## What it does
 
 - **Built-in Blossom server**: built on `khatru/blossom`, the same
-  production-proven Blossom module [haven](https://github.com/bitvora/haven) uses,
+  production-proven Blossom module [haven](https://github.com/barrydeen/haven) uses,
   over a content-addressed filesystem store, gated to a trusted allowlist of npubs
   (BUD-01/02/04: upload / get / list / delete / mirror).
 - **Keyless sign-in**: a NIP-07 browser extension (Alby, nos2x, …) or a NIP-46
