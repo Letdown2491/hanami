@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	khatrublossom "github.com/fiatjaf/khatru/blossom"
 	"github.com/nbd-wtf/go-nostr"
 
 	"hanami/internal/blossom"
@@ -160,12 +159,7 @@ func (d *Dashboard) copyToLocal(ctx context.Context, sess *session.Session, sha,
 	if err != nil {
 		return err
 	}
-	if err := d.store.StoreBlob(ctx, sha, "", data); err != nil {
-		return err
-	}
-	return d.store.Keep(ctx, khatrublossom.BlobDescriptor{
-		URL: d.cfg.ServiceURL + "/" + sha, SHA256: sha, Size: len(data), Type: typ, Uploaded: nostr.Now(),
-	}, sess.Pubkey)
+	return d.keepLocal(ctx, sess.Pubkey, sha, "", typ, data)
 }
 
 // BulkMove renders the folder picker for filing the selected files.

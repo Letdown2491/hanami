@@ -7,7 +7,6 @@ import (
 	"path"
 	"strings"
 
-	khatrublossom "github.com/fiatjaf/khatru/blossom"
 	"github.com/nbd-wtf/go-nostr"
 
 	"hanami/internal/blossom"
@@ -147,25 +146,13 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 	// Store on the built-in server, in-process, when the user is a member (this
 	// respects the same allowlist the wire path enforces).
 	if d.cfg.IsMember(sess.Pubkey) && wants(localTarget) {
-		if d.store.OverQuota(sess.Pubkey, sha, int64(len(body)), d.cfg.MemberQuota(sess.Pubkey)) {
-			// Over quota on this instance; the user's own remote servers still get it.
-			rows = append(rows, transferRow{Label: "This server", OK: false, Note: "storage quota exceeded"})
-		} else {
-			err := d.store.StoreBlob(ctx, sha, ext(header.Filename), body)
-			if err == nil {
-				err = d.store.Keep(ctx, khatrublossom.BlobDescriptor{
-					URL:      d.cfg.ServiceURL + "/" + sha,
-					SHA256:   sha,
-					Size:     len(body),
-					Type:     ctype,
-					Uploaded: nostr.Now(),
-				}, sess.Pubkey)
-			}
-			if err == nil {
-				stored = append(stored, d.cfg.ServiceURL)
-			}
-			rows = append(rows, transferRow{Label: "This server", OK: err == nil, Note: okNote(err, "stored")})
+		// Over quota, this instance is skipped; the user's own remote servers below
+		// still get the blob (this instance's quota doesn't govern them).
+		err := d.keepLocal(ctx, sess.Pubkey, sha, ext(header.Filename), ctype, body)
+		if err == nil {
+			stored = append(stored, d.cfg.ServiceURL)
 		}
+		rows = append(rows, transferRow{Label: "This server", OK: err == nil, Note: okNote(err, "stored")})
 	}
 	// Replicate to the chosen declared servers via the user's signer.
 	if sess.Signer != nil {

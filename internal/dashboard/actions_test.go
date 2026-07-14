@@ -409,6 +409,46 @@ func TestMirrorReplicatesToOtherServer(t *testing.T) {
 	}
 }
 
+// S3: copying/mirroring a blob into the built-in store also honors the member's
+// quota (the funnel is keepLocal, shared with the upload paths).
+func TestMirrorToLocalRespectsQuota(t *testing.T) {
+	memberSK := nostr.GeneratePrivateKey()
+	memberPK, _ := nostr.GetPublicKey(memberSK)
+	memberNpub, _ := nip19.EncodePublicKey(memberPK)
+	sgn, _ := signer.NewLocal(memberSK)
+	ctx := context.Background()
+
+	srcURL, _ := bootRemote(t, memberNpub) // holds the blob to copy from
+	data := []byte("a blob well over the tiny quota we set below")
+	sha := blossom.SHA256Hex(data)
+	if _, err := blossom.Upload(ctx, srcURL, data, "text/plain", sgn); err != nil {
+		t.Fatal(err)
+	}
+
+	localDir := t.TempDir()
+	cfg := memberConfig(t, localDir, memberNpub)
+	if err := cfg.SetMemberQuota(memberPK, 5); err != nil { // 5 bytes: the copy exceeds it
+		t.Fatal(err)
+	}
+	localStore, _ := blobstore.Open(localDir)
+	sessions := session.NewManager(func(ctx context.Context, pk string) ([]string, []string) { return nil, nil })
+	sessions.Adopt(&session.Session{Pubkey: memberPK, Signer: sgn, Servers: []string{srcURL}})
+	d := New(cfg, localStore, sessions, nil)
+
+	form := neturl.Values{"sha": {sha}, "target": {localTarget}}
+	req := httptest.NewRequest(http.MethodPost, "/app/mirror", bytes.NewBufferString(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	d.Mirror(rec, authReq(d, req))
+
+	if localStore.Has(sha) {
+		t.Error("over-quota copy must not land on the built-in store")
+	}
+	if b := rec.Body.String(); !strings.Contains(b, "quota exceeded") {
+		t.Errorf("mirror result should report the quota rejection; got\n%s", b)
+	}
+}
+
 func TestUploadRequiresSession(t *testing.T) {
 	sessions := session.NewManager(func(ctx context.Context, pk string) ([]string, []string) { return nil, nil })
 	d, _ := testDash(t, sessions) // no session adopted

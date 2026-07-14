@@ -47,14 +47,12 @@ func New(cfg *config.Config, store *blobstore.Store) (*khatru.Relay, *blossom.Bl
 			if reject, msg, code := memberGate(auth); reject {
 				return reject, msg, code
 			}
-			// Per-member storage quota. The sha comes from the auth event's "x" tag
-			// (always present + hash-verified on /mirror, client-declared on upload;
-			// absent just forgoes the dedup credit). 0 quota = unlimited.
-			sha := ""
-			if tag := auth.Tags.GetFirst([]string{"x"}); tag != nil {
-				sha = tag.Value()
-			}
-			if store.OverQuota(auth.PubKey, sha, int64(size), cfg.MemberQuota(auth.PubKey)) {
+			// Per-member storage quota. This hook runs before khatru reads and hashes
+			// the body, so the real sha isn't known yet and the auth event's "x" tag is
+			// client-declared and unverified. We therefore grant NO dedup credit here
+			// (passing "" sha): trusting "x" would let a member declare an owned sha and
+			// upload unlimited new bytes past their quota. 0 quota = unlimited.
+			if store.OverQuota(auth.PubKey, "", int64(size), cfg.MemberQuota(auth.PubKey)) {
 				return true, "storage quota exceeded", 413
 			}
 			return false, "", 0
@@ -65,7 +63,16 @@ func New(cfg *config.Config, store *blobstore.Store) (*khatru.Relay, *blossom.Bl
 		})
 	bl.RejectList = append(bl.RejectList,
 		func(ctx context.Context, auth *nostr.Event, pubkey string) (bool, string, int) {
-			return memberGate(auth)
+			if reject, msg, code := memberGate(auth); reject {
+				return reject, msg, code
+			}
+			// Isolation: a member may only enumerate their own blobs. Reads-by-hash
+			// stay public (media embeds), but listing which hashes another member owns
+			// must not leak. khatru lists exactly the path pubkey, so gate on identity.
+			if auth.PubKey != pubkey {
+				return true, "you can only list your own blobs", 403
+			}
+			return false, "", 0
 		})
 	if !cfg.AllowPublicReads {
 		bl.RejectGet = append(bl.RejectGet,

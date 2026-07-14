@@ -130,11 +130,7 @@ func (d *Dashboard) Mirror(w http.ResponseWriter, r *http.Request) {
 		default:
 			data, err := blossom.FetchBlob(ctx, d.store, have, sha)
 			if err == nil {
-				if err = d.store.StoreBlob(ctx, sha, "", data); err == nil {
-					err = d.store.Keep(ctx, khatrublossom.BlobDescriptor{
-						URL: d.cfg.ServiceURL + "/" + sha, SHA256: sha, Size: len(data), Type: typ, Uploaded: nostr.Now(),
-					}, sess.Pubkey)
-				}
+				err = d.keepLocal(ctx, sess.Pubkey, sha, "", typ, data)
 			}
 			rows = append(rows, transferRow{Label: "This server", OK: err == nil, Note: okNote(err, "copied")})
 		}
@@ -204,6 +200,31 @@ func (d *Dashboard) replicateTo(ctx context.Context, sess *session.Session, targ
 }
 
 var errNotStored = errors.New("server accepted the copy but the blob isn't retrievable")
+
+// errQuotaExceeded is returned by keepLocal when storing would push the member
+// past their quota. Its message is user-facing (surfaced via okNote).
+var errQuotaExceeded = errors.New("storage quota exceeded")
+
+// keepLocal stores body on the built-in server under sha and records pubkey as an
+// owner, enforcing the member's quota first. It is the single funnel every
+// dashboard path that writes to the built-in store uses (upload, private upload,
+// copy, mirror, bulk copy), so quota + ownership stay in lockstep. Callers gate on
+// membership + destination selection before calling.
+func (d *Dashboard) keepLocal(ctx context.Context, pubkey, sha, ext, ctype string, body []byte) error {
+	if d.store.OverQuota(pubkey, sha, int64(len(body)), d.cfg.MemberQuota(pubkey)) {
+		return errQuotaExceeded
+	}
+	if err := d.store.StoreBlob(ctx, sha, ext, body); err != nil {
+		return err
+	}
+	return d.store.Keep(ctx, khatrublossom.BlobDescriptor{
+		URL:      d.cfg.ServiceURL + "/" + sha,
+		SHA256:   sha,
+		Size:     len(body),
+		Type:     ctype,
+		Uploaded: nostr.Now(),
+	}, pubkey)
+}
 
 // placementOf returns the servers holding sha and whether the built-in store
 // does, correcting the /list set with HEAD-verified truth.

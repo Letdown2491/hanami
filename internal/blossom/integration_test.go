@@ -1,10 +1,13 @@
 package blossom_test
 
 import (
+	"bytes"
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -163,5 +166,119 @@ func TestUploadQuotaEnforced(t *testing.T) {
 	}
 	if _, err := blossom.Upload(ctx, srv.URL, body, "text/plain", memberSigner); err != nil {
 		t.Fatalf("upload within quota should succeed: %v", err)
+	}
+}
+
+// A forged "x" tag can't buy dedup credit to bypass the quota: the upload hook
+// runs before the body is hashed, so it grants no credit and counts honest size.
+func TestUploadQuotaForgedXTag(t *testing.T) {
+	dir := t.TempDir()
+	memberSK := nostr.GeneratePrivateKey()
+	memberPK, _ := nostr.GetPublicKey(memberSK)
+	memberNpub, _ := nip19.EncodePublicKey(memberPK)
+
+	cfgTOML := "listen_addr = \"127.0.0.1:0\"\ndata_dir = \"" + filepath.ToSlash(dir) +
+		"\"\nmembers = [\"" + memberNpub + "\"]\n"
+	cfgPath := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(cfgPath, []byte(cfgTOML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatalf("config: %v", err)
+	}
+	store, err := blobstore.Open(dir)
+	if err != nil {
+		t.Fatalf("blobstore: %v", err)
+	}
+	relay, bl := server.New(cfg, store)
+	srv := httptest.NewServer(relay)
+	defer srv.Close()
+	bl.ServiceURL = srv.URL
+
+	memberSigner, _ := signer.NewLocal(memberSK)
+	ctx := context.Background()
+
+	// Own one small blob, then pin the quota exactly at current usage.
+	small := []byte("small owned blob")
+	shaSmall := blossom.SHA256Hex(small)
+	if _, err := blossom.Upload(ctx, srv.URL, small, "text/plain", memberSigner); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.SetMemberQuota(memberPK, int64(len(small))); err != nil {
+		t.Fatal(err)
+	}
+
+	// Forge an upload of a DIFFERENT, larger body while claiming x = the owned sha.
+	big := []byte("a much larger body that should be rejected by the quota guard!!")
+	authHdr, err := blossom.AuthHeader(ctx, memberSigner, "upload", srv.URL, shaSmall)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPut, srv.URL+"/upload", bytes.NewReader(big))
+	req.Header.Set("Authorization", authHdr)
+	req.Header.Set("Content-Type", "text/plain")
+	req.Header.Set("Content-Length", strconv.Itoa(len(big)))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusCreated {
+		t.Fatalf("forged-x upload should be rejected, got %d", resp.StatusCode)
+	}
+	if store.Has(blossom.SHA256Hex(big)) {
+		t.Error("forged-x over-quota blob must not be stored")
+	}
+}
+
+// The wire /list endpoint is isolated: a member enumerates only their own blobs,
+// never another member's (reads-by-hash stay public, enumeration does not).
+func TestListIsolation(t *testing.T) {
+	dir := t.TempDir()
+	aSK := nostr.GeneratePrivateKey()
+	aPK, _ := nostr.GetPublicKey(aSK)
+	aNpub, _ := nip19.EncodePublicKey(aPK)
+	bSK := nostr.GeneratePrivateKey()
+	bPK, _ := nostr.GetPublicKey(bSK)
+	bNpub, _ := nip19.EncodePublicKey(bPK)
+
+	cfgTOML := "listen_addr = \"127.0.0.1:0\"\ndata_dir = \"" + filepath.ToSlash(dir) +
+		"\"\nmembers = [\"" + aNpub + "\", \"" + bNpub + "\"]\n"
+	cfgPath := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(cfgPath, []byte(cfgTOML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatalf("config: %v", err)
+	}
+	store, err := blobstore.Open(dir)
+	if err != nil {
+		t.Fatalf("blobstore: %v", err)
+	}
+	relay, bl := server.New(cfg, store)
+	srv := httptest.NewServer(relay)
+	defer srv.Close()
+	bl.ServiceURL = srv.URL
+
+	aSigner, _ := signer.NewLocal(aSK)
+	bSigner, _ := signer.NewLocal(bSK)
+	ctx := context.Background()
+
+	if _, err := blossom.Upload(ctx, srv.URL, []byte("a's blob"), "text/plain", aSigner); err != nil {
+		t.Fatal(err)
+	}
+	// A lists their own: allowed.
+	if _, err := blossom.ListServer(ctx, srv.URL, aPK, aSigner); err != nil {
+		t.Errorf("member should list their own blobs: %v", err)
+	}
+	// B tries to enumerate A's blobs: rejected.
+	if _, err := blossom.ListServer(ctx, srv.URL, aPK, bSigner); err == nil {
+		t.Error("a member must not be able to list another member's blobs")
+	}
+	// B lists their own (empty): allowed.
+	if _, err := blossom.ListServer(ctx, srv.URL, bPK, bSigner); err != nil {
+		t.Errorf("member should list their own (empty) blobs: %v", err)
 	}
 }

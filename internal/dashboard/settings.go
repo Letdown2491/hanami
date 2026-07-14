@@ -79,8 +79,7 @@ type memberRow struct {
 // SetRedundancy updates the runtime redundancy target from the settings form.
 func (d *Dashboard) SetRedundancy(w http.ResponseWriter, r *http.Request) {
 	// Instance-wide durability target: owner-only (not a per-member setting).
-	if sess := d.sessions.ForRequest(r); sess == nil || !d.cfg.IsOwner(sess.Pubkey) {
-		http.Redirect(w, r, "/settings?p=storage", http.StatusSeeOther)
+	if !d.requireOwnerRedirect(w, r, "/settings?p=storage") {
 		return
 	}
 	if n, err := strconv.Atoi(r.PostFormValue("target")); err == nil {
@@ -104,24 +103,32 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 	} else if sess.CanUpload() {
 		mode = "bunker (full signing)"
 	}
+	isAdmin := d.cfg.IsOwner(sess.Pubkey)
 	memberList := d.cfg.MemberList()
 	members := make([]string, 0, len(memberList))
-	adminMembers := make([]memberRow, 0, len(memberList))
-	usage := d.store.UsageByOwner()
 	for _, m := range memberList {
 		members = append(members, shortNpub(m.Npub))
-		row := memberRow{
-			Npub:   shortNpub(m.Npub),
-			Pubkey: m.Pubkey,
-			Owner:  m.Owner,
-			Used:   humanBytes(usage[m.Pubkey]),
-			Quota:  "unlimited",
+	}
+	// The per-member usage/quota rows only render in the owner-only Members pane, so
+	// skip the full-index UsageByOwner scan entirely for non-owners.
+	var adminMembers []memberRow
+	if isAdmin {
+		usage := d.store.UsageByOwner()
+		adminMembers = make([]memberRow, 0, len(memberList))
+		for _, m := range memberList {
+			row := memberRow{
+				Npub:   shortNpub(m.Npub),
+				Pubkey: m.Pubkey,
+				Owner:  m.Owner,
+				Used:   humanBytes(usage[m.Pubkey]),
+				Quota:  "unlimited",
+			}
+			if m.Quota > 0 {
+				row.Quota = humanBytes(m.Quota)
+				row.QuotaGiB = strconv.FormatFloat(float64(m.Quota)/(1<<30), 'g', -1, 64)
+			}
+			adminMembers = append(adminMembers, row)
 		}
-		if m.Quota > 0 {
-			row.Quota = humanBytes(m.Quota)
-			row.QuotaGiB = strconv.FormatFloat(float64(m.Quota)/(1<<30), 'g', -1, 64)
-		}
-		adminMembers = append(adminMembers, row)
 	}
 	count, total := d.store.Stats()
 
@@ -151,7 +158,7 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 	case "layout", "uploads", "storage", "relays", "advanced":
 		// valid
 	case "members":
-		if !d.cfg.IsOwner(sess.Pubkey) {
+		if !isAdmin {
 			pane = "general" // members admin is owner-only
 		}
 	default:
@@ -164,7 +171,7 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 		Npub:         npub,
 		Mode:         mode,
 		CanWrite:     sess.CanUpload(),
-		IsAdmin:      d.cfg.IsOwner(sess.Pubkey),
+		IsAdmin:      isAdmin,
 		RelayRows:    listRows(sess.Relays),
 		ServerRows:   listRows(sess.Servers),
 		Err:          r.URL.Query().Get("e"),

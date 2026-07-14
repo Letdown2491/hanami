@@ -61,12 +61,18 @@ func (d *Dashboard) MembersQuota(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/settings?p=members", http.StatusSeeOther)
 }
 
-// requireOwner redirects and reports false unless the request's session is the
-// instance owner. Used to gate admin-only actions.
+// requireOwner redirects to /settings and reports false unless the request's
+// session is the instance owner. Used to gate admin-only actions.
 func (d *Dashboard) requireOwner(w http.ResponseWriter, r *http.Request) bool {
+	return d.requireOwnerRedirect(w, r, "/settings")
+}
+
+// requireOwnerRedirect is requireOwner with a caller-chosen redirect target, so a
+// handler can bounce a non-owner back to the specific settings pane it lives on.
+func (d *Dashboard) requireOwnerRedirect(w http.ResponseWriter, r *http.Request, dest string) bool {
 	sess := d.sessions.ForRequest(r)
 	if sess == nil || !d.cfg.IsOwner(sess.Pubkey) {
-		http.Redirect(w, r, "/settings", http.StatusSeeOther)
+		http.Redirect(w, r, dest, http.StatusSeeOther)
 		return false
 	}
 	return true
