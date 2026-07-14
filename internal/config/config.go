@@ -15,17 +15,18 @@ import (
 
 // Config is the hanami server configuration.
 type Config struct {
-	ListenAddr       string   `toml:"listen_addr"`        // e.g. "127.0.0.1:8787"
-	DataDir          string   `toml:"data_dir"`           // blob + index root
-	ServiceURL       string   `toml:"service_url"`        // public URL advertised in descriptors
-	Members          []string `toml:"members"`            // trusted group, npub1...
-	AllowPublicReads bool     `toml:"allow_public_reads"` // if false, GET is member-gated too
-	RedundancyTarget int      `toml:"redundancy_target"`  // durability: keep each file on ≥N locations
-	ScrubIntervalMin int      `toml:"scrub_interval_min"` // background durability scrub interval (0 = off)
-	AllowedHosts     []string `toml:"allowed_hosts"`      // extra Host-header values to accept (anti-DNS-rebinding); the ServiceURL host, localhost, and any IP literal are always allowed
-	OwnerNpub        string   `toml:"owner_npub"`         // the single operator allowed to sign into the dashboard; also an implicit member
-	TrustedProxies   []string `toml:"trusted_proxies"`    // CIDRs/IPs whose X-Forwarded-* headers are honored (e.g. a local Caddy)
-	MaxBlobSize      int64    `toml:"max_blob_size"`      // per-upload byte cap (also the per-upload memory ceiling: the server buffers the whole blob to hash it); 0 = default
+	ListenAddr           string   `toml:"listen_addr"`            // e.g. "127.0.0.1:8787"
+	DataDir              string   `toml:"data_dir"`               // blob + index root
+	ServiceURL           string   `toml:"service_url"`            // public URL advertised in descriptors
+	Members              []string `toml:"members"`                // trusted group, npub1...
+	AllowPublicReads     bool     `toml:"allow_public_reads"`     // if false, GET is member-gated too
+	RedundancyTarget     int      `toml:"redundancy_target"`      // durability: keep each file on ≥N locations
+	ScrubIntervalMin     int      `toml:"scrub_interval_min"`     // background durability scrub interval (0 = off)
+	AllowedHosts         []string `toml:"allowed_hosts"`          // extra Host-header values to accept (anti-DNS-rebinding); the ServiceURL host, localhost, and any IP literal are always allowed
+	OwnerNpub            string   `toml:"owner_npub"`             // the single operator allowed to sign into the dashboard; also an implicit member
+	TrustedProxies       []string `toml:"trusted_proxies"`        // CIDRs/IPs whose X-Forwarded-* headers are honored (e.g. a local Caddy)
+	MaxBlobSize          int64    `toml:"max_blob_size"`          // per-upload byte cap (also the per-upload memory ceiling: the server buffers the whole blob to hash it); 0 = default
+	MaxConcurrentUploads int      `toml:"max_concurrent_uploads"` // cap on simultaneous in-flight blob ingestions; peak memory is roughly this times max_blob_size, so tune down on small hosts; 0 = default
 
 	members *members.Store // mutable, persisted whitelist (seeded from Members + OwnerNpub)
 }
@@ -54,6 +55,9 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.MaxBlobSize <= 0 {
 		cfg.MaxBlobSize = 100 << 20 // 100 MiB
+	}
+	if cfg.MaxConcurrentUploads <= 0 {
+		cfg.MaxConcurrentUploads = 8
 	}
 
 	// The whitelist is mutable + persisted; config seeds it on first run. Opening

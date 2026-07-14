@@ -61,6 +61,12 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Cap concurrent ingestions (this covers the private path too, which runs
+	// inside this handler): each buffers the whole blob in memory.
+	if !d.ingest.acquire(r.Context()) {
+		return
+	}
+	defer d.ingest.release()
 	// Bound the whole request body so a large multipart upload can't spill
 	// unboundedly to temp files / memory. maxUpload is the per-file ceiling; the
 	// slack covers the multipart envelope + other form fields.

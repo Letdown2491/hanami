@@ -449,6 +449,42 @@ func TestMirrorToLocalRespectsQuota(t *testing.T) {
 	}
 }
 
+// Upload honors the ingest cap: with the only slot held and the request context
+// canceled, the handler backs out without storing anything.
+func TestUploadRespectsIngestCap(t *testing.T) {
+	memberSK := nostr.GeneratePrivateKey()
+	memberPK, _ := nostr.GetPublicKey(memberSK)
+	memberNpub, _ := nip19.EncodePublicKey(memberPK)
+	sgn, _ := signer.NewLocal(memberSK)
+
+	localDir := t.TempDir()
+	cfg := memberConfig(t, localDir, memberNpub)
+	localStore, _ := blobstore.Open(localDir)
+	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
+	sessions.Adopt(&session.Session{Pubkey: memberPK, Signer: sgn})
+	d := New(cfg, localStore, sessions, nil)
+
+	// Saturate a cap-1 limiter, then upload with an already-canceled context.
+	d.ingest = newIngestLimiter(1)
+	if !d.ingest.acquire(context.Background()) {
+		t.Fatal("setup: should hold the only slot")
+	}
+
+	data := []byte("blocked by the ingest cap")
+	sha := blossom.SHA256Hex(data)
+	body, ctype := multipartFile(t, "file", "n.txt", "text/plain", data)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodPost, "/app/upload", body).WithContext(ctx)
+	req.Header.Set("Content-Type", ctype)
+	rec := httptest.NewRecorder()
+	d.Upload(rec, authReq(d, req))
+
+	if localStore.Has(sha) {
+		t.Error("upload must not store while the ingest cap is saturated and ctx is canceled")
+	}
+}
+
 func TestUploadRequiresSession(t *testing.T) {
 	sessions := session.NewManager(func(ctx context.Context, pk string) ([]string, []string) { return nil, nil })
 	d, _ := testDash(t, sessions) // no session adopted

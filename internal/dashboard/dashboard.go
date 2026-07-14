@@ -72,6 +72,7 @@ type Dashboard struct {
 	store           *blobstore.Store
 	sessions        *session.Manager
 	pool            *nostr.SimplePool
+	ingest          *ingestLimiter // caps concurrent in-flight blob ingestions (bounds memory)
 	hydrate         Hydrator
 	signIn          *template.Template
 	library         *template.Template
@@ -122,6 +123,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		store:           store,
 		sessions:        sessions,
 		pool:            pool,
+		ingest:          newIngestLimiter(cfg.MaxConcurrentUploads),
 		signIn:          template.Must(template.New("signin").Parse(signInHTML)),
 		library:         template.Must(template.New("library").Funcs(iconFuncs).Parse(libraryHTML + duraMeterDefine)),
 		settings:        template.Must(template.New("settings").Funcs(settingsFuncs).Parse(settingsHTML)),
@@ -1450,13 +1452,23 @@ func (d *Dashboard) blossomGuard(next http.Handler) http.Handler {
 			http.Error(w, "mirror is disabled on this server", http.StatusMethodNotAllowed)
 			return
 		}
-		if r.Method == http.MethodPut && (r.URL.Path == "/upload" || r.URL.Path == "/media") && d.cfg.MaxBlobSize > 0 {
+		isIngest := r.Method == http.MethodPut && (r.URL.Path == "/upload" || r.URL.Path == "/media")
+		if isIngest && d.cfg.MaxBlobSize > 0 {
 			if r.ContentLength > d.cfg.MaxBlobSize {
 				h.Set("X-Reason", "blob exceeds the server's max size")
 				http.Error(w, "blob exceeds the server's max size", http.StatusRequestEntityTooLarge)
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, d.cfg.MaxBlobSize)
+		}
+		// Bound concurrent ingestions: each buffers a whole blob to hash it. Acquired
+		// after the size pre-check so an oversize reject never holds a slot. A client
+		// that gives up while queued cancels its context and takes nothing.
+		if isIngest {
+			if !d.ingest.acquire(r.Context()) {
+				return
+			}
+			defer d.ingest.release()
 		}
 		next.ServeHTTP(w, r)
 	})

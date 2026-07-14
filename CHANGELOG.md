@@ -8,6 +8,16 @@ first release. Until then everything lives under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- **Multi-member support**: multiple whitelisted npubs can sign in, each with an
+  isolated space (own files, lists, settings; identical uploads are not deduped
+  across members). Owner admin section to add/remove members, set per-member
+  storage quotas, and remove with keep-or-purge of their files. Isolation is
+  real: refcounted deletion so removing a shared blob never affects another
+  member's copy, per-member enumeration, and `/list` scoped to the caller.
+- **Upload concurrency cap** (`max_concurrent_uploads`, default 8): bounds
+  simultaneous in-flight blob ingestions so peak memory stays roughly
+  `max_concurrent_uploads * max_blob_size` instead of unbounded.
+
 - **Built-in Blossom server** (`khatru/blossom`) over a content-addressed
   filesystem store, gated to a trusted npub allowlist, BUD-01/02/04
   (get / upload / list / delete / mirror) with BUD-11 (kind:24242) auth.
