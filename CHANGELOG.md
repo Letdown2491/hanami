@@ -18,16 +18,11 @@ first release. Until then everything lives under **Unreleased**.
   simultaneous in-flight blob ingestions so peak memory stays roughly
   `max_concurrent_uploads * max_blob_size` instead of unbounded.
 
-### Changed
-- **Blob index moved from JSON to SQLite** (pure-Go `modernc.org/sqlite`, so the
-  single static binary is preserved). Blob bytes still live on the filesystem;
-  only the ownership index moves, making listing and per-member usage indexed
-  queries that scale to many thousands of blobs instead of an O(n) whole-file
-  rewrite per change. An existing `index.json` is imported automatically on first
-  start and kept as `index.json.migrated`.
-
 - **Built-in Blossom server** (`khatru/blossom`) over a content-addressed
-  filesystem store, gated to a trusted npub allowlist, BUD-01/02/04
+  filesystem byte store with a SQLite ownership index (pure-Go
+  `modernc.org/sqlite`, so the single static binary is preserved; listing and
+  per-member usage are indexed queries that scale to many thousands of blobs),
+  gated to a trusted npub allowlist, BUD-01/02/04
   (get / upload / list / delete / mirror) with BUD-11 (kind:24242) auth.
 - **Keyless sign-in**: NIP-07 browser extension (Alby, nos2x, …) with full
   parity to a NIP-46 bunker; the daemon never holds your key. Any whitelisted

@@ -159,6 +159,18 @@ func TestOverQuota(t *testing.T) {
 	}
 }
 
+// A fresh store opens empty.
+func TestOpenFresh(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if c, b := s.Stats(); c != 0 || b != 0 {
+		t.Errorf("fresh store should be empty, got count=%d bytes=%d", c, b)
+	}
+}
+
 func TestReleaseSingleOwnerRemovesBytes(t *testing.T) {
 	s, err := Open(t.TempDir())
 	if err != nil {

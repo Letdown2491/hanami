@@ -3,12 +3,9 @@ package blobstore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 
 	"github.com/fiatjaf/khatru/blossom"
 	"github.com/nbd-wtf/go-nostr"
@@ -57,58 +54,6 @@ func openDB(path string) (*sql.DB, error) {
 		return nil, fmt.Errorf("blobstore: schema: %w", err)
 	}
 	return db, nil
-}
-
-// migrateFromJSON imports a legacy <dir>/index.json into the (empty) database on
-// first open, then renames it to index.json.migrated as a backup (never deleted).
-// A no-op once the DB holds any blob, so it runs at most once per upgrade.
-func (s *Store) migrateFromJSON() error {
-	var n int
-	if err := s.db.QueryRow(`SELECT count(*) FROM blobs`).Scan(&n); err != nil {
-		return err
-	}
-	if n > 0 {
-		return nil
-	}
-	jsonPath := filepath.Join(s.dir, "index.json")
-	data, err := os.ReadFile(jsonPath)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	var legacy map[string]struct {
-		Descriptor blossom.BlobDescriptor `json:"descriptor"`
-		Owners     map[string]bool        `json:"owners"`
-	}
-	if err := json.Unmarshal(data, &legacy); err != nil {
-		return fmt.Errorf("blobstore: parsing legacy index.json: %w", err)
-	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for sha, r := range legacy {
-		d := r.Descriptor
-		if _, err := tx.Exec(`INSERT OR REPLACE INTO blobs(sha,size,type,uploaded,url) VALUES(?,?,?,?,?)`,
-			sha, int64(d.Size), d.Type, int64(d.Uploaded), d.URL); err != nil {
-			return err
-		}
-		for pk := range r.Owners {
-			if _, err := tx.Exec(`INSERT OR IGNORE INTO blob_owners(sha,pubkey) VALUES(?,?)`, sha, pk); err != nil {
-				return err
-			}
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	_ = os.Rename(jsonPath, jsonPath+".migrated")
-	log.Printf("blobstore: migrated %d blobs from index.json to index.db", len(legacy))
-	return nil
 }
 
 // rowScanner is satisfied by both *sql.Row and *sql.Rows.

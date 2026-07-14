@@ -8,8 +8,7 @@
 // Bytes stay deliberately filesystem-first: a blob is identified by its sha256 and
 // dedupes for free. Only the index is in SQLite, so listing and per-member usage
 // are indexed queries that scale to many thousands of blobs, without pulling blob
-// bytes into the database. A legacy JSON index (<dir>/index.json) from an earlier
-// version is imported on first open (see index.go).
+// bytes into the database.
 package blobstore
 
 import (
@@ -46,8 +45,7 @@ type Store struct {
 	db  *sql.DB
 }
 
-// Open readies the store rooted at dir: the blob directory, the SQLite index, and
-// a one-time import of any legacy index.json.
+// Open readies the store rooted at dir: the blob directory and the SQLite index.
 func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "blobs"), 0o700); err != nil {
 		return nil, err
@@ -56,12 +54,7 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{dir: dir, db: db}
-	if err := s.migrateFromJSON(); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return s, nil
+	return &Store{dir: dir, db: db}, nil
 }
 
 // Close releases the index database. The blob bytes need no closing.
