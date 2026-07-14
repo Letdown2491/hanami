@@ -105,7 +105,7 @@ redundancy_target = 3
 cmd/hanami            one binary: dashboard + Blossom server on one port
 internal/
   server              khatru/blossom + the trusted-npub allowlist (Reject* hooks)
-  blobstore           content-addressed filesystem store + BlobIndex + quota accounting
+  blobstore           content-addressed byte store (files) + SQLite ownership index
   members             mutable, persisted npub whitelist + per-member quotas
   dashboard           server-rendered UI (sumi-e), embeds helm.js
   session             per-member sign-in (bunker/NIP-07); persistence; lazy discovery
