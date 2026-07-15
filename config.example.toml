@@ -29,6 +29,13 @@ allow_public_reads = true
 # Durability: keep each file on at least N locations (built-in + declared servers).
 redundancy_target = 3
 
+# Background durability scrub interval, in minutes. It HEAD-verifies where each
+# blob actually lives (BUD-12 /list is optional and under-reports) and tops up
+# under-replicated files, keeping the sidebar and "synced" counts correct without
+# a manual repair. 0/unset uses a sensible default (180); a negative value
+# disables it.
+# scrub_interval_min = 180
+
 # Largest blob accepted by PUT /upload, in bytes. Doubles as the per-upload
 # memory ceiling (the server buffers the whole blob to hash it), so raise it for
 # large video at the cost of more memory per concurrent upload. Default 100 MiB.
@@ -49,3 +56,9 @@ redundancy_target = 3
 # IPs/CIDRs whose X-Forwarded-Proto is trusted (so the Secure cookie flag is set
 # correctly behind TLS-terminating Caddy). Loopback is trusted automatically.
 # trusted_proxies = ["127.0.0.1", "::1"]
+
+# Public multi-tenant hardening: when true, a member's declared Blossom server
+# URL that resolves to loopback/LAN/CGNAT is rejected (so it can't be used to
+# probe the host's own network via the copy/mirror paths). Leave false for a
+# self-hosted instance that legitimately uses LAN/Tailscale Blossom servers.
+# restrict_servers_to_public = false

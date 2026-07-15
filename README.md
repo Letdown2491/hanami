@@ -28,20 +28,26 @@ touches the daemon), private-by-default, thin, dependency-light, ~zero JS.
   `kind-10063` list, deduped by hash, each showing **where it lives** (local
   and/or how many servers), corrected with HEAD-verified placement. The built-in
   store is folded in in-process.
-- **Folders** (NIP-51 `bloom-folder:` lists): create, rename, move, and
-  recursively delete (NIP-09), with drill-down navigation and a folder-tree move
-  picker. **Private files** are encrypted on your device before upload (the
-  server only ever stores ciphertext); passphrase- or NIP-44-unlock, and
-  decrypt-and-serve with Range support for media seeking.
+- **Folders** (NIP-51 `bloom-folder:` lists): create, move (re-addresses the
+  whole subtree via NIP-09), and recursively delete, with drill-down navigation
+  and folder-tree pickers for filing files and relocating folders. **Private
+  files** are encrypted on your device before upload (the server only ever stores
+  ciphertext); passphrase- or NIP-44-unlock, and decrypt-and-serve with Range
+  support for media seeking.
 - **Upload / delete / bulk actions**: store on the built-in server and
   replicate to your declared servers via your signer; multi-select for batch
   delete, copy, move, and zip download.
-- **Durability**: keep every file on at least N locations; a HEAD-verified
-  check-&-repair scrub adds copies to under-replicated files, with an
-  at-a-glance "N at risk of loss" status.
+- **Durability**: keep every file on at least N locations. Placement is
+  HEAD-verified (BUD-12 marks `/list` optional and servers under-report it) and
+  trusted as the source of truth, kept fresh by a background scrub that runs by
+  default, so the "x of y synced" status and per-server sidebar counts are right
+  without a manual repair; a check-&-repair panel tops up under-replicated files.
 - **Inline preview**: images (proxied, resized thumbnails) and text / Markdown
   / code, rendered with an owned CommonMark-subset renderer (no extra
   dependencies).
+- **Make it yours**: name your Blossom servers (they show throughout the UI
+  instead of bare hostnames, stored as a NIP-78 event that follows your npub) and
+  set any image as the desktop wallpaper behind the window.
 
 ## Run
 
@@ -82,6 +88,10 @@ owner_npub = "npub1youownernpub…"   # the instance admin (manages members + qu
 members = []                         # whitelisted npubs; each gets an isolated space
 allow_public_reads = true
 redundancy_target = 3
+# scrub_interval_min = 180           # background durability scrub; 0/unset = default, negative = off
+# max_blob_size = 104857600          # per-upload byte cap (default 100 MiB)
+# max_concurrent_uploads = 8         # cap on in-flight ingestions (peak memory ≈ this × max_blob_size)
+# restrict_servers_to_public = false # true = reject member server URLs on loopback/LAN/CGNAT (public instances)
 ```
 
 - **`owner_npub`**: the instance admin. Always a member, and the only key that can
@@ -94,6 +104,10 @@ redundancy_target = 3
   the common default.
 - **`redundancy_target`**: keep each file on at least this many locations
   (built-in store + declared servers); drives the durability status and repair.
+- **`scrub_interval_min`**: how often the background durability scrub HEAD-verifies
+  placement and tops up under-replicated files (keeps the "synced" counts fresh
+  without a manual repair). `0`/unset uses a sensible default; a negative value
+  disables it.
 - For a public instance set `allowed_hosts` and `trusted_proxies` and put it
   behind a TLS-terminating reverse proxy, see
   [deploy/PUBLIC-DEPLOYMENT.md](deploy/PUBLIC-DEPLOYMENT.md). Otherwise bind to

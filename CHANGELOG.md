@@ -30,9 +30,10 @@ first release. Until then everything lives under **Unreleased**.
 - **Cross-server library**: your blobs across every server in your kind:10063
   list, deduped by hash, each showing where it lives, corrected with
   HEAD-verified placement.
-- **Folders** (NIP-51 `bloom-folder:` lists): create, rename, move, and delete
-  (recursive, NIP-09), with drill-down navigation and a folder-tree move picker
-  (single-file and batch, with member counts and an inline "New folder").
+- **Folders** (NIP-51 `bloom-folder:` lists): create, move (re-addresses the whole
+  subtree via NIP-09), and delete (recursive, NIP-09), with drill-down navigation
+  and folder-tree pickers, a single-file/batch move picker and a move-folder
+  destination picker, with member counts and an inline "New folder".
 - **Private files**: encrypted on your device before upload (the server only
   ever stores ciphertext); passphrase- or NIP-44-unlock, decrypt-and-serve with
   Range support for media seeking, healing across servers by hash.
@@ -41,19 +42,32 @@ first release. Until then everything lives under **Unreleased**.
   file (foldered or loose) as a metadata edit, never a re-upload.
 - **Bulk actions**: multi-select with batch delete, copy-to-servers, move, and
   zip download, all zero-JS (helm `h-include`).
-- **Durability**: a configurable redundancy target, a distribution meter and
-  severity-led "N at risk of loss" status, and a HEAD-verified check-&-repair
-  scrub that adds copies to under-replicated files.
+- **Durability**: a configurable redundancy target backed by a HEAD-verified
+  placement overlay treated as the source of truth (BUD-12 marks `/list` optional
+  and servers under-report it), kept fresh by a background scrub that runs by
+  default (`scrub_interval_min`, negative to disable) so counts stay correct
+  without a manual repair. Seal-line status is a colour dot + "x of y synced ·
+  verified <ago>"; "All Files" counts the whole library and scopes down per
+  folder/server/kind; sidebar and server-view counts reflect what a server
+  actually holds; and a check-&-repair panel tops up under-replicated files.
+- **Set as wallpaper**: use any image as the desktop backdrop behind the floating
+  window (per-browser preference; served downscaled and metadata-stripped through
+  the proxy, so the browser never hits a remote host).
+- **Server display names**: name your Blossom servers (NIP-78 kind:30078,
+  plaintext tags) so the sidebar and every server picker show "Primal" / "My NAS"
+  instead of bare hostnames; the names follow your npub, empty reverts to the
+  hostname.
 - **Inline preview**: images (proxied, resized thumbnails), and text / Markdown
   / code rendered with an owned CommonMark-subset renderer (no goldmark
   dependency); private text preview decrypts on demand.
 - **Context-aware empty states** with an ensō brush mark and the right call to
   action per view (first-run, folder, private, kind, server, search).
 - **Public-deployment hardening**: CSRF (same-origin), anti-DNS-rebinding host
-  allowlist, strict CSP (no inline script), SSRF dial-time IP guard, content
-  re-hashing on remote fetch, path-traversal and decode-bomb guards, cookie
-  sessions, and `trusted_proxies` / `allowed_hosts` config. See
-  [deploy/PUBLIC-DEPLOYMENT.md](deploy/PUBLIC-DEPLOYMENT.md).
+  allowlist, strict CSP (no inline script), SSRF dial-time IP guard (with
+  `restrict_servers_to_public` to also reject member server URLs pointing at
+  loopback/LAN/CGNAT), content re-hashing on remote fetch, path-traversal and
+  decode-bomb guards, cookie sessions, and `trusted_proxies` / `allowed_hosts`
+  config. See [deploy/PUBLIC-DEPLOYMENT.md](deploy/PUBLIC-DEPLOYMENT.md).
 - Docker image and `docker compose` setup; example Caddyfile and systemd unit.
 
 ### Changed
@@ -62,9 +76,18 @@ first release. Until then everything lives under **Unreleased**.
 - Every action self-refreshes the grid and the sidebar/seal-line counts in place
   (out-of-band swaps), no full-page reloads.
 - Kinds count globally across all folders and servers, not just the current view.
-- Durability status reframed from an abstract "% protected" to a distribution
-  meter plus a severity-led "N at risk of loss", in both the seal line and the
-  panel.
+- Durability status is now a single colour dot (green synced / amber below target
+  / red single-copy) plus "x of y synced · verified <ago>", replacing the meter
+  bar and the abstract "% protected"; the seal line and the panel read the same
+  overlay-corrected, view-scoped number.
+- `/list` is paginated with the BUD-12 cursor as a best-effort accelerator (a
+  server that caps a page, e.g. nostr.build at 100, is fully enumerated); the
+  authoritative blob set is still your own nostr events + HEAD verification.
+- Sidebar folders share one folder icon (the cosmetic public/private lock was
+  dropped: a folder is a public list either way, so the glyph implied a privacy
+  it doesn't have; real privacy is per-file).
+- Local blob reads (`/blob`, `/download`) stream off disk with Range instead of
+  buffering the whole file; remote heal-fetches are bounded by the ingest limiter.
 - File cards: unnamed files show a muted monospace hash id (not a title), and
   the copy count is a compact colour-coded indicator (health by colour).
 - Sign-in shows a live connecting state for both the bunker handshake and NIP-07
@@ -81,6 +104,13 @@ first release. Until then everything lives under **Unreleased**.
   startup backfill heals blobs stored before the fix.
 - Move-to-folder no longer redirects to a bare partial fragment; a moved file no
   longer appears in both its folder and the root list.
+- Sign-in server/relay discovery no longer stalls or comes back empty when one
+  declared relay is unreachable: it uses first-to-answer (`QuerySingle`) again
+  rather than waiting for every relay, so a dead relay can't starve the lookup.
+- Durability counts no longer snap back to the misleading `/list` estimate a few
+  minutes after a check: HEAD-verified placement is trusted for hours and
+  re-verified by the background scrub, and the panel/sidebar read the overlay
+  instead of raw `/list`.
 
 ### Security
 - Private uploads keep `application/octet-stream` on the wire so the server
