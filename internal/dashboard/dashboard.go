@@ -472,6 +472,7 @@ type libraryData struct {
 	DescHref       string
 	Health         durabilitySummary
 	VerifiedAgo    string // "3m ago" when a HEAD-verified scrub has run this session
+	SealPollHref   string // /seal-poll?since=… : the seal line's cheap change-check
 	AvatarVer      string // cache-busting token for /avatar ("0" when no picture)
 	ProfileName    string // display name from kind:0, for the account menu
 	Theme          string
@@ -1257,8 +1258,20 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	}
 
 	verifiedAgo := ""
-	if sc := d.scrubSnapshot(sess.Pubkey); sc.Verified && !sc.LastRun.IsZero() {
-		verifiedAgo = humanAgo(time.Since(sc.LastRun))
+	var lastRunUnix int64
+	if sc := d.scrubSnapshot(sess.Pubkey); !sc.LastRun.IsZero() {
+		lastRunUnix = sc.LastRun.Unix()
+		if sc.Verified {
+			verifiedAgo = humanAgo(time.Since(sc.LastRun))
+		}
+	}
+	// The seal line polls this cheap change-check with its last-seen scrub time;
+	// it 204s until a background scrub finishes later than that, then swaps in the
+	// fresh counts, so a scrub's results appear without a manual reload and without
+	// re-hydrating/signing while nothing changed. Carries the current view scope.
+	sealPoll := "/seal-poll?since=" + strconv.FormatInt(lastRunUnix, 10)
+	if s := scopeQuery(r); s != "" {
+		sealPoll += "&" + s
 	}
 	prof := d.profileFor(sess)
 	avatarVer := "0"
@@ -1293,6 +1306,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		DescHref:       descHref,
 		Health:         d.viewHealth(r.Context(), sess, r),
 		VerifiedAgo:    verifiedAgo,
+		SealPollHref:   sealPoll,
 		AvatarVer:      avatarVer,
 		ProfileName:    prof.Name,
 		Theme:          themeAttr(r),
@@ -1494,6 +1508,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/app/wallpaper", d.authed(d.SetWallpaper))
 	mux.HandleFunc("/app/wallpaper-clear", d.authed(d.ClearWallpaper))
 	mux.HandleFunc("/durability", d.authed(d.Durability))
+	mux.HandleFunc("/seal-poll", d.authed(d.SealPoll))
 	mux.HandleFunc("/app/repair", d.authed(d.Repair))
 	mux.HandleFunc("/migrate-private", d.authed(d.MigratePrivate))
 	mux.HandleFunc("/app/migrate-private", d.authed(d.MigratePrivateRun))

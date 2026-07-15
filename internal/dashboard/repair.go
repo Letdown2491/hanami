@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -172,6 +173,25 @@ func (d *Dashboard) scopedHealth(ctx context.Context, sess *session.Session, r *
 		bump(&sum, healthState(copies, sum.Target))
 	}
 	return sum
+}
+
+// SealPoll is the seal line's cheap change-check. It returns 204 (no swap) until a
+// durability scrub has finished LATER than the client's last-seen time (?since=),
+// then re-renders the sidebar + seal-line counts out of band so a background
+// scrub's results appear without a manual reload. Being a bare timestamp compare
+// until something changes, it avoids re-hydrating (and re-signing) on every tick.
+func (d *Dashboard) SealPoll(w http.ResponseWriter, r *http.Request) {
+	sess, ok := d.requireSession(w, r)
+	if !ok {
+		return
+	}
+	since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
+	sc := d.scrubSnapshot(sess.Pubkey)
+	if sc.LastRun.IsZero() || sc.LastRun.Unix() <= since {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	d.chromeOOB(w, r, sess) // scope rides in the poll URL's query
 }
 
 // humanAgo renders a coarse "just now / 3m ago / 2h ago / 5d ago".
