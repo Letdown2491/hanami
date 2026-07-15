@@ -37,7 +37,8 @@ body{min-height:100%;overflow:auto;background:var(--panel-2);padding:1.6rem}
 .viewtoggle .sortmenu:last-child .vt-sort{border-radius:0 7px 7px 0}
 .viewtoggle svg{width:15px;height:15px}
 .viewtoggle>a:hover,.vt-sort:hover{text-decoration:none;color:var(--text);background:var(--panel-2)}
-.viewtoggle>a.on{background:var(--accent);color:#fff}
+.viewtoggle>a.on{background:color-mix(in srgb,var(--accent) 13%,transparent);color:var(--accent)}
+.viewtoggle>a.on:hover{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent)}
 /* sort segment: shows the current direction as its icon; opens the sort menu. */
 .vt-sort{cursor:pointer;list-style:none}
 .vt-sort::-webkit-details-marker{display:none}
@@ -100,14 +101,17 @@ summary.tb-btn::-webkit-details-marker{display:none}
 .sb-sec:first-child{margin-top:.1rem}
 .sb-item{display:flex;align-items:center;gap:.5rem;padding:.3rem .55rem;border-radius:7px;font-size:.9rem;color:var(--text)}
 a.sb-item:hover{background:var(--panel-2);text-decoration:none}
-.sb-item.on{background:var(--accent);color:#fff}
+/* Selected = a soft cinnabar wash + cinnabar label/icon (the seal whispers);
+   the solid cinnabar is reserved for the Upload button. Distinct from the grey
+   hover, and readable in both themes since the tint is translucent. */
+.sb-item.on{background:color-mix(in srgb,var(--accent) 13%,transparent);color:var(--accent)}
+.sb-item.on:hover{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent)}
 .sb-item .gi{width:1em;text-align:center;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
 .sb-item .gi svg{width:13px;height:13px}
-.sb-item.on .gi{color:#fff}
-.sb-item.on .gi{color:#fff}
+.sb-item.on .gi{color:var(--accent)}
 .sb-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sb-item .ct{flex:0 0 auto;font-family:var(--mono);font-size:.7rem;color:var(--muted)}
-.sb-item.on .ct{color:rgba(255,255,255,.85)}
+.sb-item.on .ct{color:var(--accent);opacity:.75}
 
 .dot{width:7px;height:7px;border-radius:50%;background:var(--muted);opacity:.35;flex:0 0 auto}
 .dot.up{background:var(--good);opacity:1}
