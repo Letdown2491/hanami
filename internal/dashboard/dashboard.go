@@ -1306,7 +1306,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		Folders:        navFolders,
 		Servers:        navServers,
 		Items:          items,
-		FileCount:      totalFiles,
+		FileCount:      localCount, // the built-in store's blob count (matches "This server")
 		PrivateCount:   len(priv.Entries),
 		TotalBytes:     humanBytes(localBytes),
 		Locked:         priv.Locked,

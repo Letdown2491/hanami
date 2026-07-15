@@ -45,7 +45,8 @@ func TestLibraryRendersFoldersAndPrivate(t *testing.T) {
 	d.ServeIndex(rec, authReq(d, req))
 
 	body := rec.Body.String()
-	for _, want := range []string{"Folders", "Music", "🔒", "2 items", "secret.pdf", "1 private"} {
+	// The private count lives in the sidebar "Private" row (not the seal line).
+	for _, want := range []string{"Folders", "Music", "🔒", "2 items", "secret.pdf", `Private</span><span class="ct">1</span>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("library HTML missing %q", want)
 		}
