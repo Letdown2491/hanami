@@ -19,6 +19,7 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 
 	"hanami/internal/blobstore"
+	"hanami/internal/blossom"
 	"hanami/internal/config"
 	"hanami/internal/dashboard"
 	"hanami/internal/discovery"
@@ -61,6 +62,10 @@ func main() {
 		log.Printf("WARNING: no members configured, every upload will be rejected. "+
 			"Add your npub to %s.", *configPath)
 	}
+	// Outbound SSRF policy for member-supplied server URLs. Relaxed by default
+	// (loopback/LAN/Tailscale reachable, for a self-hoster); a public instance sets
+	// restrict_servers_to_public to deny those ranges.
+	blossom.SetServerPolicy(!cfg.RestrictServersToPublic)
 
 	store, err := blobstore.Open(cfg.DataDir)
 	if err != nil {

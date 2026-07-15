@@ -2,7 +2,9 @@ package dashboard
 
 import (
 	"bytes"
+	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"path"
 	"strconv"
@@ -29,17 +31,45 @@ func (d *Dashboard) Blob(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad sha", http.StatusBadRequest)
 		return
 	}
-	data, err := blossom.FetchBlob(r.Context(), d.store, sess.Servers, sha)
+	rs, done, err := d.openBlobStream(r.Context(), sess.Servers, sha)
 	if err != nil {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
+	defer done()
 	// Repair-on-read: opening a file is a chance to quietly top up its replicas
 	// (once per sha per session). Runs in the background so it never delays the
 	// response.
 	go d.repairOnRead(sess, sha, "")
 	w.Header().Set("cache-control", "private, max-age=3600")
-	serveBlobSafely(w, r, sha, data)
+	serveBlobSafely(w, r, sha, rs)
+}
+
+// openBlobStream returns a seekable reader for sha plus a cleanup func. A locally
+// stored blob is streamed straight off disk (no full-file buffering, so a large
+// video plays with Range without pinning its size in RAM); otherwise it heals from
+// the session's servers, which must buffer the bytes to verify the hash, so that
+// remote path is gated through the ingest limiter to bound how many whole blobs
+// sit in memory at once. The gate covers only the buffering fetch, not the
+// subsequent (possibly slow) client download, so a slow reader can't hold a slot
+// and starve uploads.
+func (d *Dashboard) openBlobStream(ctx context.Context, servers []string, sha string) (io.ReadSeeker, func(), error) {
+	if rs, ok, err := blossom.OpenBlob(ctx, d.store, sha); err == nil && ok {
+		done := func() {}
+		if c, ok := rs.(io.Closer); ok {
+			done = func() { _ = c.Close() }
+		}
+		return rs, done, nil
+	}
+	if !d.ingest.acquire(ctx) {
+		return nil, nil, context.Canceled
+	}
+	data, err := blossom.FetchBlob(ctx, d.store, servers, sha)
+	d.ingest.release()
+	if err != nil {
+		return nil, nil, err
+	}
+	return bytes.NewReader(data), func() {}, nil
 }
 
 // serveBlobSafely streams a proxied blob with a content-type the browser can't
@@ -47,14 +77,22 @@ func (d *Dashboard) Blob(w http.ResponseWriter, r *http.Request) {
 // pdf) is served inline with its real type; everything else, HTML, SVG,
 // unknown, is forced to application/octet-stream + attachment so it downloads
 // instead of executing on the hanami origin. Range still works for media.
-func serveBlobSafely(w http.ResponseWriter, r *http.Request, name string, data []byte) {
-	ctype, attach := safeContentType(data)
+func serveBlobSafely(w http.ResponseWriter, r *http.Request, name string, rs io.ReadSeeker) {
+	// Classify from the first 512 bytes (all DetectContentType reads), then rewind
+	// so the whole blob still serves, without buffering it to sniff.
+	head := make([]byte, 512)
+	n, _ := io.ReadFull(rs, head)
+	if _, err := rs.Seek(0, io.SeekStart); err != nil {
+		http.Error(w, "read error", http.StatusInternalServerError)
+		return
+	}
+	ctype, attach := safeContentType(head[:n])
 	w.Header().Set("content-type", ctype)
 	if attach {
 		w.Header().Set("content-disposition", "attachment")
 	}
 	// Content-Type is pre-set, so ServeContent won't sniff; it still honours Range.
-	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+	http.ServeContent(w, r, name, time.Time{}, rs)
 }
 
 // safeContentType decides how a proxied blob may be served. It returns the real
@@ -98,13 +136,14 @@ func (d *Dashboard) Download(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = sha
 	}
-	data, err := blossom.FetchBlob(r.Context(), d.store, sess.Servers, sha)
+	rs, done, err := d.openBlobStream(r.Context(), sess.Servers, sha)
 	if err != nil {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
+	defer done()
 	w.Header().Set("content-disposition", fmt.Sprintf("attachment; filename=%q", name))
-	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+	http.ServeContent(w, r, name, time.Time{}, rs)
 }
 
 type viewData struct {

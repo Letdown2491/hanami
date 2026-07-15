@@ -184,38 +184,22 @@ func (s *Store) List(ctx context.Context, pubkey string) (chan blossom.BlobDescr
 }
 
 // All returns every stored blob, newest first, the dashboard's in-process read of
-// the local store (the torii "dashboard reads the store directly" pattern).
+// the local store (the torii "dashboard reads the store directly" pattern). It
+// does NOT populate Owners: the only caller (library assembly) never reads it, so
+// the extra full blob_owners scan would be dead work on every hydrate.
 func (s *Store) All() []StoredBlob {
 	rows, err := s.db.Query(`SELECT sha,size,type,uploaded,url FROM blobs ORDER BY uploaded DESC`)
 	if err != nil {
 		return nil
 	}
+	defer rows.Close()
 	var out []StoredBlob
-	at := map[string]int{}
 	for rows.Next() {
 		var b StoredBlob
 		if err := rows.Scan(&b.SHA256, &b.Size, &b.Type, &b.Uploaded, &b.URL); err != nil {
-			rows.Close()
 			return nil
 		}
-		at[b.SHA256] = len(out)
 		out = append(out, b)
-	}
-	rows.Close()
-
-	orows, err := s.db.Query(`SELECT sha,pubkey FROM blob_owners`)
-	if err != nil {
-		return out
-	}
-	defer orows.Close()
-	for orows.Next() {
-		var sha, pk string
-		if err := orows.Scan(&sha, &pk); err != nil {
-			break
-		}
-		if i, ok := at[sha]; ok {
-			out[i].Owners = append(out[i].Owners, pk)
-		}
 	}
 	return out
 }

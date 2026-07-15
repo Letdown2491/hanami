@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	"hanami/internal/nostrfetch"
+
 	"github.com/nbd-wtf/go-nostr"
 )
 
@@ -15,22 +17,6 @@ const PrivateListKind = 30000
 // replaceableTimeout bounds a newest-wins replaceable fetch (waits for reachable
 // relays to EOSE, so only unreachable ones cost the full window).
 const replaceableTimeout = 8 * time.Second
-
-// newestReplaceable fetches a replaceable event from all relays and returns the
-// one with the highest created_at (NIP-01 newest-wins), instead of whichever relay
-// answers first (as QuerySingle does), which can be a superseded version. On the
-// list-rewrite path a stale version winning would silently resurrect deleted or
-// drop recently-added entries, so newest-wins is a correctness requirement here.
-func newestReplaceable(ctx context.Context, pool *nostr.SimplePool, relays []string, filter nostr.Filter) *nostr.Event {
-	var newest *nostr.Event
-	pool.FetchManyReplaceable(ctx, relays, filter).Range(func(_ nostr.ReplaceableKey, ev *nostr.Event) bool {
-		if ev != nil && (newest == nil || ev.CreatedAt > newest.CreatedAt) {
-			newest = ev
-		}
-		return true
-	})
-	return newest
-}
 
 // DecryptFunc decrypts NIP-44 self-encrypted content (peer == own pubkey). It's
 // the signer's NIP44Decrypt; nil for a read-only session (which can't decrypt).
@@ -43,7 +29,7 @@ func FetchRaw(ctx context.Context, pool *nostr.SimplePool, relays []string, pubk
 	}
 	ctx, cancel := context.WithTimeout(ctx, replaceableTimeout)
 	defer cancel()
-	ev := newestReplaceable(ctx, pool, relays, nostr.Filter{
+	ev := nostrfetch.NewestReplaceable(ctx, pool, relays, nostr.Filter{
 		Kinds:   []int{PrivateListKind},
 		Authors: []string{pubkey},
 		Tags:    nostr.TagMap{"d": []string{"private"}},

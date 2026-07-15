@@ -27,7 +27,7 @@ type migrateStatus struct {
 	Err         string // a fatal reason it couldn't run (e.g. locked list)
 }
 
-// Pct is migration progress 0–100.
+// Pct is migration progress 0-100.
 func (s migrateStatus) Pct() int {
 	if s.Total <= 0 || s.Checked >= s.Total {
 		return 100

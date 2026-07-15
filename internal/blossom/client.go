@@ -35,8 +35,17 @@ const (
 // the shared SSRF guard: it blocks link-local/cloud-metadata (the high-value
 // pivot) and re-validates on each redirect hop, while still allowing loopback and
 // LAN/Tailscale addresses (self-hosted Blossom servers are legitimate). Per-
-// request deadlines come from the caller's context.
-var guardedClient = netguard.NewServerClient(0)
+// request deadlines come from the caller's context. Defaults to the relaxed
+// self-hosted policy; SetServerPolicy tightens it for a public instance.
+var guardedClient = netguard.NewServerClient(0, true)
+
+// SetServerPolicy selects the outbound-server SSRF policy. Call once at startup
+// after config load, before serving: with allowPrivate false, loopback/LAN/CGNAT
+// server URLs are rejected (public multi-tenant hardening). Not safe to call
+// concurrently with in-flight requests, which is why it runs at boot only.
+func SetServerPolicy(allowPrivate bool) {
+	guardedClient = netguard.NewServerClient(0, allowPrivate)
+}
 
 // BlobDescriptor is a blob's metadata as returned by /list and /upload.
 type BlobDescriptor struct {
@@ -232,6 +241,24 @@ func Delete(ctx context.Context, server, sha256 string, s signer.Signer) error {
 		return nil
 	}
 	return fmt.Errorf("HTTP %d · %s", res.StatusCode, reason(res))
+}
+
+// OpenBlob returns a seekable reader for a blob the local store holds, so a
+// handler can stream it (http.ServeContent, with Range) instead of buffering the
+// whole thing in memory. ok is false when the content isn't local; the caller then
+// falls back to FetchBlob, which heals it from a server (a remote body isn't
+// seekable and must be buffered to verify its hash anyway, so only the local path
+// can stream). The returned reader is an *os.File; close it via an io.Closer
+// assertion when done.
+func OpenBlob(ctx context.Context, local LocalStore, sha256 string) (rs io.ReadSeeker, ok bool, err error) {
+	if local == nil || !local.Has(sha256) {
+		return nil, false, nil
+	}
+	r, err := local.LoadBlob(ctx, sha256, "")
+	if err != nil {
+		return nil, false, err
+	}
+	return r, true, nil
 }
 
 // FetchBlob returns a blob's bytes, preferring the in-process local store when

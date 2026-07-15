@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"hanami/internal/nostrfetch"
+
 	"github.com/nbd-wtf/go-nostr"
 )
 
@@ -42,17 +44,9 @@ type Resolved struct {
 func single(ctx context.Context, pool *nostr.SimplePool, relays []string, kind int, pubkey string) *nostr.Event {
 	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
 	defer cancel()
-	// Newest-wins across relays (NIP-01), not first-to-answer: a relay serving a
-	// superseded kind:10002/10063/0 must not win over a fresher one elsewhere.
-	var newest *nostr.Event
-	pool.FetchManyReplaceable(ctx, relays, nostr.Filter{Kinds: []int{kind}, Authors: []string{pubkey}}).
-		Range(func(_ nostr.ReplaceableKey, ev *nostr.Event) bool {
-			if ev != nil && (newest == nil || ev.CreatedAt > newest.CreatedAt) {
-				newest = ev
-			}
-			return true
-		})
-	return newest
+	// Newest-wins across relays, not first-to-answer: a relay serving a superseded
+	// kind:10002/10063/0 must not win over a fresher one elsewhere.
+	return nostrfetch.NewestReplaceable(ctx, pool, relays, nostr.Filter{Kinds: []int{kind}, Authors: []string{pubkey}})
 }
 
 // ResolveServers discovers the user's relays (NIP-65) then their Blossom servers

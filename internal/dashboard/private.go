@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"strings"
@@ -47,7 +48,7 @@ func (d *Dashboard) PrivateBlob(w http.ResponseWriter, r *http.Request) {
 	// entry.Type): media inline, everything else as a download. Same protection
 	// as the public /blob proxy.
 	w.Header().Set("cache-control", "private, no-store")
-	serveBlobSafely(w, r, sha, plain)
+	serveBlobSafely(w, r, sha, bytes.NewReader(plain))
 }
 
 // Unlock derives the passphrase key for a passphrase-locked private list and

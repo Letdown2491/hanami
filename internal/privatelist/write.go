@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 
+	"hanami/internal/nostrfetch"
+
 	"github.com/nbd-wtf/go-nostr"
 )
 
@@ -18,7 +20,7 @@ func FetchEvent(ctx context.Context, pool *nostr.SimplePool, relays []string, pu
 	defer cancel()
 	// Newest-wins: rewriting the list off a stale version would silently resurrect
 	// deleted or drop recently-added private files.
-	return newestReplaceable(ctx, pool, relays, nostr.Filter{
+	return nostrfetch.NewestReplaceable(ctx, pool, relays, nostr.Filter{
 		Kinds:   []int{PrivateListKind},
 		Authors: []string{pubkey},
 		Tags:    nostr.TagMap{"d": []string{"private"}},

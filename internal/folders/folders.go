@@ -6,7 +6,8 @@
 // identifiers shared with existing data, so they are preserved verbatim.
 //
 // Ported from src/nostr/folders.ts. This file is the pure parsing/selection
-// logic; relay fetch + NIP-09 deletion handling arrive with the client layer.
+// logic; relay fetch and client-side NIP-09 deletion handling live alongside it
+// in fetch.go.
 package folders
 
 import (

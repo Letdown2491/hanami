@@ -1,8 +1,10 @@
 // Package privatelist handles Bloom's encrypted private library: a kind-30000
 // list with d="private" whose content is either NIP-44 self-encrypted (handled
-// by the signer) or passphrase-locked with a v2 envelope (PBKDF2-SHA256 →
-// AES-256-GCM). This file ports the passphrase envelope crypto and the payload
-// parser from src/nostr/privateList.ts; both must stay byte-compatible with
+// by the signer) or passphrase-locked with an AES-256-GCM envelope. New lists are
+// written with a v3 envelope (Argon2id, memory-hard); a legacy v2 envelope
+// (PBKDF2-SHA256) is still read for compatibility but never written. This file
+// holds the passphrase envelope crypto (the payload parser lives in parse.go),
+// ported from src/nostr/privateList.ts; it must stay byte-compatible with
 // existing lists on relays, so the golden vector in the test is Node-produced.
 package privatelist
 

@@ -9,7 +9,7 @@ func IsJPEG(b []byte) bool {
 }
 
 // StripJPEG returns a copy of a JPEG with its metadata segments removed: APP1
-// (EXIF + XMP), APP3–APP15, and COM comments. It keeps APP0 (JFIF) and APP2
+// (EXIF + XMP), APP3-APP15, and COM comments. It keeps APP0 (JFIF) and APP2
 // (ICC colour profile) so display and colour are unaffected, and copies the
 // compressed scan data verbatim. If b isn't a parseable JPEG it's returned
 // unchanged (never corrupt output).

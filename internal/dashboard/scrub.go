@@ -38,7 +38,7 @@ type scrubStatus struct {
 	Verified   bool // a scrub has completed at least once this session
 }
 
-// Pct is scan progress 0–100 (0 until the total is known).
+// Pct is scan progress 0-100 (0 until the total is known).
 func (s scrubStatus) Pct() int {
 	if s.Total <= 0 {
 		return 0

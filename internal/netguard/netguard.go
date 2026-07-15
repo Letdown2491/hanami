@@ -88,7 +88,16 @@ func client(timeout time.Duration, allow func(net.IP) bool) *http.Client {
 // == 0 leaves per-request deadlines to the caller's context.
 func NewClient(timeout time.Duration) *http.Client { return client(timeout, IsPublicIP) }
 
-// NewServerClient builds a client for fetching user-configured Blossom servers:
-// it blocks link-local/metadata/multicast/unspecified but permits loopback and
-// private/CGNAT ranges (self-hosted LAN, Tailscale).
-func NewServerClient(timeout time.Duration) *http.Client { return client(timeout, isRoutableTarget) }
+// NewServerClient builds a client for fetching user-configured Blossom servers.
+// With allowPrivate true (the self-hosted default) it blocks
+// link-local/metadata/multicast/unspecified but permits loopback and private/CGNAT
+// ranges (LAN, Tailscale). With allowPrivate false it applies the strict
+// public-only policy instead: a public multi-tenant instance must not let a
+// member's server URL reach the host's own loopback/LAN (SSRF pivot), so those
+// ranges are denied even though a single-user self-hoster would want them.
+func NewServerClient(timeout time.Duration, allowPrivate bool) *http.Client {
+	if allowPrivate {
+		return client(timeout, isRoutableTarget)
+	}
+	return client(timeout, IsPublicIP)
+}
