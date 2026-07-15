@@ -131,7 +131,7 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 	count, total := d.store.Stats()
 
 	// Durability: prefer HEAD-verified counts if a scrub has run, else estimate.
-	scrub := d.scrubSnapshot()
+	scrub := d.scrubSnapshot(sess.Pubkey)
 	var health durabilitySummary
 	if scrub.Verified {
 		health = durabilitySummary{

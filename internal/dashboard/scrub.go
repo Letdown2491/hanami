@@ -78,39 +78,57 @@ func (d *Dashboard) RunBackgroundScrub(ctx context.Context) {
 	}
 }
 
-// StartScrub launches a HEAD-verified scan + repair in the background (single
-// flight). Returns false if one is already running or the session can't sign.
+// scrubRun is one member's in-flight scrub: its status and a cancel handle.
+type scrubRun struct {
+	status scrubStatus
+	cancel context.CancelFunc
+}
+
+// StartScrub launches a HEAD-verified scan + repair for this member in the
+// background (single flight PER MEMBER). Returns false if one is already running
+// for them or the session can't sign.
 func (d *Dashboard) StartScrub(sess *session.Session) bool {
 	if sess == nil || sess.Signer == nil {
 		return false
 	}
 	d.scrubMu.Lock()
-	if d.scrubSt.Running {
+	run := d.scrubByPK[sess.Pubkey]
+	if run != nil && run.status.Running {
 		d.scrubMu.Unlock()
 		return false
 	}
-	d.scrubSt = scrubStatus{Running: true, LastRun: d.scrubSt.LastRun, Verified: d.scrubSt.Verified}
+	if run == nil {
+		run = &scrubRun{}
+		d.scrubByPK[sess.Pubkey] = run
+	}
+	run.status = scrubStatus{Running: true, LastRun: run.status.LastRun, Verified: run.status.Verified}
 	ctx, cancel := context.WithCancel(context.Background())
-	d.scrubCancel = cancel
+	run.cancel = cancel
 	d.scrubMu.Unlock()
 	go d.runScrub(ctx, sess)
 	return true
 }
 
-// scrubSnapshot returns a copy of the current scrub state.
-func (d *Dashboard) scrubSnapshot() scrubStatus {
+// scrubSnapshot returns a copy of pubkey's scrub state (zero value if they've
+// never scrubbed, so a member never sees another member's counts).
+func (d *Dashboard) scrubSnapshot(pubkey string) scrubStatus {
 	d.scrubMu.Lock()
 	defer d.scrubMu.Unlock()
-	return d.scrubSt
+	if run := d.scrubByPK[pubkey]; run != nil {
+		return run.status
+	}
+	return scrubStatus{}
 }
 
 func (d *Dashboard) runScrub(ctx context.Context, sess *session.Session) {
 	defer func() {
 		d.scrubMu.Lock()
-		d.scrubSt.Running = false
-		d.scrubSt.LastRun = time.Now()
-		d.scrubSt.Verified = true
-		d.scrubCancel = nil
+		if run := d.scrubByPK[sess.Pubkey]; run != nil {
+			run.status.Running = false
+			run.status.LastRun = time.Now()
+			run.status.Verified = true
+			run.cancel = nil
+		}
 		d.scrubMu.Unlock()
 		d.invalidateCache() // placement changed; next view re-fetches
 	}()
@@ -118,7 +136,9 @@ func (d *Dashboard) runScrub(ctx context.Context, sess *session.Session) {
 	universe := d.hashUniverse(ctx, sess)
 	target := d.redundancyTarget()
 	d.scrubMu.Lock()
-	d.scrubSt.Total = len(universe)
+	if run := d.scrubByPK[sess.Pubkey]; run != nil {
+		run.status.Total = len(universe)
+	}
 	d.scrubMu.Unlock()
 
 	sem := make(chan struct{}, scrubConcurrency)
@@ -184,38 +204,46 @@ func (d *Dashboard) scrubOne(ctx context.Context, sess *session.Session, t scrub
 	// Repair when the durable copy count is below target, even if a soon-to-
 	// expire copy still makes the raw count look safe (the pre-emptive case).
 	repaired := false
-	if rawCopies >= 1 && durableCopies < target && d.underRepairCap() {
+	if rawCopies >= 1 && durableCopies < target && d.underRepairCap(sess.Pubkey) {
 		it := &library.Item{SHA256: t.Sha, Type: t.Type, Servers: durable, Local: local}
 		repaired = d.repairOne(ctx, sess, it, have, reachable, target)
 	}
-	d.recordScrub(healthState(rawCopies, target), sunsetting, repaired)
+	d.recordScrub(sess.Pubkey, healthState(rawCopies, target), sunsetting, repaired)
 }
 
-func (d *Dashboard) underRepairCap() bool {
+func (d *Dashboard) underRepairCap(pubkey string) bool {
 	d.scrubMu.Lock()
 	defer d.scrubMu.Unlock()
-	return d.scrubSt.Repaired < scrubRepairCap
+	if run := d.scrubByPK[pubkey]; run != nil {
+		return run.status.Repaired < scrubRepairCap
+	}
+	return true
 }
 
-func (d *Dashboard) recordScrub(state string, sunsetting, repaired bool) {
+func (d *Dashboard) recordScrub(pubkey, state string, sunsetting, repaired bool) {
 	d.scrubMu.Lock()
 	defer d.scrubMu.Unlock()
-	d.scrubSt.Checked++
+	run := d.scrubByPK[pubkey]
+	if run == nil { // e.g. scrubOne driven directly (tests); create on demand
+		run = &scrubRun{}
+		d.scrubByPK[pubkey] = run
+	}
+	run.status.Checked++
 	switch state {
 	case healthHealthy:
-		d.scrubSt.Healthy++
+		run.status.Healthy++
 	case healthAtRisk:
-		d.scrubSt.AtRisk++
+		run.status.AtRisk++
 	case healthCritical:
-		d.scrubSt.Critical++
+		run.status.Critical++
 	case healthMissing:
-		d.scrubSt.Missing++
+		run.status.Missing++
 	}
 	if sunsetting {
-		d.scrubSt.Sunsetting++
+		run.status.Sunsetting++
 	}
 	if repaired {
-		d.scrubSt.Repaired++
+		run.status.Repaired++
 	}
 }
 

@@ -93,10 +93,9 @@ type Dashboard struct {
 	cache          map[string]hydrateEntry // pubkey -> folders/private
 	deletedFolders map[string]bool         // folder address -> deleted this session (NIP-09 suppression)
 
-	scrubMu     sync.Mutex
-	scrubSt     scrubStatus        // durability scrub progress/results (HEAD-verified)
-	scrubCancel context.CancelFunc // cancels an in-flight scrub
-	repairSeen  map[string]bool    // shas queued for repair-on-read (dedup)
+	scrubMu    sync.Mutex
+	scrubByPK  map[string]*scrubRun // per-member durability scrub (a member sees only their own)
+	repairSeen map[string]bool      // shas queued for repair-on-read (dedup)
 
 	profileMu sync.Mutex
 	profiles  map[string]profEntry // pubkey -> cached kind:0 profile (header chip)
@@ -107,8 +106,8 @@ type Dashboard struct {
 	fileCache   map[string]privatelist.PrivateEntry // eventID -> decoded kind:30064 entry (NIP-44 decrypt cache)
 	legacyCache map[string]legacyCacheEntry         // pubkey -> last-decrypted legacy list + event (for edits)
 
-	migrateMu sync.Mutex    // guards migrateSt
-	migrateSt migrateStatus // legacy → kind:30064 migration progress
+	migrateMu sync.Mutex               // guards migrateByPK
+	migrateBy map[string]migrateStatus // per-member legacy → kind:30064 migration progress
 
 	redTarget atomic.Int64 // runtime redundancy target (settings-adjustable; persisted)
 
@@ -141,6 +140,8 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		cache:           map[string]hydrateEntry{},
 		deletedFolders:  map[string]bool{},
 		repairSeen:      map[string]bool{},
+		scrubByPK:       map[string]*scrubRun{},
+		migrateBy:       map[string]migrateStatus{},
 		profiles:        map[string]profEntry{},
 		profFetch:       map[string]bool{},
 		verified:        newVerifiedPlacement(),
@@ -1160,7 +1161,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	}
 
 	verifiedAgo := ""
-	if sc := d.scrubSnapshot(); sc.Verified && !sc.LastRun.IsZero() {
+	if sc := d.scrubSnapshot(sess.Pubkey); sc.Verified && !sc.LastRun.IsZero() {
 		verifiedAgo = humanAgo(time.Since(sc.LastRun))
 	}
 	prof := d.profileFor(sess)

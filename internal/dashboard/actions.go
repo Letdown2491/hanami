@@ -167,6 +167,17 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			_, err := blossom.Upload(ctx, srv, body, ctype, sess.Signer)
+			// A 200 doesn't prove the blob landed (some servers accept without
+			// storing). HEAD-verify before advertising the location, and record the
+			// truth into the placement overlay, matching the copy/mirror path.
+			if err == nil {
+				if present, _, herr := blossom.HasBlob(ctx, srv, sha); herr == nil {
+					d.verified.record(sha, srv, present)
+					if !present {
+						err = errNotStored
+					}
+				}
+			}
 			if err == nil {
 				stored = append(stored, srv)
 			}
@@ -241,7 +252,8 @@ func (d *Dashboard) Delete(w http.ResponseWriter, r *http.Request) {
 		// Retire the public name event too, so it doesn't dangle past the blob.
 		_ = d.deletePublicMeta(ctx, sess, sha)
 	}
-	d.invalidateCache() // counts/listings refresh on the next view
+	d.verified.forget(sha)  // drop stale HEAD truth so placement re-derives fresh
+	d.invalidateCache()     // counts/listings refresh on the next view
 
 	// helm request: return empty so the item's outer-swap removes it from the
 	// grid in place. Plain form (no JS): fall back to a full reload.

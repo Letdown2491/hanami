@@ -42,28 +42,31 @@ func (d *Dashboard) StartMigrate(sess *session.Session) bool {
 		return false
 	}
 	d.migrateMu.Lock()
-	if d.migrateSt.Running {
+	if d.migrateBy[sess.Pubkey].Running {
 		d.migrateMu.Unlock()
 		return false
 	}
-	d.migrateSt = migrateStatus{Running: true, LastRun: d.migrateSt.LastRun}
+	d.migrateBy[sess.Pubkey] = migrateStatus{Running: true, LastRun: d.migrateBy[sess.Pubkey].LastRun}
 	d.migrateMu.Unlock()
 	go d.runMigrate(context.Background(), sess)
 	return true
 }
 
-func (d *Dashboard) migrateSnapshot() migrateStatus {
+// migrateSnapshot returns pubkey's migration state (zero value if they never ran
+// one), so a member never sees another member's migration progress.
+func (d *Dashboard) migrateSnapshot(pubkey string) migrateStatus {
 	d.migrateMu.Lock()
 	defer d.migrateMu.Unlock()
-	return d.migrateSt
+	return d.migrateBy[pubkey]
 }
 
 func (d *Dashboard) runMigrate(ctx context.Context, sess *session.Session) {
+	pk := sess.Pubkey
 	defer func() {
 		d.migrateMu.Lock()
-		d.migrateSt.Running = false
-		d.migrateSt.LastRun = time.Now()
-		d.migrateSt.Done = true
+		st := d.migrateBy[pk]
+		st.Running, st.LastRun, st.Done = false, time.Now(), true
+		d.migrateBy[pk] = st
 		d.migrateMu.Unlock()
 		d.invalidateCache() // new-format events now exist; re-fetch the view
 	}()
@@ -71,12 +74,16 @@ func (d *Dashboard) runMigrate(ctx context.Context, sess *session.Session) {
 	work, errMsg := d.legacyToMigrate(ctx, sess)
 	if errMsg != "" {
 		d.migrateMu.Lock()
-		d.migrateSt.Err = errMsg
+		st := d.migrateBy[pk]
+		st.Err = errMsg
+		d.migrateBy[pk] = st
 		d.migrateMu.Unlock()
 		return
 	}
 	d.migrateMu.Lock()
-	d.migrateSt.Total = len(work)
+	st := d.migrateBy[pk]
+	st.Total = len(work)
+	d.migrateBy[pk] = st
 	d.migrateMu.Unlock()
 
 	for _, e := range work {
@@ -84,29 +91,31 @@ func (d *Dashboard) runMigrate(ctx context.Context, sess *session.Session) {
 			return
 		}
 		if !d.ciphertextReachable(ctx, sess, e.SHA256, e.Servers) {
-			d.recordMigrate("unreachable")
+			d.recordMigrate(pk, "unreachable")
 			continue
 		}
 		if err := d.publishFileEvent(ctx, sess, e); err == nil {
-			d.recordMigrate("migrated")
+			d.recordMigrate(pk, "migrated")
 		} else {
-			d.recordMigrate("failed")
+			d.recordMigrate(pk, "failed")
 		}
 	}
 }
 
-func (d *Dashboard) recordMigrate(kind string) {
+func (d *Dashboard) recordMigrate(pubkey, kind string) {
 	d.migrateMu.Lock()
 	defer d.migrateMu.Unlock()
-	d.migrateSt.Checked++
+	st := d.migrateBy[pubkey]
+	st.Checked++
 	switch kind {
 	case "migrated":
-		d.migrateSt.Migrated++
+		st.Migrated++
 	case "unreachable":
-		d.migrateSt.Unreachable++
+		st.Unreachable++
 	case "failed":
-		d.migrateSt.Failed++
+		st.Failed++
 	}
+	d.migrateBy[pubkey] = st
 }
 
 // legacyToMigrate returns the private files that don't yet have a kind:30064
@@ -177,7 +186,7 @@ func (d *Dashboard) MigratePrivateRun(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Dashboard) renderMigrate(w http.ResponseWriter, r *http.Request, sess *session.Session) {
-	st := d.migrateSnapshot()
+	st := d.migrateSnapshot(sess.Pubkey)
 	pending := 0
 	if !st.Running {
 		work, msg := d.legacyToMigrate(r.Context(), sess)

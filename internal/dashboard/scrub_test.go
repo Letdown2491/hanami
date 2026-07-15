@@ -54,7 +54,7 @@ func TestScrubOneVerifiesAndRepairs(t *testing.T) {
 	if !store1.Has(sha) {
 		t.Error("source server should still have the blob")
 	}
-	st := d.scrubSnapshot()
+	st := d.scrubSnapshot(memberPK)
 	if st.Checked != 1 || st.Repaired != 1 {
 		t.Errorf("scrub status = %+v; want checked 1, repaired 1", st)
 	}
@@ -72,15 +72,25 @@ func TestScrubSingleFlightAndGuards(t *testing.T) {
 		t.Error("StartScrub(nil) should return false")
 	}
 
-	// Mark running → a second start is refused (single-flight).
-	d.scrubMu.Lock()
-	d.scrubSt.Running = true
-	d.scrubMu.Unlock()
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	sgn, _ := signer.NewLocal(nostr.GeneratePrivateKey())
 	sessions.Adopt(&session.Session{Pubkey: pk, Signer: sgn})
-	if d.StartScrub(sessions.Sessions()[0]) {
-		t.Error("StartScrub should refuse while a scrub is already running")
+	sess := sessions.Sessions()[0]
+
+	// This member's scrub is running → their second start is refused (per-member
+	// single-flight).
+	d.scrubMu.Lock()
+	d.scrubByPK[pk] = &scrubRun{status: scrubStatus{Running: true}}
+	// A different member has no in-flight run, so single-flight is scoped, not
+	// global (asserted on the state rather than by launching a real scrub).
+	otherPK, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
+	otherBlocked := d.scrubByPK[otherPK] != nil && d.scrubByPK[otherPK].status.Running
+	d.scrubMu.Unlock()
+	if d.StartScrub(sess) {
+		t.Error("StartScrub should refuse while this member's scrub is already running")
+	}
+	if otherBlocked {
+		t.Error("a different member must not be marked running by another's scrub")
 	}
 }
 

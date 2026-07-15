@@ -1,21 +1,39 @@
 package dashboard
 
-import "sync"
+import (
+	"sync"
+	"time"
+)
+
+// placementTTL bounds how long a verified-present result is trusted to *add* a
+// server the current /list no longer reports. A server can drop a blob (churn,
+// Sunset, operator delete) out of band; without an expiry a stale "present" would
+// keep an at-risk file looking healthy for the process lifetime. Verified-*absent*
+// results are trusted regardless of age (dropping a copy only ever under-reports,
+// the safe direction).
+const placementTTL = 10 * time.Minute
 
 // verifiedPlacement overlays HEAD-verified truth onto the /list-derived library
 // view. BUD-12 marks /list optional and unreliable, so a server can hold a blob
 // without listing it (under-report) or keep listing one it dropped (over-report).
 // Every HEAD hanami already performs, during a copy, a durability scrub, or
 // repair-on-read, records the ground truth here, and the library view corrects
-// its copy counts with it. In-memory and best-effort: it only ever makes counts
-// MORE accurate than /list alone, and refreshes whenever a blob is touched again.
+// its copy counts with it. In-memory and best-effort: verified-present entries
+// expire after placementTTL and are dropped on delete, so the overlay never
+// reports a copy that has since gone.
 type verifiedPlacement struct {
 	mu   sync.Mutex
-	seen map[string]map[string]bool // sha -> server(trimmed) -> present
+	seen map[string]map[string]placementFact // sha -> server(trimmed) -> fact
+}
+
+// placementFact is one HEAD result plus when it was observed.
+type placementFact struct {
+	present bool
+	at      time.Time
 }
 
 func newVerifiedPlacement() *verifiedPlacement {
-	return &verifiedPlacement{seen: map[string]map[string]bool{}}
+	return &verifiedPlacement{seen: map[string]map[string]placementFact{}}
 }
 
 // record notes a single HEAD result for (sha, server).
@@ -25,10 +43,10 @@ func (v *verifiedPlacement) record(sha, server string, present bool) {
 	defer v.mu.Unlock()
 	m := v.seen[sha]
 	if m == nil {
-		m = map[string]bool{}
+		m = map[string]placementFact{}
 		v.seen[sha] = m
 	}
-	m[server] = present
+	m[server] = placementFact{present: present, at: time.Now()}
 }
 
 // recordProbe records a full placement probe: every reachable server that
@@ -38,17 +56,27 @@ func (v *verifiedPlacement) recordProbe(sha string, have, reachable []string) {
 	for _, s := range have {
 		hs[trimSlash(s)] = true
 	}
+	now := time.Now()
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	m := v.seen[sha]
 	if m == nil {
-		m = map[string]bool{}
+		m = map[string]placementFact{}
 		v.seen[sha] = m
 	}
 	for _, srv := range reachable {
 		k := trimSlash(srv)
-		m[k] = hs[k]
+		m[k] = placementFact{present: hs[k], at: now}
 	}
+}
+
+// forget drops the overlay for sha (e.g. after a delete), so its placement is
+// re-derived from a fresh /list + probe rather than reported from now-obsolete
+// HEAD results.
+func (v *verifiedPlacement) forget(sha string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	delete(v.seen, sha)
 }
 
 // correctedServers adjusts a blob's /list server set with verified truth:
@@ -63,20 +91,23 @@ func (v *verifiedPlacement) correctedServers(sha string, listServers []string) [
 	if len(known) == 0 {
 		return listServers
 	}
+	fresh := time.Now().Add(-placementTTL)
 	out := make([]string, 0, len(listServers)+len(known))
 	inOut := make(map[string]bool, len(listServers)+len(known))
 	for _, s := range listServers {
 		k := trimSlash(s)
-		if present, ok := known[k]; ok && !present {
-			continue // HEAD says it's gone
+		if f, ok := known[k]; ok && !f.present {
+			continue // HEAD says it's gone (trusted at any age: dropping under-reports)
 		}
 		if !inOut[k] {
 			out = append(out, s)
 			inOut[k] = true
 		}
 	}
-	for srv, present := range known {
-		if present && !inOut[srv] {
+	for srv, f := range known {
+		// Only a FRESH verified-present result may add a server the /list omits; a
+		// stale one may reflect a copy the server has since dropped.
+		if f.present && f.at.After(fresh) && !inOut[srv] {
 			out = append(out, srv)
 			inOut[srv] = true
 		}

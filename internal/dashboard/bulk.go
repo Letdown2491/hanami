@@ -443,6 +443,9 @@ func (d *Dashboard) BulkDelete(w http.ResponseWriter, r *http.Request) {
 	// Private files: one list rewrite for the whole selection.
 	d.bulkDeletePrivate(ctx, sess, shas, private)
 
+	for _, sha := range shas {
+		d.verified.forget(sha)
+	}
 	d.invalidateCache()
 	d.refreshGrid(w, r, sess)
 }

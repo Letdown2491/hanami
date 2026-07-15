@@ -46,7 +46,7 @@ func (d *Dashboard) Repair(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Dashboard) renderDurability(w http.ResponseWriter, r *http.Request, sess *session.Session, started bool) {
-	scrub := d.scrubSnapshot()
+	scrub := d.scrubSnapshot(sess.Pubkey)
 	var sum durabilitySummary
 	if !scrub.Verified {
 		_, priv, lib := d.cachedView(r.Context(), sess)
