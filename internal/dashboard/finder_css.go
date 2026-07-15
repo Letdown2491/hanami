@@ -420,24 +420,23 @@ label.xfer-row:hover{background:var(--panel-2)}
   border-top:1px solid var(--line);background:var(--panel);font-family:var(--mono);font-size:.72rem;color:var(--muted)}
 .seal-count{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sealid{display:flex;align-items:center;gap:.8rem;flex:0 0 auto}
-.seal-fresh{color:var(--muted);opacity:.85}
-/* durability status: a compact distribution meter + a severity-led label,
-   "N at risk of loss" (single-copy files) reads as an action, not an abstract
-   "3% protected". Whole thing links to the check-&-repair panel. */
-.dura-foot{display:inline-flex;align-items:center;gap:.45rem;color:var(--muted)}
+/* durability status: a single status dot (green/amber/red) + "x of y synced",
+   with the last-verified time as a muted "· 10m ago". Whole thing links to the
+   check-&-repair panel. The dot carries the state so the text stays quiet. */
+.dura-foot{display:inline-flex;align-items:center;gap:.4rem;color:var(--muted)}
 .dura-foot:hover{text-decoration:none;color:var(--text)}
-.dura-foot.ok{color:var(--good)}
-.dura-foot .dura-meter{width:54px;flex:0 0 auto}
+.dura-dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto;background:var(--good)}
+.dura-dot.risk{background:var(--warn)}
+.dura-dot.crit{background:var(--accent)}
 .dura-lbl{font-variant-numeric:tabular-nums}
-.dura-lbl.crit{color:var(--accent)}
-.dura-lbl.risk{color:var(--warn)}
-.dura-foot:hover .dura-lbl{color:var(--text)}
+.dura-ago{color:var(--muted);opacity:.8}
+.dura-foot:hover .dura-ago{opacity:1}
 
 @media(max-width:640px){
   .sidebar{display:none}
   .tb-search input{width:110px}
   .brand{display:none}
-  .seal-fresh{display:none}
+  .dura-ago{display:none}
 }
 
 /* Loading feedback. helm.js sets [data-h-busy] on <html> for the duration of any
