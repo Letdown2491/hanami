@@ -1,10 +1,14 @@
 package dashboard
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
 	"hanami/internal/folders"
+	"hanami/internal/session"
+
+	"github.com/nbd-wtf/go-nostr"
 )
 
 type moveFolderData struct {
@@ -149,18 +153,30 @@ func (d *Dashboard) MoveFolderApply(w http.ResponseWriter, r *http.Request) {
 		opError(w, "A folder named “"+leaf+"” already exists there.")
 		return
 	}
-	// A move re-addresses the whole subtree, so a DESCENDANT's new path could also
-	// land on a pre-existing (possibly sparse/nested) folder outside the subtree;
-	// re-addressing over it would silently overwrite that folder's members. Reject
-	// the whole move if any descendant collides. (newBase itself is checked above.)
+	if msg := d.repathSubtree(ctx, sess, folderList, src, newBase, ""); msg != "" {
+		opError(w, msg)
+		return
+	}
+	redirectHelm(w, backOf(r))
+}
+
+// repathSubtree re-addresses src and its whole subtree to newBase: it publishes
+// every affected folder event at its new path first, then deletes the old
+// addresses (NIP-09), so the folder never briefly disappears. It's the shared
+// core of move and rename. Callers must have already checked that newBase differs
+// from src.Path and that newBase itself is free; this guards only DESCENDANT
+// collisions (a descendant's new path could still land on a pre-existing folder
+// outside the subtree, silently overwriting it). rootNewName, when non-empty,
+// renames the subtree root's display name to it (a rename); "" leaves every name
+// as-is (a move). Returns a user-facing message on failure, "" on success.
+func (d *Dashboard) repathSubtree(ctx context.Context, sess *session.Session, folderList []folders.Folder, src *folders.Folder, newBase, rootNewName string) string {
 	subtree := folders.Subtree(folderList, src.Path)
 	for _, f := range subtree {
 		if f.Path == src.Path {
 			continue
 		}
 		if np := folders.MovedPath(src.Path, newBase, f.Path); folders.FolderAt(folderList, np) != nil {
-			opError(w, "That move would overwrite an existing “"+np+"” folder.")
-			return
+			return "That change would overwrite an existing “" + np + "” folder."
 		}
 	}
 
@@ -170,10 +186,19 @@ func (d *Dashboard) MoveFolderApply(w http.ResponseWriter, r *http.Request) {
 	var olds []old
 	for _, f := range subtree {
 		np := folders.MovedPath(src.Path, newBase, f.Path)
-		ev, ok := folders.RepathEvent(f, np)
+		var (
+			ev nostr.Event
+			ok bool
+		)
+		if rootNewName != "" && f.Path == src.Path {
+			ev, ok = folders.RenameEvent(f, np, rootNewName)
+		} else {
+			ev, ok = folders.RepathEvent(f, np)
+		}
 		if !ok {
 			// Synthesised folder (no source event): rebuild it at the new path with
-			// its members. There is no old address to delete for these.
+			// its members. NewFolderEvent's name is deriveName(np), which for the
+			// renamed root is exactly rootNewName. There is no old address to delete.
 			ev = folders.NewFolderEvent(np)
 			for _, file := range f.Files {
 				folders.AddMember(&ev.Tags, file.SHA, file.Name)
@@ -185,17 +210,15 @@ func (d *Dashboard) MoveFolderApply(w http.ResponseWriter, r *http.Request) {
 			olds = append(olds, old{id: f.Identifier, addr: f.Address(sess.Pubkey)})
 		}
 		if err := d.publish(ctx, sess, ev); err != nil {
-			opError(w, "Couldn't move the folder: "+err.Error())
-			return
+			return "Couldn't apply the change: " + err.Error()
 		}
 	}
 	for _, o := range olds {
 		if err := d.publish(ctx, sess, folders.DeleteEvent(sess.Pubkey, o.id)); err != nil {
-			opError(w, "Moved the folder, but couldn't clear its old location: "+err.Error())
-			return
+			return "Applied the change, but couldn't clear the old location: " + err.Error()
 		}
 		d.markFolderDeleted(o.addr)
 	}
 	d.invalidateCacheFor(sess.Pubkey)
-	redirectHelm(w, backOf(r))
+	return ""
 }

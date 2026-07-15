@@ -31,9 +31,12 @@ first release. Until then everything lives under **Unreleased**.
   list, deduped by hash, each showing where it lives, corrected with
   HEAD-verified placement.
 - **Folders** (NIP-51 `bloom-folder:` lists): create, move (re-addresses the whole
-  subtree via NIP-09), and delete (recursive, NIP-09), with drill-down navigation
-  and folder-tree pickers, a single-file/batch move picker and a move-folder
-  destination picker, with member counts and an inline "New folder".
+  subtree via NIP-09), rename (a real path-rename that re-addresses the subtree so
+  path and label stay in sync), download-as-zip (a folder's public files as one
+  proxied, content-addressed archive), and delete (recursive, NIP-09), with
+  drill-down navigation and folder-tree pickers, a single-file/batch move picker
+  and a move-folder destination picker, with member counts and an inline "New
+  folder".
 - **Private files**: encrypted on your device before upload (the server only
   ever stores ciphertext); passphrase- or NIP-44-unlock, decrypt-and-serve with
   Range support for media seeking, healing across servers by hash.
@@ -45,8 +48,9 @@ first release. Until then everything lives under **Unreleased**.
 - **Durability**: a configurable redundancy target backed by a HEAD-verified
   placement overlay treated as the source of truth (BUD-12 marks `/list` optional
   and servers under-report it), kept fresh by a background scrub that runs by
-  default (`scrub_interval_min`, negative to disable) so counts stay correct
-  without a manual repair. Seal-line status is a colour dot + "x of y synced ·
+  default (`scrub_interval_min` seeds the default; the owner can change the
+  interval, or turn it off, live in Settings > Storage without a restart) so
+  counts stay correct without a manual repair. Seal-line status is a colour dot + "x of y synced ·
   verified <ago>"; "All Files" counts the whole library and scopes down per
   folder/server/kind; sidebar and server-view counts reflect what a server
   actually holds; and a check-&-repair panel tops up under-replicated files.

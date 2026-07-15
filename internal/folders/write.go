@@ -99,6 +99,24 @@ func RepathEvent(f Folder, newPath string) (nostr.Event, bool) {
 	})
 }
 
+// RenameEvent re-addresses a folder to newPath AND overwrites its display-name
+// tag with newName. It's RepathEvent for the renamed folder itself: because the
+// name lives in its own "name" tag (read before the path leaf), a pure repath
+// would keep the old label, so a rename must set both. Descendants of a renamed
+// folder still use RepathEvent (only their path shifts, their names are their
+// own leaves). Same ok=false contract as RepathEvent.
+func RenameEvent(f Folder, newPath, newName string) (nostr.Event, bool) {
+	newPath = strings.Trim(newPath, "/")
+	if newPath == "" {
+		return nostr.Event{}, false
+	}
+	return f.EditEvent(func(tags *nostr.Tags) {
+		setTag(tags, "d", FolderPrefix+EncodePath(newPath))
+		setTag(tags, "folder", newPath)
+		setTag(tags, "name", newName)
+	})
+}
+
 // setTag sets the two-element tag [key,val], replacing the first existing tag
 // with that key or appending one if none exists.
 func setTag(tags *nostr.Tags, key, val string) {

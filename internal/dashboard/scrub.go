@@ -51,14 +51,12 @@ func (s scrubStatus) Pct() int {
 
 type scrubTarget struct{ Sha, Type string }
 
-// RunBackgroundScrub starts a periodic scrub on the configured interval (no-op
-// when scrub_interval_min is 0). It fires only while a signing session is live,
-// a bunker that's disconnected simply skips that tick. Meant to be launched once
-// at startup; it runs until ctx is cancelled.
+// RunBackgroundScrub runs a periodic scrub on the settings-adjustable interval.
+// The interval is read live each cycle, so changing it (or turning it off/on) in
+// Settings takes effect without a restart. A scrub fires only while a signing
+// session is live, a bunker that's disconnected simply skips that tick. Meant to
+// be launched once at startup; it runs until ctx is cancelled.
 func (d *Dashboard) RunBackgroundScrub(ctx context.Context) {
-	if d.cfg.ScrubIntervalMin <= 0 {
-		return
-	}
 	// Scrub every signed-in member's blobs. (StartScrub is single-flight, so
 	// per-member scheduling is a later refinement; today there is one signed-in
 	// user in practice.)
@@ -69,21 +67,36 @@ func (d *Dashboard) RunBackgroundScrub(ctx context.Context) {
 			}
 		}
 	}
-	// An initial pass shortly after boot fills the placement overlay so counts are
-	// correct without waiting a full interval (a few minutes lets session restore
-	// and server discovery settle first).
-	initial := time.NewTimer(3 * time.Minute)
-	defer initial.Stop()
-	t := time.NewTicker(time.Duration(d.cfg.ScrubIntervalMin) * time.Minute)
-	defer t.Stop()
+	// The first fire is a few minutes after boot (once), so it fills the placement
+	// overlay without waiting a full interval, after session restore and server
+	// discovery have settled. Later fires reschedule at the current interval.
+	timer := time.NewTimer(3 * time.Minute)
+	defer timer.Stop()
+	stopTimer := func() {
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-initial.C:
-			scrubAll()
-		case <-t.C:
-			scrubAll()
+		case <-d.scrubWake:
+			// The interval changed in Settings: reschedule the next fire (or, when
+			// disabled, leave the timer stopped until re-enabled).
+			stopTimer()
+			if iv := d.scrubIntervalMin(); iv > 0 {
+				timer.Reset(time.Duration(iv) * time.Minute)
+			}
+		case <-timer.C:
+			if iv := d.scrubIntervalMin(); iv > 0 {
+				scrubAll()
+				timer.Reset(time.Duration(iv) * time.Minute)
+			}
+			// Disabled: leave the timer stopped; a settings change wakes us via scrubWake.
 		}
 	}
 }

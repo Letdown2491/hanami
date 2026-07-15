@@ -180,11 +180,11 @@ func TestSubtree(t *testing.T) {
 
 func TestMovedPath(t *testing.T) {
 	cases := []struct{ oldRoot, newBase, path, want string }{
-		{"Music/Rock", "Archive/Rock", "Music/Rock", "Archive/Rock"},                     // the moved folder itself
-		{"Music/Rock", "Archive/Rock", "Music/Rock/Live", "Archive/Rock/Live"},           // a descendant
-		{"Music/Rock", "Rock", "Music/Rock/Live/1990", "Rock/Live/1990"},                 // move to root, deep descendant
-		{"A", "B/A", "A", "B/A"},                                                         // top-level into a folder
-		{"A/B", "A/B", "A/B/C", "A/B/C"},                                                 // no-op base leaves paths intact
+		{"Music/Rock", "Archive/Rock", "Music/Rock", "Archive/Rock"},           // the moved folder itself
+		{"Music/Rock", "Archive/Rock", "Music/Rock/Live", "Archive/Rock/Live"}, // a descendant
+		{"Music/Rock", "Rock", "Music/Rock/Live/1990", "Rock/Live/1990"},       // move to root, deep descendant
+		{"A", "B/A", "A", "B/A"},         // top-level into a folder
+		{"A/B", "A/B", "A/B/C", "A/B/C"}, // no-op base leaves paths intact
 	}
 	for _, c := range cases {
 		if got := MovedPath(c.oldRoot, c.newBase, c.path); got != c.want {
@@ -229,5 +229,50 @@ func TestRepathEvent(t *testing.T) {
 	// The root address is never a valid move destination.
 	if _, ok := RepathEvent(*f, ""); ok {
 		t.Error("RepathEvent should refuse an empty (root) destination path")
+	}
+}
+
+func TestRenameEvent(t *testing.T) {
+	f := ParseFolder(rawFolder()) // Path "Docs", name "Docs"
+	ev, ok := RenameEvent(*f, "Reports", "Reports")
+	if !ok {
+		t.Fatal("RenameEvent should succeed for a folder with a source event")
+	}
+	// Re-addressed AND the display name follows the new leaf (unlike RepathEvent,
+	// which preserves the old name tag).
+	if !hasTag(ev.Tags, "d", FolderPrefix+EncodePath("Reports")) {
+		t.Errorf("d-tag not re-addressed: %v", ev.Tags)
+	}
+	if !hasTag(ev.Tags, "folder", "Reports") {
+		t.Errorf("folder tag not updated: %v", ev.Tags)
+	}
+	if !hasTag(ev.Tags, "name", "Reports") {
+		t.Errorf("name tag not updated to the new leaf: %v", ev.Tags)
+	}
+	// Old name must be gone, and there must be exactly one name tag.
+	if hasTag(ev.Tags, "name", "Docs") {
+		t.Errorf("old name tag still present: %v", ev.Tags)
+	}
+	n := 0
+	for _, tg := range ev.Tags {
+		if len(tg) >= 1 && tg[0] == "name" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("want exactly one name tag, got %d", n)
+	}
+	// Members survive.
+	for _, want := range [][]string{{"x", "aa11"}, {"x", "bb22"}} {
+		if !hasTag(ev.Tags, want...) {
+			t.Errorf("RenameEvent dropped member %v", want)
+		}
+	}
+	// Same ok=false contract as RepathEvent.
+	if _, ok := RenameEvent(Folder{Path: "Ghost"}, "X", "X"); ok {
+		t.Error("RenameEvent should report ok=false for a folder with no source event")
+	}
+	if _, ok := RenameEvent(*f, "", "X"); ok {
+		t.Error("RenameEvent should refuse an empty destination path")
 	}
 }

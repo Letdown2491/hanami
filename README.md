@@ -29,8 +29,10 @@ touches the daemon), private-by-default, thin, dependency-light, ~zero JS.
   and/or how many servers), corrected with HEAD-verified placement. The built-in
   store is folded in in-process.
 - **Folders** (NIP-51 `bloom-folder:` lists): create, move (re-addresses the
-  whole subtree via NIP-09), and recursively delete, with drill-down navigation
-  and folder-tree pickers for filing files and relocating folders. **Private
+  whole subtree via NIP-09), rename (a real path-rename so path and label stay in
+  sync), download a folder's public files as a zip, and recursively delete, with
+  drill-down navigation and folder-tree pickers for filing files and relocating
+  folders. **Private
   files** are encrypted on your device before upload (the server only ever stores
   ciphertext); passphrase- or NIP-44-unlock, and decrypt-and-serve with Range
   support for media seeking.
@@ -88,7 +90,7 @@ owner_npub = "npub1youownernpub…"   # the instance admin (manages members + qu
 members = []                         # whitelisted npubs; each gets an isolated space
 allow_public_reads = true
 redundancy_target = 3
-# scrub_interval_min = 180           # background durability scrub; 0/unset = default, negative = off
+# scrub_interval_min = 180           # background durability scrub default; 0/unset = default, negative = off (owner can change it live in Settings)
 # max_blob_size = 104857600          # per-upload byte cap (default 100 MiB)
 # max_concurrent_uploads = 8         # cap on in-flight ingestions (peak memory ≈ this × max_blob_size)
 # restrict_servers_to_public = false # true = reject member server URLs on loopback/LAN/CGNAT (public instances)
@@ -107,7 +109,8 @@ redundancy_target = 3
 - **`scrub_interval_min`**: how often the background durability scrub HEAD-verifies
   placement and tops up under-replicated files (keeps the "synced" counts fresh
   without a manual repair). `0`/unset uses a sensible default; a negative value
-  disables it.
+  disables it. This is only the seed default: the owner can change the interval,
+  or turn it off, live in Settings > Storage (persisted, no restart).
 - For a public instance set `allowed_hosts` and `trusted_proxies` and put it
   behind a TLS-terminating reverse proxy, see
   [deploy/PUBLIC-DEPLOYMENT.md](deploy/PUBLIC-DEPLOYMENT.md). Otherwise bind to

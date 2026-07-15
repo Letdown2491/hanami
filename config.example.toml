@@ -33,7 +33,8 @@ redundancy_target = 3
 # blob actually lives (BUD-12 /list is optional and under-reports) and tops up
 # under-replicated files, keeping the sidebar and "synced" counts correct without
 # a manual repair. 0/unset uses a sensible default (180); a negative value
-# disables it.
+# disables it. This is only the seed default; the owner can change the interval,
+# or turn it off, live in Settings > Storage (persisted across restarts).
 # scrub_interval_min = 180
 
 # Largest blob accepted by PUT /upload, in bytes. Doubles as the per-upload

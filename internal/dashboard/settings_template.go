@@ -240,6 +240,10 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
           {{if .CanWrite}}<div class="srow">
             <div class="srow-main"><div class="srow-label">Keep every file on at least</div><div class="srow-desc">A higher target means more copies, and more local disk for the built-in store.</div></div>
             <div class="srow-ctl">{{if .IsAdmin}}<form method="post" action="/settings/durability" h-boost="false"><select class="sselect" name="target" data-autosubmit aria-label="Redundancy target">{{range .TargetOptions}}<option value="{{.}}"{{if eq . $.Target}} selected{{end}}>{{.}} location{{if ne . 1}}s{{end}}</option>{{end}}</select></form>{{else}}<span class="srow-val">{{.Target}} location{{if ne .Target 1}}s{{end}}</span>{{end}}</div>
+          </div>
+          <div class="srow">
+            <div class="srow-main"><div class="srow-label">Background check</div><div class="srow-desc">How often hanami re-verifies copies and tops up anything below target on its own, so counts stay accurate without a manual run.</div></div>
+            <div class="srow-ctl">{{if .IsAdmin}}<form method="post" action="/settings/scrub-interval" h-boost="false"><select class="sselect" name="interval" data-autosubmit aria-label="Background check interval">{{range .ScrubOptions}}<option value="{{.Min}}"{{if eq .Min $.ScrubInterval}} selected{{end}}>{{.Label}}</option>{{end}}</select></form>{{else}}<span class="srow-val">{{.ScrubLabel}}</span>{{end}}</div>
           </div>{{end}}
         </div>
         <div class="scard">
@@ -289,6 +293,11 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
           <div class="srow"><div class="srow-label">data_dir</div><div class="srow-val">{{.DataDir}}</div></div>
           <div class="srow"><div class="srow-label">public reads</div><div class="srow-val">{{.PublicReads}}</div></div>
           <div class="srow"><div class="srow-label">members</div><div class="srow-val">{{if .Members}}{{range $i, $m := .Members}}{{if $i}}, {{end}}{{$m}}{{end}}{{else}}none, uploads disabled{{end}}</div></div>
+        </div>
+        <div class="scard">
+          <div class="scard-h">About <span class="aside">hanami</span></div>
+          <div class="srow"><div class="srow-label">version</div><div class="srow-val">{{.Version}}{{if .Build}} <span class="mono">({{.Build}})</span>{{end}}</div></div>
+          <div class="srow"><div class="srow-label">signing</div><div class="srow-val">{{.Mode}}</div></div>
         </div>
       {{end}}
       </div>

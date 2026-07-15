@@ -132,6 +132,27 @@ const moveModalHTML = `
   <button class="mv2-new" type="button" h-get="{{.NewFolderHref}}" h-target="#modal" h-swap="inner"><span class="mv2-lead">＋</span><span class="mv2-name">New folder…</span></button>
 </div>`
 
+// renameFolderModalHTML, rename a folder in place. A real path-rename: the
+// folder and its subtree are re-addressed under the new leaf, so path and label
+// stay consistent (unlike a display-only name change).
+const renameFolderModalHTML = `
+<a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
+<div class="modal-card modal-sm" role="dialog" aria-modal="true">
+  <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
+  <h2 class="modal-title">Rename folder</h2>
+  <form class="modal-form" action="/app/folder-rename" method="post" h-post h-target="#modal" h-swap="inner">
+    <input type="hidden" name="id" value="{{.ID}}">
+    <input type="hidden" name="back" value="{{.Back}}">
+    <label class="modal-lbl" for="rnf">Name</label>
+    <input id="rnf" class="modal-input" type="text" name="name" value="{{.Name}}" autofocus autocomplete="off" spellcheck="false" placeholder="e.g. Photos">
+    <div class="modal-note">Renames the folder and re-addresses its subfolders. Your files aren't moved or renamed.</div>
+    <div class="modal-actions">
+      <a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Cancel</a>
+      <button class="btn-go" type="submit">Save name</button>
+    </div>
+  </form>
+</div>`
+
 // moveFolderModalHTML, relocate a folder (and its subtree) under a new parent or
 // to the top level. Each target posts the destination parent path to
 // /app/folder-move; the folder is re-addressed at its new path.

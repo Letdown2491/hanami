@@ -71,27 +71,28 @@ type hydrateEntry struct {
 
 // Dashboard renders the UI over the config, store, and session manager.
 type Dashboard struct {
-	cfg             *config.Config
-	store           *blobstore.Store
-	sessions        *session.Manager
-	pool            *nostr.SimplePool
-	ingest          *ingestLimiter // caps concurrent in-flight blob ingestions (bounds memory)
-	hydrate         Hydrator
-	signIn          *template.Template
-	library         *template.Template
-	settings        *template.Template
-	transferModal   *template.Template
-	viewModal       *template.Template
-	renameModal     *template.Template
-	moveModal       *template.Template
-	moveFolderModal *template.Template
-	uploadModal     *template.Template
-	newFolder       *template.Template
-	durabilityModal *template.Template
-	migrateModal    *template.Template
-	bulkCopy        *template.Template
-	bulkMove        *template.Template
-	bulkDownload    *template.Template
+	cfg               *config.Config
+	store             *blobstore.Store
+	sessions          *session.Manager
+	pool              *nostr.SimplePool
+	ingest            *ingestLimiter // caps concurrent in-flight blob ingestions (bounds memory)
+	hydrate           Hydrator
+	signIn            *template.Template
+	library           *template.Template
+	settings          *template.Template
+	transferModal     *template.Template
+	viewModal         *template.Template
+	renameModal       *template.Template
+	moveModal         *template.Template
+	moveFolderModal   *template.Template
+	renameFolderModal *template.Template
+	uploadModal       *template.Template
+	newFolder         *template.Template
+	durabilityModal   *template.Template
+	migrateModal      *template.Template
+	bulkCopy          *template.Template
+	bulkMove          *template.Template
+	bulkDownload      *template.Template
 
 	mu             sync.Mutex
 	cache          map[string]hydrateEntry // pubkey -> folders/private
@@ -113,7 +114,9 @@ type Dashboard struct {
 	migrateMu sync.Mutex               // guards migrateByPK
 	migrateBy map[string]migrateStatus // per-member legacy → kind:30064 migration progress
 
-	redTarget atomic.Int64 // runtime redundancy target (settings-adjustable; persisted)
+	redTarget atomic.Int64  // runtime redundancy target (settings-adjustable; persisted)
+	scrubMin  atomic.Int64  // runtime background-scrub interval in minutes (0 = off; persisted)
+	scrubWake chan struct{} // pokes RunBackgroundScrub to re-read scrubMin after a settings change
 
 	signHub *browsersign.Hub // bridges NIP-07 browser signing to the Signer interface
 }
@@ -122,40 +125,43 @@ type Dashboard struct {
 // empty), which is convenient for tests.
 func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, pool *nostr.SimplePool) *Dashboard {
 	d := &Dashboard{
-		cfg:             cfg,
-		store:           store,
-		sessions:        sessions,
-		pool:            pool,
-		ingest:          newIngestLimiter(cfg.MaxConcurrentUploads),
-		signIn:          template.Must(template.New("signin").Parse(signInHTML)),
-		library:         template.Must(template.New("library").Funcs(iconFuncs).Parse(libraryHTML + duraMeterDefine)),
-		settings:        template.Must(template.New("settings").Funcs(settingsFuncs).Parse(settingsHTML)),
-		transferModal:   template.Must(template.New("transfer").Parse(transferModalHTML)),
-		viewModal:       template.Must(template.New("view").Parse(viewModalHTML)),
-		renameModal:     template.Must(template.New("rename").Parse(renameModalHTML)),
-		moveModal:       template.Must(template.New("move").Parse(moveModalHTML)),
-		moveFolderModal: template.Must(template.New("movefolder").Parse(moveFolderModalHTML)),
-		uploadModal:     template.Must(template.New("upload").Funcs(iconFuncs).Parse(uploadModalHTML)),
-		newFolder:       template.Must(template.New("newfolder").Parse(newFolderModalHTML)),
-		durabilityModal: template.Must(template.New("durability").Parse(durabilityModalHTML + duraMeterDefine)),
-		migrateModal:    template.Must(template.New("migrate").Parse(migrateModalHTML)),
-		bulkCopy:        template.Must(template.New("bulkcopy").Parse(bulkCopyModalHTML)),
-		bulkMove:        template.Must(template.New("bulkmove").Parse(bulkMoveModalHTML)),
-		bulkDownload:    template.Must(template.New("bulkdl").Parse(bulkDownloadModalHTML)),
-		cache:           map[string]hydrateEntry{},
-		deletedFolders:  map[string]bool{},
-		repairSeen:      map[string]bool{},
-		scrubByPK:       map[string]*scrubRun{},
-		migrateBy:       map[string]migrateStatus{},
-		profiles:        map[string]profEntry{},
-		profFetch:       map[string]bool{},
-		verified:        newVerifiedPlacement(),
-		fileCache:       map[string]privatelist.PrivateEntry{},
-		legacyCache:     map[string]legacyCacheEntry{},
+		cfg:               cfg,
+		store:             store,
+		sessions:          sessions,
+		pool:              pool,
+		ingest:            newIngestLimiter(cfg.MaxConcurrentUploads),
+		signIn:            template.Must(template.New("signin").Parse(signInHTML)),
+		library:           template.Must(template.New("library").Funcs(iconFuncs).Parse(libraryHTML + duraMeterDefine)),
+		settings:          template.Must(template.New("settings").Funcs(settingsFuncs).Parse(settingsHTML)),
+		transferModal:     template.Must(template.New("transfer").Parse(transferModalHTML)),
+		viewModal:         template.Must(template.New("view").Parse(viewModalHTML)),
+		renameModal:       template.Must(template.New("rename").Parse(renameModalHTML)),
+		moveModal:         template.Must(template.New("move").Parse(moveModalHTML)),
+		moveFolderModal:   template.Must(template.New("movefolder").Parse(moveFolderModalHTML)),
+		renameFolderModal: template.Must(template.New("renamefolder").Parse(renameFolderModalHTML)),
+		uploadModal:       template.Must(template.New("upload").Funcs(iconFuncs).Parse(uploadModalHTML)),
+		newFolder:         template.Must(template.New("newfolder").Parse(newFolderModalHTML)),
+		durabilityModal:   template.Must(template.New("durability").Parse(durabilityModalHTML + duraMeterDefine)),
+		migrateModal:      template.Must(template.New("migrate").Parse(migrateModalHTML)),
+		bulkCopy:          template.Must(template.New("bulkcopy").Parse(bulkCopyModalHTML)),
+		bulkMove:          template.Must(template.New("bulkmove").Parse(bulkMoveModalHTML)),
+		bulkDownload:      template.Must(template.New("bulkdl").Parse(bulkDownloadModalHTML)),
+		cache:             map[string]hydrateEntry{},
+		deletedFolders:    map[string]bool{},
+		repairSeen:        map[string]bool{},
+		scrubByPK:         map[string]*scrubRun{},
+		migrateBy:         map[string]migrateStatus{},
+		profiles:          map[string]profEntry{},
+		profFetch:         map[string]bool{},
+		verified:          newVerifiedPlacement(),
+		fileCache:         map[string]privatelist.PrivateEntry{},
+		legacyCache:       map[string]legacyCacheEntry{},
+		scrubWake:         make(chan struct{}, 1),
 	}
 	d.hydrate = d.poolHydrate
 	d.redTarget.Store(int64(cfg.RedundancyTarget))
-	d.loadDurabilityPrefs() // a saved override wins over the config default
+	d.scrubMin.Store(int64(cfg.ScrubIntervalMin))
+	d.loadDurabilityPrefs() // saved overrides win over the config defaults
 	// NIP-07 sign-in gets a browser-bridge signer so the daemon can request
 	// signatures/NIP-44 from the extension, full parity with a bunker.
 	d.signHub = browsersign.NewHub()
@@ -469,30 +475,32 @@ type navServer struct {
 // fileItem is one thing in the current folder: a subfolder or a blob (public or
 // private). One shape drives both the icon grid and the list view.
 type fileItem struct {
-	Name           string
-	Named          bool // a real display name exists (vs. Short, the fallback hash id)
-	Sha            string
-	Short          string
-	Kind           string // folder|image|video|audio|doc|archive|file
-	Ext            string // short uppercase label for the glyph
-	Size           string
-	Open           string // where a click goes
-	Thumb          string // image src, or "" for a glyph
-	Direct         string // public direct URL (for share)
-	Private        bool
-	Local          bool
-	Servers        int
-	Copies         int    // live copies: declared servers + built-in store
-	Health         string // healthy|atrisk|critical|missing (empty for folders)
-	IsFolder       bool
-	CanWrite       bool   // member/uploader: show mirror + delete in the action bar
-	MoveHref       string // /move?… (empty to hide the menu item)
-	RenameHref     string // /rename?…
-	IsWallpaper    bool   // this image is the current desktop wallpaper (toggles the menu label)
-	FolderID       string // folder d-tag identifier (for delete); folders only
-	NewSubHref     string // /folder/new?path=<this folder>… ; folders only
-	MoveFolderHref string // /folder/move?path=<this folder>… ; folders only
-	Back           string // current view URL, for folder delete's redirect
+	Name             string
+	Named            bool // a real display name exists (vs. Short, the fallback hash id)
+	Sha              string
+	Short            string
+	Kind             string // folder|image|video|audio|doc|archive|file
+	Ext              string // short uppercase label for the glyph
+	Size             string
+	Open             string // where a click goes
+	Thumb            string // image src, or "" for a glyph
+	Direct           string // public direct URL (for share)
+	Private          bool
+	Local            bool
+	Servers          int
+	Copies           int    // live copies: declared servers + built-in store
+	Health           string // healthy|atrisk|critical|missing (empty for folders)
+	IsFolder         bool
+	CanWrite         bool   // member/uploader: show mirror + delete in the action bar
+	MoveHref         string // /move?… (empty to hide the menu item)
+	RenameHref       string // /rename?…
+	IsWallpaper      bool   // this image is the current desktop wallpaper (toggles the menu label)
+	FolderID         string // folder d-tag identifier (for delete); folders only
+	NewSubHref       string // /folder/new?path=<this folder>… ; folders only
+	MoveFolderHref   string // /folder/move?path=<this folder>… ; folders only
+	RenameFolderHref string // /folder/rename?path=<this folder>… ; folders only
+	DownloadZipHref  string // /app/folder-zip?path=<this folder> ; folders with public files only
+	Back             string // current view URL, for folder delete's redirect
 
 	bytes    int64 // raw size, for sorting
 	uploaded int64 // upload time, for the "recent" sort
@@ -1057,17 +1065,19 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	if server == "" && kind == "" {
 		for _, f := range folders.ChildFolders(folderList, path) {
 			folderItems = append(folderItems, fileItem{
-				Name:           f.Name,
-				Kind:           "folder",
-				IsFolder:       true,
-				Open:           viewHref(view, f.Path, "", "", ""),
-				Servers:        len(f.SHAs),
-				Size:           fmt.Sprintf("%d item%s", len(f.SHAs), plural(len(f.SHAs))),
-				CanWrite:       canWrite,
-				FolderID:       f.Identifier,
-				NewSubHref:     opHref("/folder/new", "", f.Path, backURI),
-				MoveFolderHref: opHref("/folder/move", "", f.Path, backURI),
-				Back:           backURI,
+				Name:             f.Name,
+				Kind:             "folder",
+				IsFolder:         true,
+				Open:             viewHref(view, f.Path, "", "", ""),
+				Servers:          len(f.SHAs),
+				Size:             fmt.Sprintf("%d item%s", len(f.SHAs), plural(len(f.SHAs))),
+				CanWrite:         canWrite,
+				FolderID:         f.Identifier,
+				NewSubHref:       opHref("/folder/new", "", f.Path, backURI),
+				MoveFolderHref:   opHref("/folder/move", "", f.Path, backURI),
+				RenameFolderHref: opHref("/folder/rename", "", f.Path, backURI),
+				DownloadZipHref:  folderZipHref(f),
+				Back:             backURI,
 			})
 		}
 	}
@@ -1556,6 +1566,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	// deployment safe, reaching the port is not, by itself, authentication.
 	mux.HandleFunc("/settings", d.authed(d.ServeSettings))
 	mux.HandleFunc("/settings/durability", d.authed(d.SetRedundancy))
+	mux.HandleFunc("/settings/scrub-interval", d.authed(d.SetScrubInterval))
 	mux.HandleFunc("/settings/theme", d.authed(d.SetTheme))
 	mux.HandleFunc("/settings/layout", d.authed(d.SetLayout))
 	mux.HandleFunc("/settings/uploads", d.authed(d.SetUploads))
@@ -1577,12 +1588,15 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/app/folder-new", d.authed(d.NewFolderApply))
 	mux.HandleFunc("/app/folder-delete", d.authed(d.DeleteFolder))
 	mux.HandleFunc("/app/folder-move", d.authed(d.MoveFolderApply))
+	mux.HandleFunc("/app/folder-rename", d.authed(d.RenameFolderApply))
+	mux.HandleFunc("/app/folder-zip", d.authed(d.FolderZip))
 	mux.HandleFunc("/rename", d.authed(d.Rename))
 	mux.HandleFunc("/move", d.authed(d.Move))
 	mux.HandleFunc("/upload-modal", d.authed(d.UploadModal))
 	mux.HandleFunc("/textview", d.authed(d.TextView))
 	mux.HandleFunc("/folder/new", d.authed(d.NewFolder))
 	mux.HandleFunc("/folder/move", d.authed(d.MoveFolder))
+	mux.HandleFunc("/folder/rename", d.authed(d.RenameFolder))
 	mux.HandleFunc("/wallpaper", d.authed(d.Wallpaper))
 	mux.HandleFunc("/app/wallpaper", d.authed(d.SetWallpaper))
 	mux.HandleFunc("/app/wallpaper-clear", d.authed(d.ClearWallpaper))

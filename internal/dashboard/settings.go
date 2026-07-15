@@ -59,7 +59,13 @@ type settingsData struct {
 	TargetOptions []int
 	LocationCount int
 	Health        durabilitySummary
-	ScrubInterval int
+	ScrubInterval int        // current background-scrub interval in minutes (0 = off)
+	ScrubOptions  []scrubOpt // selectable interval presets
+	ScrubLabel    string     // human label for the current interval (read-only display)
+
+	// About
+	Version string
+	Build   string // short VCS revision, or "" when unstamped
 
 	Theme       string // data-theme for <html> ("" = follow system)
 	ThemeChoice string // "auto" | "light" | "dark" for the segmented control
@@ -87,6 +93,50 @@ type memberRow struct {
 	Used     string // human-readable bytes owned
 	Quota    string // human-readable quota, or "unlimited"
 	QuotaGiB string // quota in GiB for the form input, "" when unlimited
+}
+
+// scrubOpt is one background-scrub interval preset in the Storage pane.
+type scrubOpt struct {
+	Min   int // minutes (0 = off)
+	Label string
+}
+
+// scrubOptions are the selectable background-scrub intervals.
+func scrubOptions() []scrubOpt {
+	return []scrubOpt{
+		{0, "Off"},
+		{30, "Every 30 min"},
+		{60, "Every hour"},
+		{180, "Every 3 hours"},
+		{360, "Every 6 hours"},
+		{720, "Every 12 hours"},
+		{1440, "Every day"},
+	}
+}
+
+// scrubLabel is the human label for an interval in minutes, matching a preset
+// where possible and otherwise describing the raw value.
+func scrubLabel(min int) string {
+	for _, o := range scrubOptions() {
+		if o.Min == min {
+			return o.Label
+		}
+	}
+	if min <= 0 {
+		return "Off"
+	}
+	return "Every " + strconv.Itoa(min) + " min"
+}
+
+// SetScrubInterval updates the runtime background-scrub interval (owner-only).
+func (d *Dashboard) SetScrubInterval(w http.ResponseWriter, r *http.Request) {
+	if !d.requireOwnerRedirect(w, r, "/settings?p=storage") {
+		return
+	}
+	if n, err := strconv.Atoi(r.PostFormValue("interval")); err == nil {
+		d.setScrubInterval(n)
+	}
+	http.Redirect(w, r, "/settings?p=storage", http.StatusSeeOther)
 }
 
 // SetRedundancy updates the runtime redundancy target from the settings form.
@@ -193,7 +243,12 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 		TargetOptions: []int{1, 2, 3, 4, 5, 6},
 		LocationCount: locations,
 		Health:        health,
-		ScrubInterval: d.cfg.ScrubIntervalMin,
+		ScrubInterval: d.scrubIntervalMin(),
+		ScrubOptions:  scrubOptions(),
+		ScrubLabel:    scrubLabel(d.scrubIntervalMin()),
+
+		Version: appVersion,
+		Build:   buildRevision(),
 
 		Theme:       theme,
 		ThemeChoice: themeChoice,

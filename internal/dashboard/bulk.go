@@ -298,12 +298,59 @@ func (d *Dashboard) BulkZip(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "nothing selected", http.StatusBadRequest)
 		return
 	}
+	folderList, _, _ := d.cachedView(r.Context(), sess)
+	d.streamZip(w, r.Context(), sess, shas, "hanami-files.zip", folders.BuildNameMap(folderList))
+}
+
+// FolderZip streams a folder's public files as a zip. Folder membership is
+// inherently public shas (private files' membership lives in the encrypted
+// private list, never in the public folder event), so nothing private can leak.
+// Only the folder's own direct members are included, not nested subfolders.
+func (d *Dashboard) FolderZip(w http.ResponseWriter, r *http.Request) {
+	sess, ok := d.requireSession(w, r)
+	if !ok {
+		return
+	}
+	path := strings.Trim(r.URL.Query().Get("path"), "/")
+	if path == "" {
+		http.Error(w, "no folder", http.StatusBadRequest)
+		return
+	}
 	ctx := r.Context()
 	folderList, _, _ := d.cachedView(ctx, sess)
-	names := folders.BuildNameMap(folderList)
+	src := folderByPath(folderList, path)
+	if src == nil {
+		http.Error(w, "no such folder", http.StatusNotFound)
+		return
+	}
+	seen := map[string]bool{}
+	var shas []string
+	add := func(s string) {
+		if s = strings.ToLower(strings.TrimSpace(s)); s != "" && !seen[s] {
+			seen[s] = true
+			shas = append(shas, s)
+		}
+	}
+	for _, f := range src.Files {
+		add(f.SHA)
+	}
+	for _, s := range src.SHAs {
+		add(s)
+	}
+	if len(shas) == 0 {
+		http.Error(w, "this folder has no downloadable files", http.StatusBadRequest)
+		return
+	}
+	d.streamZip(w, ctx, sess, shas, zipFilename(src.Name)+".zip", folders.BuildNameMap(folderList))
+}
 
+// streamZip writes a content-addressed zip of shas to w. Each blob is fetched
+// locally-first then healed across the user's servers, so the archive is proxied
+// (the browser never talks to a remote host). Unreachable blobs are skipped
+// rather than aborting the whole archive. Shared by BulkZip and FolderZip.
+func (d *Dashboard) streamZip(w http.ResponseWriter, ctx context.Context, sess *session.Session, shas []string, filename string, names map[string]string) {
 	w.Header().Set("content-type", "application/zip")
-	w.Header().Set("content-disposition", `attachment; filename="hanami-files.zip"`)
+	w.Header().Set("content-disposition", `attachment; filename="`+filename+`"`)
 	zw := zip.NewWriter(w)
 	defer zw.Close()
 
@@ -322,6 +369,33 @@ func (d *Dashboard) BulkZip(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+// folderZipHref is the download link for a folder's zip, or "" when the folder
+// has no public files (so the menu item is hidden).
+func folderZipHref(f folders.Folder) string {
+	if len(f.SHAs) == 0 && len(f.Files) == 0 {
+		return ""
+	}
+	return "/app/folder-zip?path=" + url.QueryEscape(f.Path)
+}
+
+// zipFilename sanitizes a folder name for use in a Content-Disposition filename
+// and a zip base name: no path separators, quotes, or control characters.
+func zipFilename(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == '"' || r == '/' || r == '\\' {
+			return '_'
+		}
+		return r
+	}, strings.TrimSpace(name))
+	if name == "" {
+		return "folder"
+	}
+	if len([]rune(name)) > 80 {
+		name = string([]rune(name)[:80])
+	}
+	return name
 }
 
 // zipName picks a unique, safe entry name for a blob in the archive.

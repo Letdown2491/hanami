@@ -27,8 +27,33 @@ func (d *Dashboard) setRedundancyTarget(n int) {
 	d.persistDurability()
 }
 
+// scrubIntervalMin is the current background-scrub interval in minutes (0 = off),
+// settings-adjustable at runtime and persisted across restarts.
+func (d *Dashboard) scrubIntervalMin() int { return int(d.scrubMin.Load()) }
+
+// setScrubInterval clamps and persists a new background-scrub interval (minutes;
+// 0 disables), then wakes the running scrub loop so the change takes effect
+// without a restart.
+func (d *Dashboard) setScrubInterval(n int) {
+	if n < 0 {
+		n = 0
+	}
+	if n > 10080 { // cap at a week
+		n = 10080
+	}
+	d.scrubMin.Store(int64(n))
+	d.persistDurability()
+	select {
+	case d.scrubWake <- struct{}{}:
+	default: // a wake is already pending; the loop will re-read the current value
+	}
+}
+
 type durabilityPrefs struct {
 	RedundancyTarget int `json:"redundancy_target"`
+	// Pointer so an old durability.json without the field falls back to the config
+	// value, while an explicit 0 (off) is honored.
+	ScrubIntervalMin *int `json:"scrub_interval_min,omitempty"`
 }
 
 func (d *Dashboard) durabilityPrefsPath() string {
@@ -41,13 +66,20 @@ func (d *Dashboard) loadDurabilityPrefs() {
 		return
 	}
 	var p durabilityPrefs
-	if json.Unmarshal(b, &p) == nil && p.RedundancyTarget > 0 {
+	if json.Unmarshal(b, &p) != nil {
+		return
+	}
+	if p.RedundancyTarget > 0 {
 		d.redTarget.Store(int64(p.RedundancyTarget))
+	}
+	if p.ScrubIntervalMin != nil {
+		d.scrubMin.Store(int64(*p.ScrubIntervalMin))
 	}
 }
 
 func (d *Dashboard) persistDurability() {
-	b, _ := json.Marshal(durabilityPrefs{RedundancyTarget: d.redundancyTarget()})
+	iv := d.scrubIntervalMin()
+	b, _ := json.Marshal(durabilityPrefs{RedundancyTarget: d.redundancyTarget(), ScrubIntervalMin: &iv})
 	_ = os.WriteFile(d.durabilityPrefsPath(), b, 0o600)
 }
 
