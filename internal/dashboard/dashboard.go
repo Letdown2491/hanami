@@ -907,20 +907,10 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	// the global firehose of that type across every folder and server. Populated
 	// below, once privateShas is known.
 	kindCounts := map[string]int{}
-	// health tracks durability across the current view (all pages).
-	health := durabilitySummary{Target: d.redundancyTarget()}
-	tallyHealth := func(state string) {
-		switch state {
-		case healthHealthy:
-			health.Healthy++
-		case healthAtRisk:
-			health.AtRisk++
-		case healthCritical:
-			health.Critical++
-		case healthMissing:
-			health.Missing++
-		}
-	}
+	// Per-item durability target for the card health dots. The footer/panel total
+	// comes from viewHealth (whole library at "All Files", scoped otherwise), not a
+	// tally of just this page's items.
+	target := d.redundancyTarget()
 	// A private file's ciphertext is content-addressed like any blob, so it can
 	// surface in the public listing (notably once stored in the built-in server,
 	// which lists every blob it holds). It must never render as a public file, it
@@ -980,8 +970,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		if it.Local {
 			copies++
 		}
-		hs := healthState(copies, health.Target)
-		tallyHealth(hs)
+		hs := healthState(copies, target)
 		fileItems = append(fileItems, fileItem{
 			Name: name, Named: named, Sha: it.SHA256, Short: short(it.SHA256),
 			Kind: itemKind, Ext: ext, Size: humanBytes(it.Size),
@@ -1030,8 +1019,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		if local {
 			copies++
 		}
-		hs := healthState(copies, health.Target)
-		tallyHealth(hs)
+		hs := healthState(copies, target)
 		fileItems = append(fileItems, fileItem{
 			Name: name, Named: named, Sha: e.SHA256, Short: short(e.SHA256),
 			Kind: itemKind, Ext: ext, Size: humanBytes(size),
@@ -1213,7 +1201,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		SortOpts:       sortOpts,
 		AscHref:        ascHref,
 		DescHref:       descHref,
-		Health:         health,
+		Health:         d.viewHealth(r.Context(), sess, r),
 		VerifiedAgo:    verifiedAgo,
 		AvatarVer:      avatarVer,
 		ProfileName:    prof.Name,

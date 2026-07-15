@@ -53,7 +53,7 @@ func (d *Dashboard) renderDurability(w http.ResponseWriter, r *http.Request, ses
 	// summary the footer shows. After a scrub it reflects the HEAD-verified truth
 	// the scan just recorded into the overlay, so there's no separate "verified vs
 	// estimate" number to drift.
-	sum := d.scopedHealth(r.Context(), sess, r)
+	sum := d.viewHealth(r.Context(), sess, r)
 	ago := ""
 	if !scrub.LastRun.IsZero() {
 		ago = humanAgo(time.Since(scrub.LastRun))
@@ -63,6 +63,19 @@ func (d *Dashboard) renderDurability(w http.ResponseWriter, r *http.Request, ses
 		Health: sum, Scrub: scrub, CanRepair: sess.CanUpload(), Started: started, LastRunAgo: ago,
 		Scope: scopeQuery(r),
 	})
+}
+
+// viewHealth is the durability summary the footer and panel show for the current
+// view. At true "All Files" (no folder, server, kind, or search filter) it is the
+// WHOLE library, so the footer reflects every file across all folders and root,
+// not just the loose files the root grid happens to list. Any narrower view (a
+// folder, a server, a kind, a search) is scoped to exactly what it shows.
+func (d *Dashboard) viewHealth(ctx context.Context, sess *session.Session, r *http.Request) durabilitySummary {
+	q := r.URL.Query()
+	if q.Get("server") == "" && strings.Trim(q.Get("path"), "/") == "" && q.Get("kind") == "" && q.Get("q") == "" {
+		return d.libraryHealth(ctx, sess)
+	}
+	return d.scopedHealth(ctx, sess, r)
 }
 
 // durabilityHref is the full /durability URL carrying the current view's scope. A
