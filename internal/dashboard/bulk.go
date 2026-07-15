@@ -150,7 +150,7 @@ func (d *Dashboard) BulkCopyRun(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, transferRow{Label: label, OK: failN == 0, Note: note})
 	}
-	d.invalidateCache()
+	d.invalidateCacheFor(sess.Pubkey)
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.transferModal.Execute(w, transferData{Title: "Copied " + itoa(len(shas)) + " file" + plural(len(shas)), Rows: rows, Picker: false, RefreshHref: viewPartialHref(r)})
 }
@@ -250,7 +250,7 @@ func (d *Dashboard) BulkMoveRun(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	d.invalidateCache()
+	d.invalidateCacheFor(sess.Pubkey)
 	redirectHelm(w, viewHref(orDefault(r.PostFormValue("view"), "icons"), from, r.PostFormValue("server"), r.PostFormValue("q"), r.PostFormValue("kind")))
 }
 
@@ -446,7 +446,7 @@ func (d *Dashboard) BulkDelete(w http.ResponseWriter, r *http.Request) {
 	for _, sha := range shas {
 		d.verified.forget(sha)
 	}
-	d.invalidateCache()
+	d.invalidateCacheFor(sess.Pubkey)
 	d.refreshGrid(w, r, sess)
 }
 

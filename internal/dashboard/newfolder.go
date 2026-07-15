@@ -102,7 +102,7 @@ func (d *Dashboard) NewFolderApply(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		d.invalidateCache()
+		d.invalidateCacheFor(sess.Pubkey)
 		redirectHelm(w, backOf(r))
 		return
 	}
@@ -140,6 +140,6 @@ func (d *Dashboard) DeleteFolder(w http.ResponseWriter, r *http.Request) {
 		}
 		d.markFolderDeleted(f.Address(sess.Pubkey))
 	}
-	d.invalidateCache()
+	d.invalidateCacheFor(sess.Pubkey)
 	redirectHelm(w, backOf(r))
 }

@@ -107,7 +107,7 @@ func (d *Dashboard) EditServers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.sessions.SetServers(sess.Token, next)
-	d.invalidateCache()
+	d.invalidateCacheFor(sess.Pubkey)
 	http.Redirect(w, r, "/settings?p=storage", http.StatusSeeOther)
 }
 

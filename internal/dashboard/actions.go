@@ -253,7 +253,7 @@ func (d *Dashboard) Delete(w http.ResponseWriter, r *http.Request) {
 		_ = d.deletePublicMeta(ctx, sess, sha)
 	}
 	d.verified.forget(sha)  // drop stale HEAD truth so placement re-derives fresh
-	d.invalidateCache()     // counts/listings refresh on the next view
+	d.invalidateCacheFor(sess.Pubkey)     // counts/listings refresh on the next view
 
 	// helm request: return empty so the item's outer-swap removes it from the
 	// grid in place. Plain form (no JS): fall back to a full reload.
@@ -270,6 +270,16 @@ func (d *Dashboard) Delete(w http.ResponseWriter, r *http.Request) {
 func (d *Dashboard) invalidateCache() {
 	d.mu.Lock()
 	d.cache = map[string]hydrateEntry{}
+	d.mu.Unlock()
+}
+
+// invalidateCacheFor drops just one member's cached view. A mutation only changes
+// the acting member's library/folders/private-list, so evicting everyone (as
+// invalidateCache does) would force every other member into a needless networked
+// re-hydrate. The cache is keyed by pubkey, so this is both correct and cheap.
+func (d *Dashboard) invalidateCacheFor(pubkey string) {
+	d.mu.Lock()
+	delete(d.cache, pubkey)
 	d.mu.Unlock()
 }
 

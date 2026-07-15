@@ -45,6 +45,6 @@ func (d *Dashboard) publish(ctx context.Context, sess *session.Session, ev nostr
 		}
 		return errors.New("no relay accepted the event")
 	}
-	d.invalidateCache()
+	d.invalidateCacheFor(sess.Pubkey)
 	return nil
 }

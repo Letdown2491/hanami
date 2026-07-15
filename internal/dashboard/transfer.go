@@ -154,7 +154,7 @@ func (d *Dashboard) Mirror(w http.ResponseWriter, r *http.Request) {
 	if len(rows) == 0 {
 		rows = append(rows, transferRow{Label: "Nothing selected", OK: true, Note: "no changes"})
 	}
-	d.invalidateCache()
+	d.invalidateCacheFor(sess.Pubkey)
 
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.transferModal.Execute(w, transferData{Title: "Copy “" + name + "”", Sha: sha, Rows: rows, Picker: false, RefreshHref: r.PostFormValue("refresh")})

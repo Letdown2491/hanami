@@ -54,7 +54,7 @@ func (d *Dashboard) DeletePrivate(w http.ResponseWriter, r *http.Request) {
 		_ = d.store.Release(ctx, sha, sess.Pubkey)
 	}
 	d.verified.forget(sha)
-	d.invalidateCache()
+	d.invalidateCacheFor(sess.Pubkey)
 	d.finishDelete(w, r, sess)
 }
 

@@ -132,7 +132,7 @@ func (d *Dashboard) runScrub(ctx context.Context, sess *session.Session, full bo
 			run.cancel = nil
 		}
 		d.scrubMu.Unlock()
-		d.invalidateCache() // placement changed; next view re-fetches
+		d.invalidateCacheFor(sess.Pubkey) // placement changed; next view re-fetches
 	}()
 
 	universe := d.hashUniverse(ctx, sess)
@@ -269,12 +269,16 @@ func (d *Dashboard) repairOnRead(sess *session.Session, sha, typ string) {
 	if sess == nil || sess.Signer == nil || d.redundancyTarget() <= 1 || !isSHA256(sha) {
 		return
 	}
+	// Dedup per member, not globally: a blob two members both hold may need topping
+	// up across each member's different server set, so one member's repair must not
+	// suppress another's.
+	seenKey := sess.Pubkey + "|" + sha
 	d.mu.Lock()
-	if d.repairSeen[sha] {
+	if d.repairSeen[seenKey] {
 		d.mu.Unlock()
 		return
 	}
-	d.repairSeen[sha] = true
+	d.repairSeen[seenKey] = true
 	d.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -291,7 +295,7 @@ func (d *Dashboard) repairOnRead(sess *session.Session, sha, typ string) {
 	if rawCopies >= 1 && durableCopies < target {
 		it := &library.Item{SHA256: sha, Type: typ, Servers: durable, Local: local}
 		if d.repairOne(ctx, sess, it, have, reachable, target) {
-			d.invalidateCache()
+			d.invalidateCacheFor(sess.Pubkey)
 		}
 	}
 }

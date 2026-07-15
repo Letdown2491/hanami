@@ -34,13 +34,22 @@ func IsPublicIP(ip net.IP) bool {
 	return true
 }
 
+// isCloudMetadata reports whether ip is a known instance-metadata endpoint that
+// sits INSIDE an otherwise-allowed range. Alibaba Cloud's 100.100.100.200 lives in
+// the Tailscale CGNAT block (100.64.0.0/10), so the relaxed policy must deny it
+// explicitly. AWS/GCP/Azure use 169.254.169.254, already denied as link-local.
+func isCloudMetadata(ip net.IP) bool {
+	return ip.Equal(net.IPv4(100, 100, 100, 200))
+}
+
 // isRoutableTarget reports whether an address is a plausible Blossom-server
-// location: anything except link-local (cloud metadata), multicast, or the
-// unspecified address. Loopback/private/CGNAT are allowed (self-hosted LAN,
-// Tailscale, tests).
+// location: anything except link-local (169.254 cloud metadata), the Alibaba
+// metadata IP, multicast, or the unspecified address. Loopback/private/CGNAT are
+// allowed (self-hosted LAN, Tailscale, tests).
 func isRoutableTarget(ip net.IP) bool {
 	if ip == nil || ip.IsUnspecified() ||
-		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() {
+		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() ||
+		isCloudMetadata(ip) {
 		return false
 	}
 	return true

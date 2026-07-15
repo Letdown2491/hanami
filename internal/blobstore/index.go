@@ -230,10 +230,12 @@ func (s *Store) OverQuota(pubkey, sha string, addBytes, quota int64) bool {
 		return false // already an owner
 	}
 	var used int64
-	_ = s.db.QueryRow(`
+	if err := s.db.QueryRow(`
 		SELECT coalesce(sum(b.size),0)
 		FROM blob_owners o JOIN blobs b ON b.sha=o.sha
-		WHERE o.pubkey=?`, pubkey).Scan(&used)
+		WHERE o.pubkey=?`, pubkey).Scan(&used); err != nil {
+		return true // fail closed: if we can't confirm usage, don't grant more
+	}
 	return used+addBytes > quota
 }
 
@@ -382,6 +384,9 @@ func (s *Store) BackfillTypes() (int, error) {
 
 	detected := make(map[string]string, len(candidates))
 	for _, sha := range candidates {
+		if !validSHA(sha) { // defense in depth: never derive a path from a bad sha
+			continue
+		}
 		f, err := os.Open(s.blobPath(sha))
 		if err != nil {
 			continue

@@ -68,7 +68,7 @@ func (d *Dashboard) runMigrate(ctx context.Context, sess *session.Session) {
 		st.Running, st.LastRun, st.Done = false, time.Now(), true
 		d.migrateBy[pk] = st
 		d.migrateMu.Unlock()
-		d.invalidateCache() // new-format events now exist; re-fetch the view
+		d.invalidateCacheFor(pk) // new-format events now exist; re-fetch the view
 	}()
 
 	work, errMsg := d.legacyToMigrate(ctx, sess)

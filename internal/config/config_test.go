@@ -1,0 +1,118 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/nbd-wtf/go-nostr"
+	"github.com/nbd-wtf/go-nostr/nip19"
+)
+
+// writeCfg writes a config.toml (with a fresh data_dir) and returns its path.
+func writeCfg(t *testing.T, body string) string {
+	t.Helper()
+	dir := t.TempDir()
+	p := filepath.Join(dir, "config.toml")
+	full := "data_dir = \"" + filepath.ToSlash(dir) + "\"\n" + body
+	if err := os.WriteFile(p, []byte(full), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func npub(t *testing.T) (pk, np string) {
+	t.Helper()
+	pk, _ = nostr.GetPublicKey(nostr.GeneratePrivateKey())
+	np, _ = nip19.EncodePublicKey(pk)
+	return
+}
+
+// A missing config file is not fatal; the daemon boots on defaults.
+func TestLoadDefaults(t *testing.T) {
+	cfg, err := Load(filepath.Join(t.TempDir(), "does-not-exist.toml"))
+	if err != nil {
+		t.Fatalf("missing file should not error: %v", err)
+	}
+	if cfg.ListenAddr != "127.0.0.1:8787" {
+		t.Errorf("default listen = %q", cfg.ListenAddr)
+	}
+	if !cfg.AllowPublicReads {
+		t.Error("AllowPublicReads should default true")
+	}
+	if cfg.RedundancyTarget != 3 {
+		t.Errorf("redundancy default = %d, want 3", cfg.RedundancyTarget)
+	}
+	if cfg.MaxBlobSize != 100<<20 {
+		t.Errorf("max_blob_size default = %d", cfg.MaxBlobSize)
+	}
+	if cfg.MaxConcurrentUploads != 8 {
+		t.Errorf("max_concurrent_uploads default = %d", cfg.MaxConcurrentUploads)
+	}
+}
+
+// A valid owner + members whitelist loads and is queryable.
+func TestLoadValidOwnerAndMembers(t *testing.T) {
+	opk, onpub := npub(t)
+	mpk, mnpub := npub(t)
+	cfg, err := Load(writeCfg(t, "owner_npub = \""+onpub+"\"\nmembers = [\""+mnpub+"\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.IsOwner(opk) {
+		t.Error("owner npub not recognized")
+	}
+	if !cfg.IsMember(opk) || !cfg.IsMember(mpk) {
+		t.Error("owner + member should both be members")
+	}
+	if cfg.MemberCount() != 2 {
+		t.Errorf("member count = %d, want 2", cfg.MemberCount())
+	}
+}
+
+// Malformed npubs are fatal at load, so the operator finds out immediately rather
+// than running a server that silently rejects everyone.
+func TestLoadBadNpubsAreFatal(t *testing.T) {
+	if _, err := Load(writeCfg(t, "owner_npub = \"npub1notvalid\"\n")); err == nil {
+		t.Error("a malformed owner_npub must be fatal")
+	}
+	if _, err := Load(writeCfg(t, "members = [\"not-an-npub\"]\n")); err == nil {
+		t.Error("a malformed member npub must be fatal")
+	}
+}
+
+// Out-of-range numeric settings clamp to sane defaults rather than misbehaving.
+func TestLoadClampsNegatives(t *testing.T) {
+	cfg, err := Load(writeCfg(t, "redundancy_target = -1\nmax_blob_size = -5\nmax_concurrent_uploads = -2\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RedundancyTarget != 3 {
+		t.Errorf("redundancy clamp = %d, want 3", cfg.RedundancyTarget)
+	}
+	if cfg.MaxBlobSize != 100<<20 {
+		t.Errorf("blob-size clamp = %d", cfg.MaxBlobSize)
+	}
+	if cfg.MaxConcurrentUploads != 8 {
+		t.Errorf("concurrency clamp = %d", cfg.MaxConcurrentUploads)
+	}
+}
+
+// Malformed TOML is a hard error (not silently ignored).
+func TestLoadMalformedTOML(t *testing.T) {
+	if _, err := Load(writeCfg(t, "garbage = = [[[ not toml\n")); err == nil {
+		t.Error("malformed TOML should error")
+	}
+}
+
+// Nil-safe accessors: a Config built without Load (as in handler tests) rejects
+// everyone rather than panicking.
+func TestNilSafeAccessors(t *testing.T) {
+	var c Config
+	if c.IsMember("x") || c.IsOwner("x") || c.MemberCount() != 0 {
+		t.Error("a Config with no members store must read as empty, fail-closed")
+	}
+	if _, ok := c.OwnerPubkey(); ok {
+		t.Error("no owner without a members store")
+	}
+}

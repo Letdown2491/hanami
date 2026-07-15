@@ -164,7 +164,7 @@ func (d *Dashboard) uploadPrivate(w http.ResponseWriter, r *http.Request, sess *
 	size := int64(len(body))
 	entry := privatelist.PrivateEntry{
 		SHA256: sha, Name: filename, Type: ctype, Size: &size,
-		Encryption: &privatelist.Encryption{Algorithm: "AES-GCM", Key: keyB64, IV: ivB64},
+		Encryption: &privatelist.Encryption{Algorithm: "aes-gcm", Key: keyB64, IV: ivB64},
 		Servers:    stored,
 		FolderPath: strings.Trim(folderPath, "/"),
 		PlainSHA:   blossom.SHA256Hex(body), // ox: plaintext hash (≠ ciphertext sha)
@@ -175,7 +175,7 @@ func (d *Dashboard) uploadPrivate(w http.ResponseWriter, r *http.Request, sess *
 	} else {
 		rows = append([]transferRow{{Label: "Encrypted & indexed", OK: true, Note: "private"}}, rows...)
 	}
-	d.invalidateCache()
+	d.invalidateCacheFor(sess.Pubkey)
 	d.renderTransfer(w, "Uploaded “"+filename+"” privately", rows, uploadRefreshHref(r))
 }
 

@@ -123,7 +123,7 @@ func (d *Dashboard) RenameApply(w http.ResponseWriter, r *http.Request) {
 				opError(w, "Rename failed: "+err.Error())
 				return
 			}
-			d.invalidateCache()
+			d.invalidateCacheFor(sess.Pubkey)
 			redirectHelm(w, backOf(r))
 			return
 		}
@@ -165,7 +165,7 @@ func (d *Dashboard) RenameApply(w http.ResponseWriter, r *http.Request) {
 			_ = d.publish(ctx, sess, ev)
 		}
 	}
-	d.invalidateCache()
+	d.invalidateCacheFor(sess.Pubkey)
 	redirectHelm(w, backOf(r))
 }
 
