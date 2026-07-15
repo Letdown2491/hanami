@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -582,21 +581,33 @@ func (d *Dashboard) uploadOpts(sess *session.Session, pref map[string]bool, hasP
 // on the built-in server" for the server view. Shared by the render and the
 // durability panel so both scope identically. Per-item kind/search filtering is
 // applied by the caller.
-func (d *Dashboard) scopeItems(folderList []folders.Folder, lib library.Library, priv privatelist.PrivateList, livePlacement map[string]*library.Item, server, path, kind string) (pubItems []library.Item, privEntries []privatelist.PrivateEntry) {
+func (d *Dashboard) scopeItems(pubkey string, folderList []folders.Folder, lib library.Library, priv privatelist.PrivateList, livePlacement map[string]*library.Item, server, path, kind string) (pubItems []library.Item, privEntries []privatelist.PrivateEntry) {
 	switch {
 	case server != "":
+		// A server location uses HEAD-verified placement (correctedServers), not the
+		// raw /list set, so a server that under-reports /list (nostr.build) still
+		// shows everything it actually holds, matching its sidebar count.
 		for _, it := range lib.Items {
-			if (server == "local" && it.Local) || slices.Contains(it.Servers, server) {
+			here := it.Local
+			if server != "local" {
+				here = serverHolds(d.verified.correctedServers(pubkey, it.SHA256, it.Servers), server)
+			}
+			if here {
 				pubItems = append(pubItems, it)
 			}
 		}
 		for _, e := range priv.Entries {
-			here := slices.Contains(e.Servers, server)
+			here := false
 			if server == "local" {
-				here = false
 				if lit := livePlacement[e.SHA256]; lit != nil {
 					here = lit.Local
 				}
+			} else {
+				ls := e.Servers
+				if lit := livePlacement[e.SHA256]; lit != nil {
+					ls = lit.Servers
+				}
+				here = serverHolds(d.verified.correctedServers(pubkey, e.SHA256, ls), server)
 			}
 			if here {
 				privEntries = append(privEntries, e)
@@ -635,6 +646,18 @@ func (d *Dashboard) scopeItems(folderList []folders.Folder, lib library.Library,
 		}
 	}
 	return pubItems, privEntries
+}
+
+// serverHolds reports whether a server (by URL, slash-insensitive) is in a blob's
+// corrected placement set.
+func serverHolds(corrected []string, server string) bool {
+	server = trimSlash(server)
+	for _, s := range corrected {
+		if trimSlash(s) == server {
+			return true
+		}
+	}
+	return false
 }
 
 // folderedShas is the set of blob hashes that belong to at least one named
@@ -863,7 +886,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 
 	// Which files belong in the current view (shared with the durability modal so
 	// the footer and the panel always agree on scope).
-	pubItems, privEntries := d.scopeItems(folderList, lib, priv, livePlacement, server, path, kind)
+	pubItems, privEntries := d.scopeItems(sess.Pubkey, folderList, lib, priv, livePlacement, server, path, kind)
 	serverLabel := ""
 	if server != "" {
 		serverLabel = "This server"
@@ -1128,6 +1151,32 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	ascHref := sortHref(view, path, server, query, kind, sortBy, "asc")
 	descHref := sortHref(view, path, server, query, kind, sortBy, "desc")
 
+	// Overlay-corrected per-server blob counts: /list under-reports (BUD-12), so a
+	// sidebar count reflects HEAD-verified placement (matching durability), not just
+	// what the server happened to list. Each blob counts once toward every server
+	// the overlay says holds it.
+	serverCount := map[string]int{}
+	countedSrv := map[string]bool{}
+	countOnServers := func(sha string, listServers []string) {
+		if countedSrv[sha] {
+			return
+		}
+		countedSrv[sha] = true
+		for _, srv := range d.verified.correctedServers(sess.Pubkey, sha, listServers) {
+			serverCount[trimSlash(srv)]++
+		}
+	}
+	for i := range lib.Items {
+		countOnServers(lib.Items[i].SHA256, lib.Items[i].Servers)
+	}
+	for _, e := range priv.Entries {
+		ls := e.Servers
+		if lit := livePlacement[e.SHA256]; lit != nil {
+			ls = lit.Servers
+		}
+		countOnServers(e.SHA256, ls)
+	}
+
 	// Sidebar: your servers (sovereign locations) + the built-in store, each a
 	// clickable location that filters the library to its blobs.
 	navServers := make([]navServer, 0, len(lib.Servers)+1)
@@ -1138,7 +1187,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			Href:   viewHref(view, "", s.URL, "", ""),
 			OK:     s.OK,
 			Active: server == s.URL,
-			Count:  s.Count,
+			Count:  serverCount[trimSlash(s.URL)],
 		})
 	}
 	localCount, localBytes := d.store.Stats()

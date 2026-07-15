@@ -236,3 +236,39 @@ func TestRedundancyTargetPersists(t *testing.T) {
 		t.Errorf("persisted target not reloaded: got %d, want 2", d2.redundancyTarget())
 	}
 }
+
+// A server location uses HEAD-verified placement, so a blob the server actually
+// holds but under-reports in /list still shows under that server (and is counted).
+func TestServerViewUsesOverlay(t *testing.T) {
+	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
+	d, _ := testDash(t, sessions)
+	pk := "member"
+	srv := "https://s1"
+	lib := library.Library{Items: []library.Item{
+		{SHA256: "aa"},                         // s1 holds it but omits it from /list
+		{SHA256: "bb", Servers: []string{srv}}, // s1 lists it
+		{SHA256: "cc"},                         // not on s1 at all
+	}}
+	d.verified.record(pk, "aa", srv, true) // HEAD confirms s1 has "aa"
+
+	pub, _ := d.scopeItems(pk, nil, lib, privatelist.PrivateList{}, map[string]*library.Item{}, srv, "", "")
+	got := map[string]bool{}
+	for _, it := range pub {
+		got[it.SHA256] = true
+	}
+	if !got["aa"] || !got["bb"] {
+		t.Errorf("server view should include HEAD-verified aa and listed bb; got %v", got)
+	}
+	if got["cc"] {
+		t.Error("server view should exclude cc (not on s1)")
+	}
+}
+
+func TestServerHoldsSlashInsensitive(t *testing.T) {
+	if !serverHolds([]string{"https://s1/"}, "https://s1") {
+		t.Error("serverHolds should match ignoring a trailing slash")
+	}
+	if serverHolds([]string{"https://s2"}, "https://s1") {
+		t.Error("serverHolds should not match a different server")
+	}
+}

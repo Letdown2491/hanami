@@ -133,7 +133,7 @@ func (d *Dashboard) scopedHealth(ctx context.Context, sess *session.Session, r *
 		livePlacement[lib.Items[i].SHA256] = &lib.Items[i]
 	}
 
-	pubItems, privEntries := d.scopeItems(folderList, lib, priv, livePlacement, server, path, kind)
+	pubItems, privEntries := d.scopeItems(sess.Pubkey, folderList, lib, priv, livePlacement, server, path, kind)
 	for _, it := range pubItems {
 		if privateShas[it.SHA256] {
 			continue

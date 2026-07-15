@@ -59,21 +59,31 @@ func (d *Dashboard) RunBackgroundScrub(ctx context.Context) {
 	if d.cfg.ScrubIntervalMin <= 0 {
 		return
 	}
+	// Scrub every signed-in member's blobs. (StartScrub is single-flight, so
+	// per-member scheduling is a later refinement; today there is one signed-in
+	// user in practice.)
+	scrubAll := func() {
+		for _, sess := range d.sessions.Sessions() {
+			if sess.Signer != nil {
+				d.StartScrub(sess, false)
+			}
+		}
+	}
+	// An initial pass shortly after boot fills the placement overlay so counts are
+	// correct without waiting a full interval (a few minutes lets session restore
+	// and server discovery settle first).
+	initial := time.NewTimer(3 * time.Minute)
+	defer initial.Stop()
 	t := time.NewTicker(time.Duration(d.cfg.ScrubIntervalMin) * time.Minute)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-initial.C:
+			scrubAll()
 		case <-t.C:
-			// Scrub every signed-in member's blobs. (StartScrub is single-flight,
-			// so per-member scheduling is a later refinement; today there is one
-			// signed-in user in practice.)
-			for _, sess := range d.sessions.Sessions() {
-				if sess.Signer != nil {
-					d.StartScrub(sess, false)
-				}
-			}
+			scrubAll()
 		}
 	}
 }

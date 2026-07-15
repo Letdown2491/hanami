@@ -21,7 +21,7 @@ type Config struct {
 	Members                 []string `toml:"members"`                    // trusted group, npub1...
 	AllowPublicReads        bool     `toml:"allow_public_reads"`         // if false, GET is member-gated too
 	RedundancyTarget        int      `toml:"redundancy_target"`          // durability: keep each file on ≥N locations
-	ScrubIntervalMin        int      `toml:"scrub_interval_min"`         // background durability scrub interval (0 = off)
+	ScrubIntervalMin        int      `toml:"scrub_interval_min"`         // background durability scrub interval in minutes; 0/unset = default (keeps HEAD-verified placement fresh so counts are right without a manual repair); negative = disabled
 	AllowedHosts            []string `toml:"allowed_hosts"`              // extra Host-header values to accept (anti-DNS-rebinding); the ServiceURL host, localhost, and any IP literal are always allowed
 	OwnerNpub               string   `toml:"owner_npub"`                 // the single operator allowed to sign into the dashboard; also an implicit member
 	TrustedProxies          []string `toml:"trusted_proxies"`            // CIDRs/IPs whose X-Forwarded-* headers are honored (e.g. a local Caddy)
@@ -59,6 +59,16 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.MaxConcurrentUploads <= 0 {
 		cfg.MaxConcurrentUploads = 8
+	}
+	// Background scrub keeps the HEAD-verified placement overlay fresh, so sidebar
+	// and durability counts stay correct on their own (a server's /list under-
+	// reports, so without this the counts drift until a manual repair). Default on;
+	// a negative interval disables it.
+	switch {
+	case cfg.ScrubIntervalMin == 0:
+		cfg.ScrubIntervalMin = 180 // 3h; comfortably inside the 6h overlay TTL
+	case cfg.ScrubIntervalMin < 0:
+		cfg.ScrubIntervalMin = 0 // explicit opt-out
 	}
 
 	// The whitelist is mutable + persisted; config seeds it on first run. Opening
