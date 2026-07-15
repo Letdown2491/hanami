@@ -34,6 +34,10 @@ const (
 	// maxListPages bounds pagination so a server that ignores the cursor, or a
 	// pathological one, can't loop forever. Far past any real library.
 	maxListPages = 1000
+	// maxListTotal caps total accumulated descriptors so a compromised/hostile
+	// server can't drive memory unbounded across many unique-sha pages. Generous
+	// (far beyond any real library) but finite.
+	maxListTotal = 500_000
 )
 
 // guardedClient routes every outbound call to a user-supplied server URL through
@@ -138,7 +142,7 @@ func ListServer(ctx context.Context, server, pubkey string, s signer.Signer) ([]
 		}
 		// A page with nothing new means the server repeated an earlier page or
 		// ignored the cursor, so there's no way to page further.
-		if !progressed {
+		if !progressed || len(all) >= maxListTotal {
 			break
 		}
 		cursor = strings.ToLower(batch[len(batch)-1].SHA256)

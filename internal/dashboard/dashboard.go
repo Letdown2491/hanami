@@ -449,10 +449,9 @@ type crumb struct {
 
 // navFolder is a sidebar folder (Locations → your folder tree).
 type navFolder struct {
-	Name    string
-	Href    string
-	Private bool
-	Active  bool
+	Name   string
+	Href   string
+	Active bool
 }
 
 // navServer is a sidebar server, your sovereign storage locations, with a
@@ -1063,7 +1062,6 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 				IsFolder:       true,
 				Open:           viewHref(view, f.Path, "", "", ""),
 				Servers:        len(f.SHAs),
-				Private:        f.Visibility == "private",
 				Size:           fmt.Sprintf("%d item%s", len(f.SHAs), plural(len(f.SHAs))),
 				CanWrite:       canWrite,
 				FolderID:       f.Identifier,
@@ -1249,10 +1247,9 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	navFolders := make([]navFolder, 0)
 	for _, f := range folders.ChildFolders(folderList, "") {
 		navFolders = append(navFolders, navFolder{
-			Name:    f.Name,
-			Href:    viewHref(view, f.Path, "", "", ""),
-			Private: f.Visibility == "private",
-			Active:  server == "" && kind == "" && (path == f.Path || strings.HasPrefix(path, f.Path+"/")),
+			Name:   f.Name,
+			Href:   viewHref(view, f.Path, "", "", ""),
+			Active: server == "" && kind == "" && (path == f.Path || strings.HasPrefix(path, f.Path+"/")),
 		})
 	}
 
@@ -1398,13 +1395,17 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		Folders:        navFolders,
 		Servers:        navServers,
 		Items:          items,
-		FileCount:      localCount, // the built-in store's blob count (matches "This server")
-		PrivateCount:   len(priv.Entries),
-		TotalBytes:     humanBytes(localBytes),
-		Locked:         priv.Locked,
-		UnlockError:    r.URL.Query().Get("unlock") == "fail",
-		MoreHref:       moreHref,
-		ClearHref:      clearHref,
+		// The built-in store's blob count (matches the "This server" sidebar row).
+		// NOTE: Stats() is the whole store across all members; when the members phase
+		// lands, source this (and TotalBytes) from a per-member count instead so a
+		// member's footer doesn't disclose the aggregate.
+		FileCount:    localCount,
+		PrivateCount: len(priv.Entries),
+		TotalBytes:   humanBytes(localBytes),
+		Locked:       priv.Locked,
+		UnlockError:  r.URL.Query().Get("unlock") == "fail",
+		MoreHref:     moreHref,
+		ClearHref:    clearHref,
 	}
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	// chrome=1: emit ONLY the out-of-band sidebar + seal-line (fresh counts), no

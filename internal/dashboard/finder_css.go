@@ -37,8 +37,8 @@ body{min-height:100%;overflow:auto;background:var(--panel-2);padding:1.6rem}
 .viewtoggle .sortmenu:last-child .vt-sort{border-radius:0 7px 7px 0}
 .viewtoggle svg{width:15px;height:15px}
 .viewtoggle>a:hover,.vt-sort:hover{text-decoration:none;color:var(--text);background:var(--panel-2)}
-.viewtoggle>a.on{background:color-mix(in srgb,var(--accent) 13%,transparent);color:var(--accent)}
-.viewtoggle>a.on:hover{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent)}
+.viewtoggle>a.on{background:var(--accent-soft);color:var(--accent)}
+.viewtoggle>a.on:hover{background:var(--accent-soft-hi);color:var(--accent)}
 /* sort segment: shows the current direction as its icon; opens the sort menu. */
 .vt-sort{cursor:pointer;list-style:none}
 .vt-sort::-webkit-details-marker{display:none}
@@ -66,8 +66,8 @@ body{min-height:100%;overflow:auto;background:var(--panel-2);padding:1.6rem}
 /* Upload wears the same soft cinnabar wash as the selection states, kept a touch
    more present with a cinnabar-tinted border + bold label so it still reads as the
    primary action, no solid block anywhere now. */
-.tb-btn.primary{background:color-mix(in srgb,var(--accent) 13%,transparent);border-color:color-mix(in srgb,var(--accent) 55%,transparent);color:var(--accent)}
-.tb-btn.primary:hover{background:color-mix(in srgb,var(--accent) 20%,transparent);border-color:var(--accent);color:var(--accent)}
+.tb-btn.primary{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
+.tb-btn.primary:hover{background:var(--accent-soft-hi);border-color:var(--accent);color:var(--accent)}
 summary.tb-btn{list-style:none}
 summary.tb-btn::-webkit-details-marker{display:none}
 .tb-btn input{display:none}
@@ -107,8 +107,8 @@ a.sb-item:hover{background:var(--panel-2);text-decoration:none}
 /* Selected = a soft cinnabar wash + cinnabar label/icon (the seal whispers);
    the solid cinnabar is reserved for the Upload button. Distinct from the grey
    hover, and readable in both themes since the tint is translucent. */
-.sb-item.on{background:color-mix(in srgb,var(--accent) 13%,transparent);color:var(--accent)}
-.sb-item.on:hover{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent)}
+.sb-item.on{background:var(--accent-soft);color:var(--accent)}
+.sb-item.on:hover{background:var(--accent-soft-hi);color:var(--accent)}
 .sb-item .gi{width:1em;text-align:center;color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
 .sb-item .gi svg{width:13px;height:13px}
 .sb-item.on .gi{color:var(--accent)}
@@ -351,9 +351,9 @@ label.xfer-row:hover{background:var(--panel-2)}
 .modal-note{font-size:.8rem;color:var(--muted);line-height:1.45;margin:.2rem 0 .1rem}
 .modal-note b{color:var(--text);font-weight:600}
 .modal-actions{display:flex;justify-content:flex-end;gap:.5rem;align-items:center;margin-top:.4rem}
-.btn-go{font:inherit;font-weight:600;font-size:.85rem;padding:.45rem 1rem;border:1px solid color-mix(in srgb,var(--accent) 55%,transparent);
-  border-radius:8px;background:color-mix(in srgb,var(--accent) 13%,transparent);color:var(--accent);cursor:pointer;text-decoration:none}
-.btn-go:hover{background:color-mix(in srgb,var(--accent) 20%,transparent);border-color:var(--accent)}
+.btn-go{font:inherit;font-weight:600;font-size:.85rem;padding:.45rem 1rem;border:1px solid var(--accent-line);
+  border-radius:8px;background:var(--accent-soft);color:var(--accent);cursor:pointer;text-decoration:none}
+.btn-go:hover{background:var(--accent-soft-hi);border-color:var(--accent)}
 .btn-ghost{font:inherit;font-size:.85rem;padding:.45rem .9rem;border:1px solid var(--line);border-radius:8px;
   background:none;color:var(--muted);cursor:pointer;text-decoration:none}
 .btn-ghost:hover{color:var(--text);border-color:var(--muted)}

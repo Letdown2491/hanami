@@ -7,6 +7,11 @@ const styleCSS = `
 :root{
   --bg:#e3dac4;--panel:#d9cfb5;--panel-2:#cec2a4;--text:#191714;--muted:#8b8275;
   --line:#c9bd9f;--accent:#b23a26;--good:#6f7d5e;--warn:#b07a1e;
+  /* The single cinnabar wash used for selections + primary buttons (theme-agnostic:
+     var(--accent) resolves per theme at use). No solid accent fill anywhere. */
+  --accent-soft:color-mix(in srgb,var(--accent) 13%,transparent);
+  --accent-soft-hi:color-mix(in srgb,var(--accent) 20%,transparent);
+  --accent-line:color-mix(in srgb,var(--accent) 55%,transparent);
   --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
   --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,sans-serif;

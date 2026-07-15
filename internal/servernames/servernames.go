@@ -56,35 +56,27 @@ func Parse(ev *nostr.Event) map[string]string {
 
 // Event builds the replaceable kind:30078 event from a url->name map. Entries with
 // an empty (or whitespace-only) name are dropped, so clearing a name reverts that
-// server to its hostname. Tags are sorted by URL for a stable, diffable event.
+// server to its hostname. Tags are sorted by (normalized) URL for a stable,
+// diffable event, and two keys that normalize to the same URL emit one tag.
 func Event(names map[string]string) nostr.Event {
-	urls := make([]string, 0, len(names))
-	for u := range names {
-		if nu := normURL(u); nu != "" && clip(names[u]) != "" {
-			urls = append(urls, nu)
+	type kv struct{ url, name string }
+	list := make([]kv, 0, len(names))
+	for u, n := range names {
+		if nu, cn := normURL(u), clip(n); nu != "" && cn != "" {
+			list = append(list, kv{nu, cn})
 		}
 	}
-	sort.Strings(urls)
+	sort.Slice(list, func(i, j int) bool { return list[i].url < list[j].url })
 	tags := nostr.Tags{{"d", Identifier}}
-	for _, u := range urls {
-		// names is keyed by the caller's URL form; re-derive the clipped name.
-		tags = append(tags, nostr.Tag{"server", u, clip(names[rawKey(names, u)])})
+	last := ""
+	for i, e := range list {
+		if i > 0 && e.url == last {
+			continue // two source keys normalized to the same URL: one tag wins
+		}
+		last = e.url
+		tags = append(tags, nostr.Tag{"server", e.url, e.name})
 	}
 	return nostr.Event{Kind: Kind, Tags: tags}
-}
-
-// rawKey finds the original map key whose normalized form is u (callers may key by
-// a non-normalized URL). Falls back to u itself.
-func rawKey(names map[string]string, u string) string {
-	if _, ok := names[u]; ok {
-		return u
-	}
-	for k := range names {
-		if normURL(k) == u {
-			return k
-		}
-	}
-	return u
 }
 
 // Set returns a copy of names with url set to name (empty name removes it). Keys

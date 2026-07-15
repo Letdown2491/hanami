@@ -25,7 +25,7 @@ const settingsCSS = `
 .settings-nav .sb-item{gap:.6rem}
 .settings-nav .gi{width:16px;height:16px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;color:var(--muted)}
 .settings-nav .gi svg{width:16px;height:16px;display:block}
-.settings-nav .sb-item.on .gi{color:#fff}
+.settings-nav .sb-item.on .gi{color:var(--accent)}
 .pane{max-width:960px;display:flex;flex-direction:column;gap:1.1rem}
 .pane-title{font-family:var(--serif);font-size:1.6rem;font-weight:600;letter-spacing:-.01em;margin:.1rem 0 .1rem}
 .pane-sub{color:var(--muted);font-size:.86rem;margin:-.2rem 0 .3rem;line-height:1.5}
@@ -60,15 +60,15 @@ const settingsCSS = `
   background:none;color:var(--muted);cursor:pointer;transition:background .12s,color .12s;white-space:nowrap}
 .seg form:last-child button,.seg>button:last-child{border-right:none}
 .seg button:hover{color:var(--text)}
-.seg button.on{background:color-mix(in srgb,var(--accent) 13%,transparent);color:var(--accent)}
+.seg button.on{background:var(--accent-soft);color:var(--accent)}
 .sselect{font:inherit;font-size:.86rem;font-weight:600;padding:.3rem 1.9rem .3rem .6rem;border:1px solid var(--line);
   border-radius:8px;background:var(--bg);color:var(--text);cursor:pointer;-webkit-appearance:none;appearance:none;
   background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
   background-position:calc(100% - 15px) 55%,calc(100% - 10px) 55%;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
 .sselect:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
-.btn-go2{font:inherit;font-weight:600;font-size:.82rem;padding:.4rem .9rem;border:1px solid color-mix(in srgb,var(--accent) 55%,transparent);border-radius:8px;
-  background:color-mix(in srgb,var(--accent) 13%,transparent);color:var(--accent);cursor:pointer;white-space:nowrap}
-.btn-go2:hover{background:color-mix(in srgb,var(--accent) 20%,transparent);border-color:var(--accent)}
+.btn-go2{font:inherit;font-weight:600;font-size:.82rem;padding:.4rem .9rem;border:1px solid var(--accent-line);border-radius:8px;
+  background:var(--accent-soft);color:var(--accent);cursor:pointer;white-space:nowrap}
+.btn-go2:hover{background:var(--accent-soft-hi);border-color:var(--accent)}
 .sbtn{font:inherit;font-size:.82rem;padding:.4rem .8rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);
   color:var(--text);cursor:pointer;white-space:nowrap}
 .sbtn:hover{background:var(--panel-2);border-color:var(--muted)}
