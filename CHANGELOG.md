@@ -73,6 +73,12 @@ first release. Until then everything lives under **Unreleased**.
 ### Changed
 - Sumi-e visual identity throughout: parchment/ink ground, a single cinnabar
   seal, serif + mono, light/dark theme-aware.
+- Accent restraint: the cinnabar seal is a soft wash on selections and primary
+  buttons (selected sidebar item, active view/segment toggles, Upload,
+  check-&-repair, settings actions) rather than a solid fill, so it reads as one
+  calm accent instead of competing blocks; semantic reds (danger actions,
+  critical/missing durability, the private-file lock) stay saturated because they
+  signal risk.
 - Every action self-refreshes the grid and the sidebar/seal-line counts in place
   (out-of-band swaps), no full-page reloads.
 - Kinds count globally across all folders and servers, not just the current view.
@@ -111,6 +117,10 @@ first release. Until then everything lives under **Unreleased**.
   minutes after a check: HEAD-verified placement is trusted for hours and
   re-verified by the background scrub, and the panel/sidebar read the overlay
   instead of raw `/list`.
+- The seal line's file count is the built-in store's holdings ("N files · <size>
+  on this server"), a stable this-server status, rather than the current view's
+  item count, which read a contradictory "0 files" at "All Files" (where every
+  file is filed into a folder) next to the whole-store size.
 
 ### Security
 - Private uploads keep `application/octet-stream` on the wire so the server
