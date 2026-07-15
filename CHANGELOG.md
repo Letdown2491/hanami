@@ -65,6 +65,8 @@ first release. Until then everything lives under **Unreleased**.
   plaintext tags) so the sidebar and every server picker show "Primal" / "My NAS"
   instead of bare hostnames; the names follow your npub, empty reverts to the
   hostname.
+- **About row** (Settings > Advanced): the running version, build revision (when
+  the binary carries a VCS stamp), and this session's signing mode.
 - **Inline preview**: images (proxied, resized thumbnails), and text / Markdown
   / code rendered with an owned CommonMark-subset renderer (no goldmark
   dependency); private text preview decrypts on demand.
