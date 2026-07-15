@@ -14,15 +14,15 @@ func FetchEvent(ctx context.Context, pool *nostr.SimplePool, relays []string, pu
 	if pool == nil || len(relays) == 0 {
 		return nil
 	}
-	ev := pool.QuerySingle(ctx, relays, nostr.Filter{
+	ctx, cancel := context.WithTimeout(ctx, replaceableTimeout)
+	defer cancel()
+	// Newest-wins: rewriting the list off a stale version would silently resurrect
+	// deleted or drop recently-added private files.
+	return newestReplaceable(ctx, pool, relays, nostr.Filter{
 		Kinds:   []int{PrivateListKind},
 		Authors: []string{pubkey},
 		Tags:    nostr.TagMap{"d": []string{"private"}},
 	})
-	if ev == nil {
-		return nil
-	}
-	return ev.Event
 }
 
 // RemoveEntry returns the list without the entry for sha, plus the removed entry

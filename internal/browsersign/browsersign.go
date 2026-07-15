@@ -40,18 +40,27 @@ type Result struct {
 }
 
 type job struct {
-	req  Request
-	done chan Result
+	req    Request
+	pubkey string // the session this job belongs to; only its browser may serve it
+	done   chan Result
 }
 
-// Hub routes requests to a single polling browser and their results back. hanami
-// is single-user, so one hub serves the active session.
-type Hub struct {
+// pkQueue is one member's pending jobs plus how many of their browsers are polling.
+type pkQueue struct {
 	incoming chan *job
-	mu       sync.Mutex
-	jobs     map[string]*job
-	seq      atomic.Uint64
-	pollers  atomic.Int32 // browsers currently long-polling for work
+	pollers  atomic.Int32
+}
+
+// Hub routes NIP-07 signing/decrypt jobs to the polling browser that owns the
+// job's pubkey, and results back. Jobs are queued PER PUBKEY: with several NIP-07
+// members signed in at once, one member's job is never handed to another member's
+// browser (which would break signing and hand one member's ciphertext to another
+// member's extension).
+type Hub struct {
+	mu   sync.Mutex
+	byPK map[string]*pkQueue // pubkey -> queue
+	jobs map[string]*job     // id -> job, for Deliver (ids are globally unique)
+	seq  atomic.Uint64
 }
 
 // ErrNoBrowser is returned when no browser is available to sign, notably during
@@ -61,27 +70,41 @@ type Hub struct {
 var ErrNoBrowser = errors.New("browser signer not connected")
 
 func NewHub() *Hub {
-	return &Hub{incoming: make(chan *job, 64), jobs: map[string]*job{}}
+	return &Hub{byPK: map[string]*pkQueue{}, jobs: map[string]*job{}}
 }
 
-// Polling reports whether a browser is currently polling for work.
-func (h *Hub) Polling() bool { return h.pollers.Load() > 0 }
+// queue returns pubkey's job queue, creating it on first use.
+func (h *Hub) queue(pubkey string) *pkQueue {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	q := h.byPK[pubkey]
+	if q == nil {
+		q = &pkQueue{incoming: make(chan *job, 64)}
+		h.byPK[pubkey] = q
+	}
+	return q
+}
 
-// do enqueues a request and blocks for its result (bounded by signTimeout or ctx).
-func (h *Hub) do(ctx context.Context, req Request) (Result, error) {
+// Polling reports whether pubkey's browser is currently polling for work.
+func (h *Hub) Polling(pubkey string) bool { return h.queue(pubkey).pollers.Load() > 0 }
+
+// do enqueues a request for pubkey's browser and blocks for its result (bounded
+// by signTimeout or ctx).
+func (h *Hub) do(ctx context.Context, pubkey string, req Request) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, signTimeout)
 	defer cancel()
+	q := h.queue(pubkey)
 
-	// If nobody is polling, don't hang: wait a short grace (covering the gap
-	// between a browser's poll cycles) then fail fast. This is what stops a page
-	// render that needs a signature from deadlocking against the browser that is
-	// still loading that same page.
-	if !h.awaitPoller(ctx) {
+	// If pubkey's browser isn't polling, don't hang: wait a short grace (covering
+	// the gap between poll cycles) then fail fast. This is what stops a page render
+	// that needs a signature from deadlocking against the browser still loading
+	// that same page.
+	if !h.awaitPoller(ctx, q) {
 		return Result{}, ErrNoBrowser
 	}
 
 	req.ID = strconv.FormatUint(h.seq.Add(1), 10)
-	j := &job{req: req, done: make(chan Result, 1)}
+	j := &job{req: req, pubkey: pubkey, done: make(chan Result, 1)}
 	h.mu.Lock()
 	h.jobs[req.ID] = j
 	h.mu.Unlock()
@@ -92,7 +115,7 @@ func (h *Hub) do(ctx context.Context, req Request) (Result, error) {
 	}()
 
 	select {
-	case h.incoming <- j:
+	case q.incoming <- j:
 	case <-ctx.Done():
 		return Result{}, errors.New("browser signer unavailable, open hanami in a tab with your Nostr extension")
 	}
@@ -107,10 +130,10 @@ func (h *Hub) do(ctx context.Context, req Request) (Result, error) {
 	}
 }
 
-// awaitPoller returns true as soon as a browser is polling, or false after a
+// awaitPoller returns true as soon as a browser is polling q, or false after a
 // short grace with none (fast-fail for render-time signing before the loop is up).
-func (h *Hub) awaitPoller(ctx context.Context) bool {
-	if h.pollers.Load() > 0 {
+func (h *Hub) awaitPoller(ctx context.Context, q *pkQueue) bool {
+	if q.pollers.Load() > 0 {
 		return true
 	}
 	deadline := time.NewTimer(300 * time.Millisecond)
@@ -120,7 +143,7 @@ func (h *Hub) awaitPoller(ctx context.Context) bool {
 	for {
 		select {
 		case <-tick.C:
-			if h.pollers.Load() > 0 {
+			if q.pollers.Load() > 0 {
 				return true
 			}
 		case <-deadline.C:
@@ -131,25 +154,28 @@ func (h *Hub) awaitPoller(ctx context.Context) bool {
 	}
 }
 
-// Next returns the next queued request for the poll handler, blocking until one
-// arrives or ctx is done (a long-poll timeout, in which case ok is false).
-func (h *Hub) Next(ctx context.Context) (Request, bool) {
-	h.pollers.Add(1)
-	defer h.pollers.Add(-1)
+// Next returns the next queued request for pubkey's poll handler, blocking until
+// one arrives or ctx is done (a long-poll timeout, in which case ok is false).
+func (h *Hub) Next(ctx context.Context, pubkey string) (Request, bool) {
+	q := h.queue(pubkey)
+	q.pollers.Add(1)
+	defer q.pollers.Add(-1)
 	select {
-	case j := <-h.incoming:
+	case j := <-q.incoming:
 		return j.req, true
 	case <-ctx.Done():
 		return Request{}, false
 	}
 }
 
-// Deliver routes a browser result to the waiting request.
-func (h *Hub) Deliver(r Result) {
+// Deliver routes a browser result to the waiting request, but only if it comes
+// from the session that owns that job. Job ids are sequential/guessable, so this
+// stops one member from injecting a result for another member's pending job.
+func (h *Hub) Deliver(pubkey string, r Result) {
 	h.mu.Lock()
 	j := h.jobs[r.ID]
 	h.mu.Unlock()
-	if j != nil {
+	if j != nil && j.pubkey == pubkey {
 		select {
 		case j.done <- r:
 		default:
@@ -169,7 +195,7 @@ type Signer struct {
 func (s *Signer) PublicKey() string { return s.pubkey }
 
 func (s *Signer) SignEvent(ctx context.Context, ev *nostr.Event) error {
-	r, err := s.hub.do(ctx, Request{Kind: "sign", Event: ev})
+	r, err := s.hub.do(ctx, s.pubkey, Request{Kind: "sign", Event: ev})
 	if err != nil {
 		return err
 	}
@@ -188,7 +214,7 @@ func (s *Signer) SignEvent(ctx context.Context, ev *nostr.Event) error {
 }
 
 func (s *Signer) NIP44Encrypt(ctx context.Context, peer, plaintext string) (string, error) {
-	r, err := s.hub.do(ctx, Request{Kind: "nip44_encrypt", Peer: peer, Text: plaintext})
+	r, err := s.hub.do(ctx, s.pubkey, Request{Kind: "nip44_encrypt", Peer: peer, Text: plaintext})
 	if err != nil {
 		return "", err
 	}
@@ -196,7 +222,7 @@ func (s *Signer) NIP44Encrypt(ctx context.Context, peer, plaintext string) (stri
 }
 
 func (s *Signer) NIP44Decrypt(ctx context.Context, peer, ciphertext string) (string, error) {
-	r, err := s.hub.do(ctx, Request{Kind: "nip44_decrypt", Peer: peer, Text: ciphertext})
+	r, err := s.hub.do(ctx, s.pubkey, Request{Kind: "nip44_decrypt", Peer: peer, Text: ciphertext})
 	if err != nil {
 		return "", err
 	}

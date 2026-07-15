@@ -29,9 +29,14 @@ func usesBrowserSigner(sess *session.Session) bool {
 // perform. Authenticated (the authed wrapper gates it), so only the operator's
 // browser feeds the signer.
 func (d *Dashboard) SignPoll(w http.ResponseWriter, r *http.Request) {
+	sess := d.sessions.ForRequest(r)
+	if sess == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), signPollWait)
 	defer cancel()
-	req, ok := d.signHub.Next(ctx)
+	req, ok := d.signHub.Next(ctx, sess.Pubkey) // only this member's jobs
 	if !ok {
 		w.WriteHeader(http.StatusNoContent) // nothing pending; browser re-polls
 		return
@@ -46,11 +51,16 @@ func (d *Dashboard) SignResult(w http.ResponseWriter, r *http.Request) {
 	if !requirePost(w, r) {
 		return
 	}
+	sess := d.sessions.ForRequest(r)
+	if sess == nil {
+		http.Error(w, "no session", http.StatusForbidden)
+		return
+	}
 	var res browsersign.Result
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&res); err != nil {
 		http.Error(w, "bad result", http.StatusBadRequest)
 		return
 	}
-	d.signHub.Deliver(res)
+	d.signHub.Deliver(sess.Pubkey, res) // only for this member's own jobs
 	w.WriteHeader(http.StatusOK)
 }

@@ -76,5 +76,5 @@ upload-concurrency cap, and image-decode/upload size caps.
 - **Storage.** Uploads consume disk. Set per-member quotas from the owner admin
   section (Settings -> Members) to bound each member; watch `data_dir` for the
   instance total. `max_concurrent_uploads` bounds *memory* (not disk).
-- **Backups.** `data_dir/blobs` + `data_dir/index.json`. Note `session.json` holds
+- **Backups.** `data_dir/blobs` + `data_dir/index.db` (+ its `-wal`/`-shm`). Note `session.json` holds
   a durable bunker credential (file-perm protected), treat it as key-equivalent.

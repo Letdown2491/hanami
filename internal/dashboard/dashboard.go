@@ -201,7 +201,7 @@ func (d *Dashboard) signerReady(sess *session.Session) bool {
 	if !usesBrowserSigner(sess) {
 		return true
 	}
-	return d.signHub != nil && d.signHub.Polling()
+	return d.signHub != nil && d.signHub.Polling(sess.Pubkey)
 }
 
 // fetchPublicMeta loads the pubkey's public file-metadata events (kind:30065)

@@ -65,12 +65,35 @@ func (s *Store) blobPath(sha string) string { return filepath.Join(s.dir, "blobs
 // --- byte operations (wired to BlossomServer.StoreBlob/LoadBlob/DeleteBlob) ---
 
 // StoreBlob writes the blob bytes. Content-addressed, so the same sha256
-// overwrites identical content harmlessly.
+// overwrites identical content harmlessly. The write is atomic (temp file then
+// rename) so a disk-full or a kill mid-write never leaves a truncated file at the
+// canonical sha path, which Has() would report present, hiding the corruption
+// from healing. A unique temp name avoids collisions when two uploads of the same
+// content race.
 func (s *Store) StoreBlob(ctx context.Context, sha256 string, ext string, body []byte) error {
 	if !validSHA(sha256) {
 		return fmt.Errorf("blobstore: refusing non-hex sha %q", sha256)
 	}
-	return os.WriteFile(s.blobPath(sha256), body, 0o600)
+	final := s.blobPath(sha256)
+	f, err := os.CreateTemp(filepath.Dir(final), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	if _, err := f.Write(body); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, final); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // LoadBlob opens the blob for reading. The returned *os.File is an io.ReadSeeker

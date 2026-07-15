@@ -92,11 +92,18 @@ func main() {
 
 	// Restore a persisted sign-in so a restart skips the sign-in page. A bunker
 	// session reconnects without re-approval; failures clear the stale state.
-	if err := sessions.Restore(context.Background(), pool); err != nil {
-		log.Printf("session restore failed (signed out): %v", err)
-	} else if n := len(sessions.Sessions()); n > 0 {
-		log.Printf("restored %d session(s)", n)
-	}
+	// Run it in the background under a bounded context: the NIP-46 RPC blocks on
+	// its context, so an unreachable bunker or relay at startup must never wedge
+	// boot. The server comes up immediately; sessions light up when restore lands.
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := sessions.Restore(ctx, pool); err != nil {
+			log.Printf("session restore failed (signed out): %v", err)
+		} else if n := len(sessions.Sessions()); n > 0 {
+			log.Printf("restored %d session(s)", n)
+		}
+	}()
 
 	relay, _ := server.New(cfg, store)
 	dash := dashboard.New(cfg, store, sessions, pool)
