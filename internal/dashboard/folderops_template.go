@@ -131,3 +131,39 @@ const moveModalHTML = `
   <div class="mv2-div"></div>
   <button class="mv2-new" type="button" h-get="{{.NewFolderHref}}" h-target="#modal" h-swap="inner"><span class="mv2-lead">＋</span><span class="mv2-name">New folder…</span></button>
 </div>`
+
+// moveFolderModalHTML, relocate a folder (and its subtree) under a new parent or
+// to the top level. Each target posts the destination parent path to
+// /app/folder-move; the folder is re-addressed at its new path.
+const moveFolderModalHTML = `
+<a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
+<div class="modal-card modal-sm" role="dialog" aria-modal="true">
+  <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
+  <h2 class="modal-title">Move folder <em>{{.Name}}</em></h2>
+  <p class="mv2-scope">Choose where to move it</p>
+  {{if or .Targets .CanRoot}}
+  <div class="mv2-list">
+    {{if .CanRoot}}
+    <form action="/app/folder-move" method="post" h-post h-target="#modal" h-swap="inner">
+      <input type="hidden" name="id" value="{{.ID}}">
+      <input type="hidden" name="to" value="">
+      <input type="hidden" name="back" value="{{.Back}}">
+      <button class="mv2-out" type="submit"><span class="mv2-lead">↑</span><span class="mv2-name">All Files</span><span class="mv2-tag">top level</span></button>
+    </form>
+    {{if .Targets}}<div class="mv2-div"></div>{{end}}
+    {{end}}
+    {{range .Targets}}
+    <form action="/app/folder-move" method="post" h-post h-target="#modal" h-swap="inner">
+      <input type="hidden" name="id" value="{{$.ID}}">
+      <input type="hidden" name="to" value="{{.Path}}">
+      <input type="hidden" name="back" value="{{$.Back}}">
+      <button class="mv2-row" type="submit" style="padding-left:{{.PadPx}}px">
+        <span class="mv2-glyph"></span><span class="mv2-name">{{.Label}}</span><span class="mv2-go">→</span>
+      </button>
+    </form>
+    {{end}}
+  </div>
+  {{else}}
+  <p class="modal-note">There's nowhere else to move this folder to yet.</p>
+  {{end}}
+</div>`

@@ -177,3 +177,57 @@ func TestSubtree(t *testing.T) {
 		t.Error("root subtree should be nil (root delete not supported)")
 	}
 }
+
+func TestMovedPath(t *testing.T) {
+	cases := []struct{ oldRoot, newBase, path, want string }{
+		{"Music/Rock", "Archive/Rock", "Music/Rock", "Archive/Rock"},                     // the moved folder itself
+		{"Music/Rock", "Archive/Rock", "Music/Rock/Live", "Archive/Rock/Live"},           // a descendant
+		{"Music/Rock", "Rock", "Music/Rock/Live/1990", "Rock/Live/1990"},                 // move to root, deep descendant
+		{"A", "B/A", "A", "B/A"},                                                         // top-level into a folder
+		{"A/B", "A/B", "A/B/C", "A/B/C"},                                                 // no-op base leaves paths intact
+	}
+	for _, c := range cases {
+		if got := MovedPath(c.oldRoot, c.newBase, c.path); got != c.want {
+			t.Errorf("MovedPath(%q,%q,%q) = %q, want %q", c.oldRoot, c.newBase, c.path, got, c.want)
+		}
+	}
+}
+
+func TestRepathEvent(t *testing.T) {
+	f := ParseFolder(rawFolder()) // Path "Docs", members aa11/bb22, a name hint, share-policy
+	ev, ok := RepathEvent(*f, "Archive/Docs")
+	if !ok {
+		t.Fatal("RepathEvent should succeed for a folder with a source event")
+	}
+	// d-tag and folder tag point at the new path; every other tag survives.
+	if !hasTag(ev.Tags, "d", FolderPrefix+EncodePath("Archive/Docs")) {
+		t.Errorf("d-tag not re-addressed: %v", ev.Tags)
+	}
+	if !hasTag(ev.Tags, "folder", "Archive/Docs") {
+		t.Errorf("folder tag not updated: %v", ev.Tags)
+	}
+	for _, want := range [][]string{{"x", "aa11"}, {"x", "bb22"}, {"bloom", "share-policy", "all"}, {"name", "Docs"}} {
+		if !hasTag(ev.Tags, want...) {
+			t.Errorf("RepathEvent dropped tag %v", want)
+		}
+	}
+	// Exactly one d tag (replaced, not appended).
+	n := 0
+	for _, tg := range ev.Tags {
+		if len(tg) >= 1 && tg[0] == "d" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("want exactly one d tag, got %d", n)
+	}
+
+	// A synthesised folder (no source event) can't be re-addressed losslessly.
+	if _, ok := RepathEvent(Folder{Path: "Ghost"}, "X/Ghost"); ok {
+		t.Error("RepathEvent should report ok=false for a folder with no source event")
+	}
+	// The root address is never a valid move destination.
+	if _, ok := RepathEvent(*f, ""); ok {
+		t.Error("RepathEvent should refuse an empty (root) destination path")
+	}
+}

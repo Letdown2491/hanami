@@ -16,6 +16,7 @@ type uiPrefs struct {
 	GridThumbs bool   // show image thumbnails in icon view
 	ListThumbs bool   // show image thumbnails in list view
 	StripMeta  bool   // strip EXIF/metadata from JPEGs on upload
+	Wallpaper  string // sha256 of the image shown as the desktop behind the window ("" = none)
 }
 
 const prefsCookie = "hanami_prefs"
@@ -70,6 +71,9 @@ func readPrefs(r *http.Request) uiPrefs {
 		if v.Get("strip") == "0" {
 			p.StripMeta = false
 		}
+		if s := v.Get("wp"); isSHA256(s) {
+			p.Wallpaper = s
+		}
 	}
 	return p
 }
@@ -84,6 +88,9 @@ func boolBit(b bool) string {
 func writePrefs(w http.ResponseWriter, p uiPrefs) {
 	v := url.Values{"view": {p.View}, "sort": {p.Sort}, "dir": {p.Dir},
 		"gthumb": {boolBit(p.GridThumbs)}, "lthumb": {boolBit(p.ListThumbs)}, "strip": {boolBit(p.StripMeta)}}
+	if p.Wallpaper != "" {
+		v.Set("wp", p.Wallpaper)
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name: prefsCookie, Value: v.Encode(), Path: "/",
 		MaxAge: 365 * 24 * 60 * 60, HttpOnly: true, SameSite: http.SameSiteLaxMode,

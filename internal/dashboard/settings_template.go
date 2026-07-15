@@ -43,6 +43,8 @@ const settingsCSS = `
 .srow-desc{color:var(--muted);font-size:.78rem;margin-top:.15rem;line-height:1.45}
 .srow-ctl{flex:0 0 auto;display:flex;align-items:center;gap:.5rem}
 .srow-val{font-family:var(--mono);font-size:.82rem;color:var(--text);word-break:break-all}
+.srow-none{color:var(--muted);font-size:.85rem}
+.wp-preview{width:72px;height:44px;border-radius:6px;border:1px solid var(--line);object-fit:cover;display:block}
 .scard-foot{padding:.7rem 1.05rem;border-top:1px solid var(--line);color:var(--muted);font-size:.79rem;line-height:1.5}
 .scard-foot b{color:var(--text);font-weight:600}
 .scard-foot em{color:var(--text);font-style:normal;font-weight:600}
@@ -198,6 +200,13 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + `
           <div class="srow">
             <div class="srow-main"><div class="srow-label">List view thumbnails</div></div>
             <div class="srow-ctl">{{template "onoff" dict "Action" "/settings/layout" "Name" "lthumb" "On" .PrefListThumbs}}</div>
+          </div>
+        </div>
+        <div class="scard">
+          <div class="scard-h">Desktop</div>
+          <div class="srow">
+            <div class="srow-main"><div class="srow-label">Wallpaper</div><div class="srow-desc">{{if .WallpaperSha}}An image is set as the backdrop behind the window.{{else}}Set any image as the backdrop from its ⋯ menu → “Set as wallpaper”.{{end}}</div></div>
+            <div class="srow-ctl">{{if .WallpaperSha}}<img class="wp-preview" src="/wallpaper?sha={{.WallpaperSha}}" alt="Current wallpaper" width="72" height="44"><form method="post" action="/app/wallpaper-clear" h-boost="false"><input type="hidden" name="back" value="/settings?p=layout"><button type="submit" class="sbtn">Clear</button></form>{{else}}<span class="srow-none">None</span>{{end}}</div>
           </div>
         </div>
 

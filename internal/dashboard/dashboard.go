@@ -81,6 +81,7 @@ type Dashboard struct {
 	viewModal       *template.Template
 	renameModal     *template.Template
 	moveModal       *template.Template
+	moveFolderModal *template.Template
 	uploadModal     *template.Template
 	newFolder       *template.Template
 	durabilityModal *template.Template
@@ -130,6 +131,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		viewModal:       template.Must(template.New("view").Parse(viewModalHTML)),
 		renameModal:     template.Must(template.New("rename").Parse(renameModalHTML)),
 		moveModal:       template.Must(template.New("move").Parse(moveModalHTML)),
+		moveFolderModal: template.Must(template.New("movefolder").Parse(moveFolderModalHTML)),
 		uploadModal:     template.Must(template.New("upload").Funcs(iconFuncs).Parse(uploadModalHTML)),
 		newFolder:       template.Must(template.New("newfolder").Parse(newFolderModalHTML)),
 		durabilityModal: template.Must(template.New("durability").Parse(durabilityModalHTML + duraMeterDefine)),
@@ -375,28 +377,30 @@ type navServer struct {
 // fileItem is one thing in the current folder: a subfolder or a blob (public or
 // private). One shape drives both the icon grid and the list view.
 type fileItem struct {
-	Name       string
-	Named      bool // a real display name exists (vs. Short, the fallback hash id)
-	Sha        string
-	Short      string
-	Kind       string // folder|image|video|audio|doc|archive|file
-	Ext        string // short uppercase label for the glyph
-	Size       string
-	Open       string // where a click goes
-	Thumb      string // image src, or "" for a glyph
-	Direct     string // public direct URL (for share)
-	Private    bool
-	Local      bool
-	Servers    int
-	Copies     int    // live copies: declared servers + built-in store
-	Health     string // healthy|atrisk|critical|missing (empty for folders)
-	IsFolder   bool
-	CanWrite   bool   // member/uploader: show mirror + delete in the action bar
-	MoveHref   string // /move?… (empty to hide the menu item)
-	RenameHref string // /rename?…
-	FolderID   string // folder d-tag identifier (for delete); folders only
-	NewSubHref string // /folder/new?path=<this folder>… ; folders only
-	Back       string // current view URL, for folder delete's redirect
+	Name           string
+	Named          bool // a real display name exists (vs. Short, the fallback hash id)
+	Sha            string
+	Short          string
+	Kind           string // folder|image|video|audio|doc|archive|file
+	Ext            string // short uppercase label for the glyph
+	Size           string
+	Open           string // where a click goes
+	Thumb          string // image src, or "" for a glyph
+	Direct         string // public direct URL (for share)
+	Private        bool
+	Local          bool
+	Servers        int
+	Copies         int    // live copies: declared servers + built-in store
+	Health         string // healthy|atrisk|critical|missing (empty for folders)
+	IsFolder       bool
+	CanWrite       bool   // member/uploader: show mirror + delete in the action bar
+	MoveHref       string // /move?… (empty to hide the menu item)
+	RenameHref     string // /rename?…
+	IsWallpaper    bool   // this image is the current desktop wallpaper (toggles the menu label)
+	FolderID       string // folder d-tag identifier (for delete); folders only
+	NewSubHref     string // /folder/new?path=<this folder>… ; folders only
+	MoveFolderHref string // /folder/move?path=<this folder>… ; folders only
+	Back           string // current view URL, for folder delete's redirect
 
 	bytes    int64 // raw size, for sorting
 	uploaded int64 // upload time, for the "recent" sort
@@ -432,6 +436,7 @@ type libraryData struct {
 	AvatarVer     string // cache-busting token for /avatar ("0" when no picture)
 	ProfileName   string // display name from kind:0, for the account menu
 	Theme         string
+	WallpaperSha  string // desktop image behind the window ("" = none)
 	AtRoot        bool
 	Query         string
 	Path          string
@@ -739,7 +744,11 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		dir = qDir
 	}
 	if qView != "" || qSort != "" || qDir != "" {
-		writePrefs(w, uiPrefs{View: view, Sort: sortBy, Dir: dir, GridThumbs: prefs.GridThumbs, ListThumbs: prefs.ListThumbs})
+		// Preserve every other pref (thumbs, strip-meta, wallpaper); only view/sort/
+		// dir change here.
+		p := prefs
+		p.View, p.Sort, p.Dir = view, sortBy, dir
+		writePrefs(w, p)
 	}
 	// Whether to render image thumbnails in the current view.
 	showThumbs := prefs.GridThumbs
@@ -870,17 +879,18 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	if server == "" && kind == "" {
 		for _, f := range folders.ChildFolders(folderList, path) {
 			folderItems = append(folderItems, fileItem{
-				Name:       f.Name,
-				Kind:       "folder",
-				IsFolder:   true,
-				Open:       viewHref(view, f.Path, "", "", ""),
-				Servers:    len(f.SHAs),
-				Private:    f.Visibility == "private",
-				Size:       fmt.Sprintf("%d item%s", len(f.SHAs), plural(len(f.SHAs))),
-				CanWrite:   canWrite,
-				FolderID:   f.Identifier,
-				NewSubHref: opHref("/folder/new", "", f.Path, backURI),
-				Back:       backURI,
+				Name:           f.Name,
+				Kind:           "folder",
+				IsFolder:       true,
+				Open:           viewHref(view, f.Path, "", "", ""),
+				Servers:        len(f.SHAs),
+				Private:        f.Visibility == "private",
+				Size:           fmt.Sprintf("%d item%s", len(f.SHAs), plural(len(f.SHAs))),
+				CanWrite:       canWrite,
+				FolderID:       f.Identifier,
+				NewSubHref:     opHref("/folder/new", "", f.Path, backURI),
+				MoveFolderHref: opHref("/folder/move", "", f.Path, backURI),
+				Back:           backURI,
 			})
 		}
 	}
@@ -971,6 +981,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			Open: "/blob?sha=" + it.SHA256, Direct: direct, Thumb: thumb,
 			Local: it.Local, Servers: len(servers), Copies: copies, Health: hs, CanWrite: canWrite,
 			MoveHref: opHref("/move", it.SHA256, path, backURI), RenameHref: opHref("/rename", it.SHA256, path, backURI),
+			IsWallpaper: it.SHA256 == prefs.Wallpaper, Back: backURI,
 			bytes: it.Size, uploaded: it.Uploaded,
 		})
 	}
@@ -1200,6 +1211,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		AvatarVer:     avatarVer,
 		ProfileName:   prof.Name,
 		Theme:         themeAttr(r),
+		WallpaperSha:  prefs.Wallpaper,
 		AtRoot:        server == "" && path == "" && query == "" && kind == "",
 		Query:         query,
 		Path:          path,
@@ -1384,11 +1396,16 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/app/move", d.authed(d.MoveApply))
 	mux.HandleFunc("/app/folder-new", d.authed(d.NewFolderApply))
 	mux.HandleFunc("/app/folder-delete", d.authed(d.DeleteFolder))
+	mux.HandleFunc("/app/folder-move", d.authed(d.MoveFolderApply))
 	mux.HandleFunc("/rename", d.authed(d.Rename))
 	mux.HandleFunc("/move", d.authed(d.Move))
 	mux.HandleFunc("/upload-modal", d.authed(d.UploadModal))
 	mux.HandleFunc("/textview", d.authed(d.TextView))
 	mux.HandleFunc("/folder/new", d.authed(d.NewFolder))
+	mux.HandleFunc("/folder/move", d.authed(d.MoveFolder))
+	mux.HandleFunc("/wallpaper", d.authed(d.Wallpaper))
+	mux.HandleFunc("/app/wallpaper", d.authed(d.SetWallpaper))
+	mux.HandleFunc("/app/wallpaper-clear", d.authed(d.ClearWallpaper))
 	mux.HandleFunc("/durability", d.authed(d.Durability))
 	mux.HandleFunc("/app/repair", d.authed(d.Repair))
 	mux.HandleFunc("/migrate-private", d.authed(d.MigratePrivate))

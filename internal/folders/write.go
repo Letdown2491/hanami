@@ -70,6 +70,47 @@ func Subtree(fs []Folder, path string) []Folder {
 	return out
 }
 
+// MovedPath maps a folder path inside the subtree rooted at oldRoot to its path
+// after that subtree is relocated to newBase. oldRoot and path are real folder
+// paths (path == oldRoot or a descendant of it); newBase is the subtree root's
+// destination. E.g. MovedPath("Music/Rock", "Archive/Rock", "Music/Rock/Live")
+// == "Archive/Rock/Live".
+func MovedPath(oldRoot, newBase, path string) string {
+	oldRoot = strings.Trim(oldRoot, "/")
+	newBase = strings.Trim(newBase, "/")
+	suffix := strings.TrimPrefix(strings.Trim(path, "/"), oldRoot) // "" or "/rest"
+	return strings.Trim(newBase+suffix, "/")
+}
+
+// RepathEvent builds a copy of a folder's event re-addressed at newPath: the
+// d-tag becomes bloom-folder:<encoded newPath> and the folder tag becomes
+// newPath, while every member (x), name hint, display name, visibility and
+// share-policy tag is preserved (EditEvent clones the original tags). Returns
+// ok=false for a synthesised folder (no source event) or an empty newPath (the
+// root address can't be a moved folder); the caller reconstructs those.
+func RepathEvent(f Folder, newPath string) (nostr.Event, bool) {
+	newPath = strings.Trim(newPath, "/")
+	if newPath == "" {
+		return nostr.Event{}, false
+	}
+	return f.EditEvent(func(tags *nostr.Tags) {
+		setTag(tags, "d", FolderPrefix+EncodePath(newPath))
+		setTag(tags, "folder", newPath)
+	})
+}
+
+// setTag sets the two-element tag [key,val], replacing the first existing tag
+// with that key or appending one if none exists.
+func setTag(tags *nostr.Tags, key, val string) {
+	for i, t := range *tags {
+		if len(t) >= 1 && t[0] == key {
+			(*tags)[i] = nostr.Tag{key, val}
+			return
+		}
+	}
+	*tags = append(*tags, nostr.Tag{key, val})
+}
+
 // EditEvent returns a copy of the folder's source event with edit applied to a
 // cloned tag set, ready to re-sign and publish. Because it starts from the
 // original tags, every tag the parser doesn't model (folder, share-policy, …)
