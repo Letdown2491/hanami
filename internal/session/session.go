@@ -14,6 +14,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"sync"
 	"time"
@@ -46,6 +47,8 @@ type Session struct {
 	Relays  []string
 	PassKey []byte // derived AES key for a passphrase-locked private list (in-memory only)
 	Token   string // opaque cookie token binding a browser to this session
+
+	cancel context.CancelFunc // releases a bunker's response subscription on disconnect; nil otherwise
 }
 
 // CanUpload reports whether the session can sign (has a signer).
@@ -290,12 +293,37 @@ func (m *Manager) ConnectNIP07(ctx context.Context, pubkey string) string {
 // an ephemeral client key; pool carries the encrypted RPC traffic. Returns the
 // new session's cookie token.
 func (m *Manager) ConnectBunker(ctx context.Context, clientSecretHex, bunkerURL string, pool *nostr.SimplePool) (string, error) {
-	bs, err := signer.ConnectBunker(ctx, clientSecretHex, bunkerURL, pool)
-	if err != nil {
-		return "", err
+	// The bunker's response-listener subscription must outlive this sign-in, it
+	// serves every later SignEvent/decrypt. nip46 binds that subscription to the
+	// connect context, so we run the connect on a background context (process
+	// lifetime) and bound only the handshake by racing it against ctx. On
+	// timeout/failure we cancel the background context so a stuck connect can't
+	// leak. (Binding it to the request context, as before, killed the signer the
+	// moment the sign-in handler returned.)
+	bunkerCtx, bunkerCancel := context.WithCancel(context.Background())
+	type result struct {
+		bs  *signer.BunkerSigner
+		err error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		bs, err := signer.ConnectBunker(bunkerCtx, clientSecretHex, bunkerURL, pool)
+		ch <- result{bs, err}
+	}()
+	var bs *signer.BunkerSigner
+	select {
+	case r := <-ch:
+		if r.err != nil {
+			bunkerCancel()
+			return "", r.err
+		}
+		bs = r.bs
+	case <-ctx.Done():
+		bunkerCancel()
+		return "", errors.New("bunker connect timed out")
 	}
 	tok := newToken()
-	m.install(&Session{Pubkey: bs.PublicKey(), Signer: bs, Token: tok}, &Persisted{
+	m.install(&Session{Pubkey: bs.PublicKey(), Signer: bs, Token: tok, cancel: bunkerCancel}, &Persisted{
 		Kind:            "bunker",
 		Pubkey:          bs.PublicKey(),
 		ClientSecretHex: clientSecretHex,
@@ -333,14 +361,18 @@ func (m *Manager) Restore(ctx context.Context, pool *nostr.SimplePool) error {
 			// user signs in with a real signer instead of being trapped signer-less.
 			continue
 		case "bunker":
-			bs, rErr := signer.RestoreBunker(ctx, p.ClientSecretHex, p.BunkerURL, pool)
+			// Subscription on a process-lifetime context (cancelled on Disconnect);
+			// only the GetPublicKey handshake is bounded by the restore ctx.
+			bunkerCtx, cancel := context.WithCancel(context.Background())
+			bs, rErr := signer.RestoreBunker(bunkerCtx, ctx, p.ClientSecretHex, p.BunkerURL, pool)
 			if rErr != nil {
+				cancel()
 				if firstErr == nil {
 					firstErr = rErr
 				}
 				continue
 			}
-			m.install(&Session{Pubkey: bs.PublicKey(), Signer: bs, Token: p.Token}, &pp)
+			m.install(&Session{Pubkey: bs.PublicKey(), Signer: bs, Token: p.Token, cancel: cancel}, &pp)
 			m.discoverAsync(p.Token, bs.PublicKey())
 		}
 	}
@@ -362,6 +394,9 @@ func (m *Manager) Adopt(s *Session) string {
 // Disconnect removes one session (by cookie token) and updates persisted state.
 func (m *Manager) Disconnect(token string) {
 	m.mu.Lock()
+	if e := m.sessions[token]; e != nil && e.sess.cancel != nil {
+		e.sess.cancel() // end the bunker's response subscription
+	}
 	delete(m.sessions, token)
 	m.mu.Unlock()
 	m.saveAll()

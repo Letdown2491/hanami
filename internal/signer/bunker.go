@@ -39,7 +39,13 @@ func ConnectBunker(ctx context.Context, clientSecretHex, bunkerURL string, pool 
 // the NIP-46 `connect` request (no re-approval). The bunker still recognises the
 // stored client key, so signing works immediately, mirroring the TS
 // restoreBunker. Used on daemon startup so a restart keeps the user signed in.
-func RestoreBunker(ctx context.Context, clientSecretHex, bunkerURL string, pool *nostr.SimplePool) (*BunkerSigner, error) {
+// subCtx bounds the response-listener subscription (must live as long as the
+// signer, so pass a process/session-lifetime context, cancelled on disconnect);
+// connectCtx bounds only the GetPublicKey handshake (so an unreachable bunker at
+// startup can't hang boot). Binding the subscription to a bounded ctx (as an
+// earlier version did) killed the listener when that ctx expired, leaving the
+// restored session unable to sign.
+func RestoreBunker(subCtx, connectCtx context.Context, clientSecretHex, bunkerURL string, pool *nostr.SimplePool) (*BunkerSigner, error) {
 	parsed, err := url.Parse(bunkerURL)
 	if err != nil {
 		return nil, fmt.Errorf("invalid bunker url: %w", err)
@@ -49,8 +55,8 @@ func RestoreBunker(ctx context.Context, clientSecretHex, bunkerURL string, pool 
 		return nil, fmt.Errorf("bunker url host %q is not a valid pubkey", target)
 	}
 	relays := parsed.Query()["relay"]
-	client := nip46.NewBunker(ctx, clientSecretHex, target, relays, pool, nil)
-	pk, err := client.GetPublicKey(ctx) // creates a session on the bunker; no connect needed
+	client := nip46.NewBunker(subCtx, clientSecretHex, target, relays, pool, nil)
+	pk, err := client.GetPublicKey(connectCtx) // creates a session on the bunker; no connect needed
 	if err != nil {
 		return nil, err
 	}

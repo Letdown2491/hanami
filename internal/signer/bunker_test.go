@@ -154,17 +154,30 @@ func TestRestoreBunkerReconnects(t *testing.T) {
 	pool := nostr.NewSimplePool(ctx)
 	bunkerURL := "bunker://" + userPub + "?relay=" + url.QueryEscape(wsURL)
 
-	bs, err := signer.RestoreBunker(ctx, clientSK, bunkerURL, pool)
+	// Split contexts exactly as production does: the response subscription lives on
+	// subCtx (session lifetime), only the handshake is bounded by connectCtx.
+	subCtx, subCancel := context.WithCancel(context.Background())
+	defer subCancel()
+	connectCtx, connectCancel := context.WithTimeout(ctx, 10*time.Second)
+	bs, err := signer.RestoreBunker(subCtx, connectCtx, clientSK, bunkerURL, pool)
 	if err != nil {
 		t.Fatalf("RestoreBunker: %v", err)
 	}
+	// Regression guard: cancelling the connect context must NOT break the signer.
+	// (An earlier version bound the subscription to this ctx, so a restored session
+	// went dead the moment the bounded restore context expired.)
+	connectCancel()
 	if bs.PublicKey() != userPub {
 		t.Fatalf("restored PublicKey() = %s, want %s", bs.PublicKey(), userPub)
 	}
 
 	ev := &nostr.Event{Kind: 1, CreatedAt: nostr.Now(), Content: "signed after restore", Tags: nostr.Tags{}}
-	if err := bs.SignEvent(ctx, ev); err != nil {
-		t.Fatalf("sign after restore: %v", err)
+	// Sign on a fresh context AFTER connectCtx was cancelled: the subscription on
+	// subCtx must still be alive to carry the bunker's response.
+	signCtx, signCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer signCancel()
+	if err := bs.SignEvent(signCtx, ev); err != nil {
+		t.Fatalf("sign after restore (connect ctx cancelled): %v", err)
 	}
 	if ok, _ := ev.CheckSignature(); !ok || ev.PubKey != userPub {
 		t.Fatal("restored signer produced an invalid signature")
