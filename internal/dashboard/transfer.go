@@ -77,12 +77,13 @@ func (d *Dashboard) Copy(w http.ResponseWriter, r *http.Request) {
 	have, local := d.placementOf(sess.Pubkey, lib, sha)
 	name := orShort(folders.BuildNameMap(folderList)[sha], sha)
 
+	names := d.serverNamesOf(r.Context(), sess)
 	var rows []transferRow
 	if d.cfg.IsMember(sess.Pubkey) {
 		rows = append(rows, transferRow{Value: localTarget, Label: "This server", Has: local})
 	}
 	for _, srv := range sess.Servers {
-		rows = append(rows, transferRow{Value: srv, Label: hostOf(srv), Has: slices.Contains(have, srv)})
+		rows = append(rows, transferRow{Value: srv, Label: serverLabel(names, srv), Has: slices.Contains(have, srv)})
 	}
 
 	w.Header().Set("content-type", "text/html; charset=utf-8")
@@ -126,6 +127,7 @@ func (d *Dashboard) Mirror(w http.ResponseWriter, r *http.Request) {
 	for _, t := range r.PostForm["target"] {
 		sel[t] = true
 	}
+	names := d.serverNamesOf(ctx, sess)
 
 	var rows []transferRow
 	if d.cfg.IsMember(sess.Pubkey) && sel[localTarget] {
@@ -145,11 +147,11 @@ func (d *Dashboard) Mirror(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if slices.Contains(have, srv) {
-			rows = append(rows, transferRow{Label: hostOf(srv), OK: true, Note: "already here"})
+			rows = append(rows, transferRow{Label: serverLabel(names, srv), OK: true, Note: "already here"})
 			continue
 		}
 		err := d.replicateTo(ctx, sess, srv, sha, typ, have)
-		rows = append(rows, transferRow{Label: hostOf(srv), OK: err == nil, Note: okNote(err, "copied")})
+		rows = append(rows, transferRow{Label: serverLabel(names, srv), OK: err == nil, Note: okNote(err, "copied")})
 	}
 	if len(rows) == 0 {
 		rows = append(rows, transferRow{Label: "Nothing selected", OK: true, Note: "no changes"})

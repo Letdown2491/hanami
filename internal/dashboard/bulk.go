@@ -78,12 +78,13 @@ func (d *Dashboard) BulkCopy(w http.ResponseWriter, r *http.Request) {
 		d.blankModal(w)
 		return
 	}
+	names := d.serverNamesOf(r.Context(), sess)
 	servers := make([]bulkTarget, 0, len(sess.Servers)+1)
 	if d.cfg.IsMember(sess.Pubkey) {
 		servers = append(servers, bulkTarget{Value: localTarget, Label: "This server"})
 	}
 	for _, srv := range sess.Servers {
-		servers = append(servers, bulkTarget{Value: srv, Label: hostOf(srv)})
+		servers = append(servers, bulkTarget{Value: srv, Label: serverLabel(names, srv)})
 	}
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.bulkCopy.Execute(w, bulkCopyData{Count: len(shas), Shas: shas, Servers: servers})

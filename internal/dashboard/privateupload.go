@@ -144,15 +144,16 @@ func (d *Dashboard) uploadPrivate(w http.ResponseWriter, r *http.Request, sess *
 		}
 		rows = append(rows, transferRow{Label: "This server", OK: err == nil, Note: okNote(err, "stored")})
 	}
+	names := d.serverNamesOf(ctx, sess)
 	for _, srv := range sess.Servers {
 		if !wants(srv) {
 			continue
 		}
 		if _, err := blossom.Upload(ctx, srv, ciphertext, "application/octet-stream", sess.Signer); err == nil {
 			stored = append(stored, srv)
-			rows = append(rows, transferRow{Label: hostOf(srv), OK: true, Note: "uploaded"})
+			rows = append(rows, transferRow{Label: serverLabel(names, srv), OK: true, Note: "uploaded"})
 		} else {
-			rows = append(rows, transferRow{Label: hostOf(srv), OK: false, Note: encryptedUploadNote(err)})
+			rows = append(rows, transferRow{Label: serverLabel(names, srv), OK: false, Note: encryptedUploadNote(err)})
 		}
 	}
 	if len(stored) == 0 {

@@ -162,6 +162,7 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 	}
 	// Replicate to the chosen declared servers via the user's signer.
 	if sess.Signer != nil {
+		names := d.serverNamesOf(ctx, sess)
 		for _, srv := range sess.Servers {
 			if !wants(srv) {
 				continue
@@ -181,7 +182,7 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 			if err == nil {
 				stored = append(stored, srv)
 			}
-			rows = append(rows, transferRow{Label: hostOf(srv), OK: err == nil, Note: okNote(err, "uploaded")})
+			rows = append(rows, transferRow{Label: serverLabel(names, srv), OK: err == nil, Note: okNote(err, "uploaded")})
 		}
 	} else if len(sess.Servers) > 0 && wants(sess.Servers[0]) {
 		rows = append(rows, transferRow{Label: "your servers", OK: false, Note: "read-only, sign in with a bunker to replicate"})
@@ -252,8 +253,8 @@ func (d *Dashboard) Delete(w http.ResponseWriter, r *http.Request) {
 		// Retire the public name event too, so it doesn't dangle past the blob.
 		_ = d.deletePublicMeta(ctx, sess, sha)
 	}
-	d.verified.forget(sess.Pubkey, sha)  // drop stale HEAD truth so placement re-derives fresh
-	d.invalidateCacheFor(sess.Pubkey)     // counts/listings refresh on the next view
+	d.verified.forget(sess.Pubkey, sha) // drop stale HEAD truth so placement re-derives fresh
+	d.invalidateCacheFor(sess.Pubkey)   // counts/listings refresh on the next view
 
 	// helm request: return empty so the item's outer-swap removes it from the
 	// grid in place. Plain form (no JS): fall back to a full reload.

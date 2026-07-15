@@ -300,8 +300,9 @@ func (d *Dashboard) View(w http.ResponseWriter, r *http.Request) {
 			}
 			locations = append(locations, fileLocation{Label: "This server", URL: base + "/" + sha})
 		}
+		names := d.serverNamesOf(r.Context(), sess)
 		for _, s := range servers {
-			locations = append(locations, fileLocation{Label: hostOf(s), URL: strings.TrimRight(s, "/") + "/" + sha})
+			locations = append(locations, fileLocation{Label: serverLabel(names, s), URL: strings.TrimRight(s, "/") + "/" + sha})
 		}
 	}
 

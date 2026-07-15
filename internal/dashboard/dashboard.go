@@ -596,20 +596,20 @@ type uploadOpt struct {
 // upload destination checkboxes.
 func uploadOptsFor(d *Dashboard, sess *session.Session, r *http.Request) []uploadOpt {
 	pref, has := uploadPref(r)
-	return d.uploadOpts(sess, pref, has)
+	return d.uploadOpts(sess, pref, has, d.serverNamesOf(r.Context(), sess))
 }
 
 // uploadOpts lists the upload destinations, the built-in store (members only)
 // plus each declared server, pre-checked from the remembered preference, or all
 // checked when there's no preference yet.
-func (d *Dashboard) uploadOpts(sess *session.Session, pref map[string]bool, hasPref bool) []uploadOpt {
+func (d *Dashboard) uploadOpts(sess *session.Session, pref map[string]bool, hasPref bool, names map[string]string) []uploadOpt {
 	checked := func(v string) bool { return !hasPref || pref[v] }
 	var opts []uploadOpt
 	if d.cfg.IsMember(sess.Pubkey) {
 		opts = append(opts, uploadOpt{Value: localTarget, Label: "This server", Checked: checked(localTarget)})
 	}
 	for _, srv := range sess.Servers {
-		opts = append(opts, uploadOpt{Value: srv, Label: hostOf(srv), Checked: checked(srv)})
+		opts = append(opts, uploadOpt{Value: srv, Label: serverLabel(names, srv), Checked: checked(srv)})
 	}
 	return opts
 }
