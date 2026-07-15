@@ -407,51 +407,52 @@ type fileItem struct {
 }
 
 type libraryData struct {
-	Npub          string
-	NpubFull      string
-	CanUpload     bool
-	CanWrite      bool
-	BrowserSign   bool   // session signs via the NIP-07 browser bridge → run signer.js
-	UnlockHref    string // set when the private list needs a post-load re-fetch to decrypt
-	Back          string // current view URL, for the passphrase-unlock redirect
-	ListView      bool
-	IconsHref     string
-	ListHref      string
-	AllFilesHref  string
-	PrivateHref   string
-	PrivateActive bool
-	NewFolderHref string
-	UploadHref    string
-	UploadTargets []uploadOpt
-	Kinds         []navKind
-	Kind          string
-	Sort          string
-	SortLabel     string
-	Dir           string
-	SortOpts      []navSort
-	AscHref       string
-	DescHref      string
-	Health        durabilitySummary
-	VerifiedAgo   string // "3m ago" when a HEAD-verified scrub has run this session
-	AvatarVer     string // cache-busting token for /avatar ("0" when no picture)
-	ProfileName   string // display name from kind:0, for the account menu
-	Theme         string
-	WallpaperSha  string // desktop image behind the window ("" = none)
-	AtRoot        bool
-	Query         string
-	Path          string
-	Server        string
-	Crumbs        []crumb
-	Folders       []navFolder
-	Servers       []navServer
-	Items         []fileItem
-	FileCount     int
-	PrivateCount  int
-	TotalBytes    string
-	Locked        bool
-	UnlockError   bool
-	MoreHref      string // infinite-scroll sentinel target ("" = no more)
-	ClearHref     string // re-render page 1 to clear the bulk selection
+	Npub           string
+	NpubFull       string
+	CanUpload      bool
+	CanWrite       bool
+	BrowserSign    bool   // session signs via the NIP-07 browser bridge → run signer.js
+	UnlockHref     string // set when the private list needs a post-load re-fetch to decrypt
+	Back           string // current view URL, for the passphrase-unlock redirect
+	ListView       bool
+	IconsHref      string
+	ListHref       string
+	AllFilesHref   string
+	PrivateHref    string
+	PrivateActive  bool
+	NewFolderHref  string
+	UploadHref     string
+	UploadTargets  []uploadOpt
+	Kinds          []navKind
+	Kind           string
+	Sort           string
+	SortLabel      string
+	Dir            string
+	SortOpts       []navSort
+	AscHref        string
+	DescHref       string
+	Health         durabilitySummary
+	VerifiedAgo    string // "3m ago" when a HEAD-verified scrub has run this session
+	AvatarVer      string // cache-busting token for /avatar ("0" when no picture)
+	ProfileName    string // display name from kind:0, for the account menu
+	Theme          string
+	WallpaperSha   string // desktop image behind the window ("" = none)
+	DurabilityHref string // /durability + current view scope, so the panel opens scoped
+	AtRoot         bool
+	Query          string
+	Path           string
+	Server         string
+	Crumbs         []crumb
+	Folders        []navFolder
+	Servers        []navServer
+	Items          []fileItem
+	FileCount      int
+	PrivateCount   int
+	TotalBytes     string
+	Locked         bool
+	UnlockError    bool
+	MoreHref       string // infinite-scroll sentinel target ("" = no more)
+	ClearHref      string // re-render page 1 to clear the bulk selection
 }
 
 // buildCrumbs turns a folder path into breadcrumb links (Home / a / b),
@@ -572,6 +573,68 @@ func (d *Dashboard) uploadOpts(sess *session.Session, pref map[string]bool, hasP
 		opts = append(opts, uploadOpt{Value: srv, Label: hostOf(srv), Checked: checked(srv)})
 	}
 	return opts
+}
+
+// scopeItems selects the public blobs and private entries that belong in a view,
+// by the same rules the library render uses: a server location (flat), true root
+// (loose files, folders shown separately), a kind/search firehose (path=""), or a
+// folder (its members). livePlacement resolves a private ciphertext's real "is it
+// on the built-in server" for the server view. Shared by the render and the
+// durability panel so both scope identically. Per-item kind/search filtering is
+// applied by the caller.
+func (d *Dashboard) scopeItems(folderList []folders.Folder, lib library.Library, priv privatelist.PrivateList, livePlacement map[string]*library.Item, server, path, kind string) (pubItems []library.Item, privEntries []privatelist.PrivateEntry) {
+	switch {
+	case server != "":
+		for _, it := range lib.Items {
+			if (server == "local" && it.Local) || slices.Contains(it.Servers, server) {
+				pubItems = append(pubItems, it)
+			}
+		}
+		for _, e := range priv.Entries {
+			here := slices.Contains(e.Servers, server)
+			if server == "local" {
+				here = false
+				if lit := livePlacement[e.SHA256]; lit != nil {
+					here = lit.Local
+				}
+			}
+			if here {
+				privEntries = append(privEntries, e)
+			}
+		}
+	case path == "" && kind == "":
+		foldered := folderedShas(folderList)
+		for _, it := range lib.Items {
+			if !foldered[it.SHA256] {
+				pubItems = append(pubItems, it)
+			}
+		}
+		for _, e := range priv.Entries {
+			if e.FolderPath == "" {
+				privEntries = append(privEntries, e)
+			}
+		}
+	case path == "":
+		pubItems, privEntries = lib.Items, priv.Entries
+	default:
+		inFolder := map[string]bool{}
+		if cur := folders.FolderAt(folderList, path); cur != nil {
+			for _, s := range cur.SHAs {
+				inFolder[s] = true
+			}
+		}
+		for _, it := range lib.Items {
+			if inFolder[it.SHA256] {
+				pubItems = append(pubItems, it)
+			}
+		}
+		for _, e := range priv.Entries {
+			if e.FolderPath == path {
+				privEntries = append(privEntries, e)
+			}
+		}
+	}
+	return pubItems, privEntries
 }
 
 // folderedShas is the set of blob hashes that belong to at least one named
@@ -798,70 +861,14 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		livePlacement[lib.Items[i].SHA256] = &lib.Items[i]
 	}
 
-	// Which files belong in the current view.
-	var pubItems []library.Item
-	var privEntries []privatelist.PrivateEntry
+	// Which files belong in the current view (shared with the durability modal so
+	// the footer and the panel always agree on scope).
+	pubItems, privEntries := d.scopeItems(folderList, lib, priv, livePlacement, server, path, kind)
 	serverLabel := ""
-	switch {
-	case server != "":
-		// A server location: its blobs, flat (no folders).
+	if server != "" {
 		serverLabel = "This server"
 		if server != "local" {
 			serverLabel = hostOf(server)
-		}
-		for _, it := range lib.Items {
-			if (server == "local" && it.Local) || slices.Contains(it.Servers, server) {
-				pubItems = append(pubItems, it)
-			}
-		}
-		for _, e := range priv.Entries {
-			here := slices.Contains(e.Servers, server)
-			if server == "local" {
-				// The private ciphertext's live placement tells us if it's here.
-				here = false
-				if lit := livePlacement[e.SHA256]; lit != nil {
-					here = lit.Local
-				}
-			}
-			if here {
-				privEntries = append(privEntries, e)
-			}
-		}
-	case path == "" && kind == "":
-		// True root ("All Files"): child folders + loose files only. A file filed
-		// into a folder shows inside that folder, not duplicated here. (Kind views
-		// and search still list every file, foldered or not.)
-		foldered := folderedShas(folderList)
-		for _, it := range lib.Items {
-			if !foldered[it.SHA256] {
-				pubItems = append(pubItems, it)
-			}
-		}
-		for _, e := range priv.Entries {
-			if e.FolderPath == "" {
-				privEntries = append(privEntries, e)
-			}
-		}
-	case path == "":
-		// A Kind or Private view (path is empty but a kind filter is set): a flat
-		// firehose across every file; folders are hidden by the kind filter below.
-		pubItems, privEntries = lib.Items, priv.Entries
-	default:
-		inFolder := map[string]bool{}
-		if cur := folders.FolderAt(folderList, path); cur != nil {
-			for _, s := range cur.SHAs {
-				inFolder[s] = true
-			}
-		}
-		for _, it := range lib.Items {
-			if inFolder[it.SHA256] {
-				pubItems = append(pubItems, it)
-			}
-		}
-		for _, e := range priv.Entries {
-			if e.FolderPath == path {
-				privEntries = append(privEntries, e)
-			}
 		}
 	}
 
@@ -1182,51 +1189,52 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	}
 	npub, _ := nip19.EncodePublicKey(sess.Pubkey)
 	data := libraryData{
-		Npub:          shortNpub(npub),
-		NpubFull:      npub,
-		CanUpload:     sess.CanUpload(),
-		CanWrite:      sess.CanUpload() || d.cfg.IsMember(sess.Pubkey),
-		BrowserSign:   usesBrowserSigner(sess),
-		UnlockHref:    unlockHref,
-		Back:          backURI,
-		ListView:      view == "list",
-		IconsHref:     viewHref("icons", path, server, query, kind),
-		ListHref:      viewHref("list", path, server, query, kind),
-		AllFilesHref:  viewHref(view, "", "", "", ""),
-		PrivateHref:   viewHref(view, "", "", "", privateKind),
-		PrivateActive: privateView,
-		NewFolderHref: opHref("/folder/new", "", path, backURI),
-		UploadHref:    "/upload-modal?" + url.Values{"path": {path}, "back": {backURI}}.Encode(),
-		UploadTargets: uploadOptsFor(d, sess, r),
-		Kinds:         navKinds,
-		Kind:          kind,
-		Sort:          sortBy,
-		SortLabel:     sortLabel(sortBy),
-		Dir:           dir,
-		SortOpts:      sortOpts,
-		AscHref:       ascHref,
-		DescHref:      descHref,
-		Health:        health,
-		VerifiedAgo:   verifiedAgo,
-		AvatarVer:     avatarVer,
-		ProfileName:   prof.Name,
-		Theme:         themeAttr(r),
-		WallpaperSha:  prefs.Wallpaper,
-		AtRoot:        server == "" && path == "" && query == "" && kind == "",
-		Query:         query,
-		Path:          path,
-		Server:        server,
-		Crumbs:        crumbs,
-		Folders:       navFolders,
-		Servers:       navServers,
-		Items:         items,
-		FileCount:     totalFiles,
-		PrivateCount:  len(priv.Entries),
-		TotalBytes:    humanBytes(localBytes),
-		Locked:        priv.Locked,
-		UnlockError:   r.URL.Query().Get("unlock") == "fail",
-		MoreHref:      moreHref,
-		ClearHref:     clearHref,
+		Npub:           shortNpub(npub),
+		NpubFull:       npub,
+		CanUpload:      sess.CanUpload(),
+		CanWrite:       sess.CanUpload() || d.cfg.IsMember(sess.Pubkey),
+		BrowserSign:    usesBrowserSigner(sess),
+		UnlockHref:     unlockHref,
+		Back:           backURI,
+		ListView:       view == "list",
+		IconsHref:      viewHref("icons", path, server, query, kind),
+		ListHref:       viewHref("list", path, server, query, kind),
+		AllFilesHref:   viewHref(view, "", "", "", ""),
+		PrivateHref:    viewHref(view, "", "", "", privateKind),
+		PrivateActive:  privateView,
+		NewFolderHref:  opHref("/folder/new", "", path, backURI),
+		UploadHref:     "/upload-modal?" + url.Values{"path": {path}, "back": {backURI}}.Encode(),
+		UploadTargets:  uploadOptsFor(d, sess, r),
+		Kinds:          navKinds,
+		Kind:           kind,
+		Sort:           sortBy,
+		SortLabel:      sortLabel(sortBy),
+		Dir:            dir,
+		SortOpts:       sortOpts,
+		AscHref:        ascHref,
+		DescHref:       descHref,
+		Health:         health,
+		VerifiedAgo:    verifiedAgo,
+		AvatarVer:      avatarVer,
+		ProfileName:    prof.Name,
+		Theme:          themeAttr(r),
+		WallpaperSha:   prefs.Wallpaper,
+		DurabilityHref: durabilityHref(r),
+		AtRoot:         server == "" && path == "" && query == "" && kind == "",
+		Query:          query,
+		Path:           path,
+		Server:         server,
+		Crumbs:         crumbs,
+		Folders:        navFolders,
+		Servers:        navServers,
+		Items:          items,
+		FileCount:      totalFiles,
+		PrivateCount:   len(priv.Entries),
+		TotalBytes:     humanBytes(localBytes),
+		Locked:         priv.Locked,
+		UnlockError:    r.URL.Query().Get("unlock") == "fail",
+		MoreHref:       moreHref,
+		ClearHref:      clearHref,
 	}
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	// chrome=1: emit ONLY the out-of-band sidebar + seal-line (fresh counts), no

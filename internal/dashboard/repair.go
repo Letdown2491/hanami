@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	khatrublossom "github.com/fiatjaf/khatru/blossom"
@@ -12,7 +14,6 @@ import (
 
 	"hanami/internal/blossom"
 	"hanami/internal/library"
-	"hanami/internal/privatelist"
 	"hanami/internal/session"
 )
 
@@ -22,6 +23,7 @@ type durabilityData struct {
 	CanRepair  bool
 	Started    bool   // a scrub was just kicked off by this request
 	LastRunAgo string // human "3m ago" for the last verified scrub
+	Scope      string // view scope (folder/server/kind/search) for the panel's own links
 }
 
 // Durability renders the durability panel. When a HEAD-verified scrub has run,
@@ -47,13 +49,11 @@ func (d *Dashboard) Repair(w http.ResponseWriter, r *http.Request) {
 
 func (d *Dashboard) renderDurability(w http.ResponseWriter, r *http.Request, sess *session.Session, started bool) {
 	scrub := d.scrubSnapshot(sess.Pubkey)
-	var sum durabilitySummary
-	if !scrub.Verified {
-		_, priv, lib := d.cachedView(r.Context(), sess)
-		sum = d.summarize(sess, lib, priv)
-	} else {
-		sum = durabilitySummary{Target: d.redundancyTarget()}
-	}
+	// One source of truth for the numbers: the same overlay-corrected, view-scoped
+	// summary the footer shows. After a scrub it reflects the HEAD-verified truth
+	// the scan just recorded into the overlay, so there's no separate "verified vs
+	// estimate" number to drift.
+	sum := d.scopedHealth(r.Context(), sess, r)
 	ago := ""
 	if !scrub.LastRun.IsZero() {
 		ago = humanAgo(time.Since(scrub.LastRun))
@@ -61,7 +61,104 @@ func (d *Dashboard) renderDurability(w http.ResponseWriter, r *http.Request, ses
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.durabilityModal.Execute(w, durabilityData{
 		Health: sum, Scrub: scrub, CanRepair: sess.CanUpload(), Started: started, LastRunAgo: ago,
+		Scope: scopeQuery(r),
 	})
+}
+
+// durabilityHref is the full /durability URL carrying the current view's scope. A
+// complete URL (rather than "?" + a query fragment) so html/template keeps the
+// query intact in the href attribute instead of percent-escaping the "=".
+func durabilityHref(r *http.Request) string {
+	if s := scopeQuery(r); s != "" {
+		return "/durability?" + s
+	}
+	return "/durability"
+}
+
+// scopeQuery is the current view's scope (folder/server/kind/search) as a query
+// string, threaded through the durability panel's own poll + repair links so the
+// panel stays scoped to where it was opened from.
+func scopeQuery(r *http.Request) string {
+	v := url.Values{}
+	for _, k := range []string{"path", "server", "kind", "q"} {
+		if s := r.URL.Query().Get(k); s != "" {
+			v.Set(k, s)
+		}
+	}
+	return v.Encode()
+}
+
+// scopedHealth is the durability summary for the view r describes (folder, server,
+// kind, or search), corrected by the HEAD-verified placement overlay. It is the
+// single number the footer and the durability panel both render, so they always
+// agree. It mirrors the render's per-item filtering (private ciphertexts excluded,
+// search + kind applied), then counts copies via correctedServers, exactly like
+// the library view.
+func (d *Dashboard) scopedHealth(ctx context.Context, sess *session.Session, r *http.Request) durabilitySummary {
+	sum := durabilitySummary{Target: d.redundancyTarget()}
+	server := r.URL.Query().Get("server")
+	path := ""
+	if server == "" {
+		path = strings.Trim(r.URL.Query().Get("path"), "/")
+	}
+	kind := r.URL.Query().Get("kind")
+	privateView := kind == privateKind
+	if !validKind(kind) && !privateView {
+		kind = ""
+	}
+	pred := blossom.ParseQuery(r.URL.Query().Get("q"))
+
+	folderList, priv, lib := d.cachedView(ctx, sess)
+	nameBySha := d.nameMap(ctx, sess, folderList)
+	typeBySha := d.typeMap(ctx, sess)
+	privateShas := make(map[string]bool, len(priv.Entries))
+	for _, e := range priv.Entries {
+		privateShas[e.SHA256] = true
+	}
+	livePlacement := make(map[string]*library.Item, len(lib.Items))
+	for i := range lib.Items {
+		livePlacement[lib.Items[i].SHA256] = &lib.Items[i]
+	}
+
+	pubItems, privEntries := d.scopeItems(folderList, lib, priv, livePlacement, server, path, kind)
+	for _, it := range pubItems {
+		if privateShas[it.SHA256] {
+			continue
+		}
+		if pred != nil && !pred(blossom.BlobDescriptor{SHA256: it.SHA256, Type: it.Type}) {
+			continue
+		}
+		itemKind, _ := kindAndExt(effType(it.Type, typeBySha[it.SHA256]), nameBySha[it.SHA256])
+		if privateView || (kind != "" && itemKind != kind) {
+			continue
+		}
+		copies := len(d.verified.correctedServers(sess.Pubkey, it.SHA256, it.Servers))
+		if it.Local {
+			copies++
+		}
+		bump(&sum, healthState(copies, sum.Target))
+	}
+	for _, e := range privEntries {
+		if pred != nil && !pred(blossom.BlobDescriptor{SHA256: e.SHA256, Type: e.Type}) {
+			continue
+		}
+		itemKind, _ := kindAndExt(e.Type, e.Name)
+		if !privateView && kind != "" && itemKind != kind {
+			continue
+		}
+		listServers := e.Servers
+		local := false
+		if lit := livePlacement[e.SHA256]; lit != nil {
+			listServers = lit.Servers
+			local = lit.Local
+		}
+		copies := len(d.verified.correctedServers(sess.Pubkey, e.SHA256, listServers))
+		if local {
+			copies++
+		}
+		bump(&sum, healthState(copies, sum.Target))
+	}
+	return sum
 }
 
 // humanAgo renders a coarse "just now / 3m ago / 2h ago / 5d ago".
@@ -158,23 +255,29 @@ func sniffType(data []byte) string {
 	return t
 }
 
-// summarize buckets the whole library (public + private) by health.
-func (d *Dashboard) summarize(sess *session.Session, lib library.Library, priv privatelist.PrivateList) durabilitySummary {
+// libraryHealth is the overlay-corrected durability summary across the WHOLE
+// library (every public blob plus every private entry, deduped by hash), for the
+// settings overview. Like scopedHealth it trusts HEAD-verified placement, so after
+// a scrub it reflects the true copy counts, not the /list estimate.
+func (d *Dashboard) libraryHealth(ctx context.Context, sess *session.Session) durabilitySummary {
 	sum := durabilitySummary{Target: d.redundancyTarget()}
-	live := map[string]*library.Item{}
+	_, priv, lib := d.cachedView(ctx, sess)
+	live := make(map[string]bool, len(lib.Items))
 	for i := range lib.Items {
-		live[lib.Items[i].SHA256] = &lib.Items[i]
-		copies := len(lib.Items[i].Servers)
-		if lib.Items[i].Local {
+		it := &lib.Items[i]
+		live[it.SHA256] = true
+		copies := len(d.verified.correctedServers(sess.Pubkey, it.SHA256, it.Servers))
+		if it.Local {
 			copies++
 		}
 		bump(&sum, healthState(copies, sum.Target))
 	}
 	for _, e := range priv.Entries {
-		if _, ok := live[e.SHA256]; ok {
-			continue // already counted via the library listing
+		if live[e.SHA256] {
+			continue // its ciphertext already counted via the public listing
 		}
-		bump(&sum, healthState(len(e.Servers), sum.Target))
+		copies := len(d.verified.correctedServers(sess.Pubkey, e.SHA256, e.Servers))
+		bump(&sum, healthState(copies, sum.Target))
 	}
 	return sum
 }

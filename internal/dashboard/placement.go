@@ -11,7 +11,14 @@ import (
 // keep an at-risk file looking healthy for the process lifetime. Verified-*absent*
 // results are trusted regardless of age (dropping a copy only ever under-reports,
 // the safe direction).
-const placementTTL = 10 * time.Minute
+//
+// Set to hours, not minutes: a server like blossom.nostr.build chronically
+// under-reports /list (BUD-12 makes /list optional), so a short TTL kept expiring
+// the HEAD truth and snapping the count back to the misleading /list estimate
+// between checks. A background scrub (scrub_interval_min) re-verifies on a
+// schedule, which is what keeps a longer trust window honest; a confirmed-absent
+// HEAD or a delete still drops the fact immediately.
+const placementTTL = 6 * time.Hour
 
 // verifiedPlacement overlays HEAD-verified truth onto the /list-derived library
 // view. BUD-12 marks /list optional and unreliable, so a server can hold a blob

@@ -120,7 +120,7 @@ const (
 	icMembers  = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5.5" r="2.2"/><path d="M1.8 12.6a4.3 4.3 0 0 1 8.4 0"/><path d="M10.6 3.7a2.2 2.2 0 0 1 0 4.1M11 12.6a4.3 4.3 0 0 0-1.1-2.8"/></svg>`
 )
 
-var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + `
+var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBlock + `
 {{if .BrowserSign}}<meta name="hanami-browser-signer" content="1">{{end}}
 <div class="finder" h-boost>
   <div class="toolbar">

@@ -131,18 +131,9 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	count, total := d.store.Stats()
 
-	// Durability: prefer HEAD-verified counts if a scrub has run, else estimate.
-	scrub := d.scrubSnapshot(sess.Pubkey)
-	var health durabilitySummary
-	if scrub.Verified {
-		health = durabilitySummary{
-			Target: d.redundancyTarget(), Healthy: scrub.Healthy,
-			AtRisk: scrub.AtRisk, Critical: scrub.Critical, Missing: scrub.Missing,
-		}
-	} else {
-		_, priv, lib := d.cachedView(r.Context(), sess)
-		health = d.summarize(sess, lib, priv)
-	}
+	// Durability: whole-library counts, corrected by HEAD-verified placement (so a
+	// scrub's findings show here too, not just the /list estimate).
+	health := d.libraryHealth(r.Context(), sess)
 	locations := len(sess.Servers)
 	if d.cfg.IsMember(sess.Pubkey) {
 		locations++ // the built-in store counts as a location

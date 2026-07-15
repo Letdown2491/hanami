@@ -5,8 +5,13 @@ package dashboard
 // servers (the signature) appear as sovereign Locations, an icon/list browser, and
 // a seal line carrying your npub. h-boost makes folder/sidebar/view navigation
 // swap instantly (HATEOAS: state lives in the URL, not client JS).
-var libraryHTML = htmlHead(styleCSS+finderCSS) + `
-{{if .WallpaperSha}}<style>body{background-image:radial-gradient(circle at 50% 38%,rgba(0,0,0,0) 0%,rgba(0,0,0,.22) 100%),url("/wallpaper?sha={{.WallpaperSha}}");background-size:cover,cover;background-position:center center,center center;background-attachment:fixed,fixed;background-repeat:no-repeat,no-repeat}</style>{{end}}
+// wallpaperStyleBlock paints the user's chosen image as the desktop behind the
+// floating window (a subtle vignette lifts the window's shadow). Injected into
+// every full-page shell that carries a WallpaperSha, so the backdrop is consistent
+// across the library and settings.
+const wallpaperStyleBlock = `{{if .WallpaperSha}}<style>body{background-image:radial-gradient(circle at 50% 38%,rgba(0,0,0,0) 0%,rgba(0,0,0,.22) 100%),url("/wallpaper?sha={{.WallpaperSha}}");background-size:cover,cover;background-position:center center,center center;background-attachment:fixed,fixed;background-repeat:no-repeat,no-repeat}</style>{{end}}`
+
+var libraryHTML = htmlHead(styleCSS+finderCSS) + wallpaperStyleBlock + `
 {{if .BrowserSign}}<meta name="hanami-browser-signer" content="1">{{end}}
 <div class="finder" h-boost>
   {{if .UnlockHref}}<a href="{{.UnlockHref}}" h-trigger="load" aria-hidden="true" tabindex="-1" style="display:none">unlock</a>{{end}}
@@ -143,7 +148,7 @@ var libraryHTML = htmlHead(styleCSS+finderCSS) + `
 {{if .Kinds}}<div class="sb-sec">Kinds</div>
 {{range .Kinds}}<a class="sb-item sb-kind {{if .Active}}on{{end}}" href="{{.Href}}" title="{{.Label}}"><span class="gi">{{.Glyph}}</span><span class="sb-label">{{.Label}}</span><span class="ct">{{.Count}}</span></a>{{end}}{{end}}{{end}}
 {{define "sealline-inner"}}<span class="seal-count">{{.FileCount}} file{{if ne .FileCount 1}}s{{end}}{{if .PrivateCount}} · {{.PrivateCount}} private{{end}} · {{.TotalBytes}} on this server</span>
-{{if .CanWrite}}<span class="sealid"><a class="dura-foot{{if .Health.AllSafe}} ok{{end}}" href="/durability" h-get h-target="#modal" h-swap="inner" title="{{.Health.Healthy}} of {{.Health.Total}} files meet your {{.Health.Target}}-copy target, click to check &amp; repair">{{if .Health.AllSafe}}✓ all protected{{else}}{{template "dura-meter" .Health}}<span class="dura-lbl {{if .Health.Critical}}crit{{else}}risk{{end}}">{{if .Health.Critical}}{{.Health.Critical}} at risk of loss{{else}}{{.Health.AtRiskTotal}} below target{{end}}</span>{{end}}</a>{{if .VerifiedAgo}}<span class="seal-fresh" title="last HEAD-verified durability check">verified {{.VerifiedAgo}}</span>{{end}}</span>{{end}}{{end}}
+{{if .CanWrite}}<span class="sealid"><a class="dura-foot{{if .Health.AllSafe}} ok{{end}}" href="{{.DurabilityHref}}" h-get h-target="#modal" h-swap="inner" title="{{.Health.Healthy}} of {{.Health.Total}} files meet your {{.Health.Target}}-copy target, click to check &amp; repair">{{if .Health.AllSafe}}✓ all protected{{else}}{{template "dura-meter" .Health}}<span class="dura-lbl {{if .Health.Critical}}crit{{else}}risk{{end}}">{{if .Health.Critical}}{{.Health.Critical}} at risk of loss{{else}}{{.Health.AtRiskTotal}} below target{{end}}</span>{{end}}</a>{{if .VerifiedAgo}}<span class="seal-fresh" title="last HEAD-verified durability check">verified {{.VerifiedAgo}}</span>{{end}}</span>{{end}}{{end}}
 
 {{define "empty-upload"}}<button class="tb-btn primary empty-cta" type="button" h-get="{{.UploadHref}}" h-target="#modal" h-swap="inner">{{icoUpload}}<span>Upload a file</span></button>{{end}}
 

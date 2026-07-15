@@ -13,6 +13,7 @@ import (
 	"hanami/internal/blobstore"
 	"hanami/internal/blossom"
 	"hanami/internal/config"
+	"hanami/internal/folders"
 	"hanami/internal/library"
 	"hanami/internal/privatelist"
 	"hanami/internal/session"
@@ -38,21 +39,37 @@ func TestHealthState(t *testing.T) {
 	}
 }
 
-func TestSummarizeBuckets(t *testing.T) {
-	d := &Dashboard{cfg: &config.Config{RedundancyTarget: 3}}
-	lib := library.Library{Items: []library.Item{
-		{SHA256: "a", Servers: []string{"s1", "s2", "s3"}},        // 3 → healthy
-		{SHA256: "b", Servers: []string{"s1", "s2"}},              // 2 → at-risk
-		{SHA256: "c", Servers: []string{"s1"}},                    // 1 → critical
-		{SHA256: "d", Servers: []string{"s1", "s2"}, Local: true}, // 3 → healthy
-	}}
+func TestLibraryHealthBuckets(t *testing.T) {
+	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
+	d, store := testDash(t, sessions) // RedundancyTarget 3
+	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
+
+	// Three local blobs; the HEAD-verified overlay gives them server placements, so
+	// libraryHealth counts local + overlay-confirmed copies (this is exactly the
+	// nostr.build case: /list under-reports, HEAD tells the truth).
+	a := seedBlob(t, d, store, pk, []byte("aaaa"), "text/plain") // local + 2 servers → 3 → healthy
+	b := seedBlob(t, d, store, pk, []byte("bbbb"), "text/plain") // local + 1 server → 2 → at-risk
+	seedBlob(t, d, store, pk, []byte("cccc"), "text/plain")      // local only → 1 → critical
+	d.verified.record(pk, a, "https://s1", true)
+	d.verified.record(pk, a, "https://s2", true)
+	d.verified.record(pk, b, "https://s1", true)
+
+	// A private entry whose ciphertext is not in the local store: 1 declared server
+	// → critical, and counted once (the dedup path).
 	priv := privatelist.PrivateList{Entries: []privatelist.PrivateEntry{
-		{SHA256: "e", Servers: []string{"s1"}}, // 1 → critical (not in lib)
-		{SHA256: "a", Servers: nil},            // already counted via lib → skipped
+		{SHA256: "e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0", Servers: []string{"https://s1"}},
 	}}
-	sum := d.summarize(nil, lib, priv)
-	if sum.Healthy != 2 || sum.AtRisk != 1 || sum.Critical != 2 {
-		t.Fatalf("summary = %+v; want healthy 2, atrisk 1, critical 2", sum)
+	d.WithHydrator(func(context.Context, []string, string, privatelist.DecryptFunc, []byte) ([]folders.Folder, privatelist.PrivateList) {
+		return nil, priv
+	})
+
+	npub, _ := nip19.EncodePublicKey(pk)
+	readonlySession(t, sessions, npub)
+	sess := sessions.Sessions()[0]
+
+	sum := d.libraryHealth(context.Background(), sess)
+	if sum.Healthy != 1 || sum.AtRisk != 1 || sum.Critical != 2 {
+		t.Fatalf("libraryHealth = %+v; want healthy 1, atrisk 1, critical 2", sum)
 	}
 	if sum.AllSafe() {
 		t.Error("AllSafe should be false with at-risk files")
