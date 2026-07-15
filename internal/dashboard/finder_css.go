@@ -63,8 +63,11 @@ body{min-height:100%;overflow:auto;background:var(--panel-2);padding:1.6rem}
 .tb-btn svg{width:15px;height:15px}
 .tb-btn:hover{background:var(--panel-2);border-color:var(--muted)}
 /* Upload is the toolbar's one primary action, accent-filled, labeled. */
-.tb-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-.tb-btn.primary:hover{background:var(--accent);border-color:var(--accent);color:#fff;filter:brightness(1.08)}
+/* Upload wears the same soft cinnabar wash as the selection states, kept a touch
+   more present with a cinnabar-tinted border + bold label so it still reads as the
+   primary action, no solid block anywhere now. */
+.tb-btn.primary{background:color-mix(in srgb,var(--accent) 13%,transparent);border-color:color-mix(in srgb,var(--accent) 55%,transparent);color:var(--accent)}
+.tb-btn.primary:hover{background:color-mix(in srgb,var(--accent) 20%,transparent);border-color:var(--accent);color:var(--accent)}
 summary.tb-btn{list-style:none}
 summary.tb-btn::-webkit-details-marker{display:none}
 .tb-btn input{display:none}
@@ -348,9 +351,9 @@ label.xfer-row:hover{background:var(--panel-2)}
 .modal-note{font-size:.8rem;color:var(--muted);line-height:1.45;margin:.2rem 0 .1rem}
 .modal-note b{color:var(--text);font-weight:600}
 .modal-actions{display:flex;justify-content:flex-end;gap:.5rem;align-items:center;margin-top:.4rem}
-.btn-go{font:inherit;font-weight:600;font-size:.85rem;padding:.45rem 1rem;border:1px solid var(--accent);
-  border-radius:8px;background:var(--accent);color:#fff;cursor:pointer;text-decoration:none}
-.btn-go:hover{filter:brightness(1.08)}
+.btn-go{font:inherit;font-weight:600;font-size:.85rem;padding:.45rem 1rem;border:1px solid color-mix(in srgb,var(--accent) 55%,transparent);
+  border-radius:8px;background:color-mix(in srgb,var(--accent) 13%,transparent);color:var(--accent);cursor:pointer;text-decoration:none}
+.btn-go:hover{background:color-mix(in srgb,var(--accent) 20%,transparent);border-color:var(--accent)}
 .btn-ghost{font:inherit;font-size:.85rem;padding:.45rem .9rem;border:1px solid var(--line);border-radius:8px;
   background:none;color:var(--muted);cursor:pointer;text-decoration:none}
 .btn-ghost:hover{color:var(--text);border-color:var(--muted)}
