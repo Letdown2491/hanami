@@ -125,7 +125,7 @@ func (d *Dashboard) BulkCopyRun(w http.ResponseWriter, r *http.Request) {
 	for _, t := range targets {
 		okN, failN := 0, 0
 		for _, sha := range shas {
-			sources, local := d.placementOf(lib, sha)
+			sources, local := d.placementOf(sess.Pubkey, lib, sha)
 			if t == localTarget {
 				if err := d.copyToLocal(ctx, sess, sha, typeOf[sha], sources, local); err == nil {
 					okN++
@@ -444,7 +444,7 @@ func (d *Dashboard) BulkDelete(w http.ResponseWriter, r *http.Request) {
 	d.bulkDeletePrivate(ctx, sess, shas, private)
 
 	for _, sha := range shas {
-		d.verified.forget(sha)
+		d.verified.forget(sess.Pubkey, sha)
 	}
 	d.invalidateCacheFor(sess.Pubkey)
 	d.refreshGrid(w, r, sess)

@@ -947,7 +947,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		}
 		// Correct the /list placement with HEAD-verified truth (a server can hold
 		// a blob it doesn't /list, or list one it dropped), so counts are real.
-		servers := d.verified.correctedServers(it.SHA256, it.Servers)
+		servers := d.verified.correctedServers(sess.Pubkey, it.SHA256, it.Servers)
 		direct := "/" + it.SHA256
 		if !it.Local && len(servers) > 0 {
 			direct = strings.TrimRight(servers[0], "/") + "/" + it.SHA256
@@ -1008,7 +1008,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			local = lit.Local
 			uploaded = lit.Uploaded // so private files sort by recency like public ones
 		}
-		copies := len(d.verified.correctedServers(e.SHA256, listServers))
+		copies := len(d.verified.correctedServers(sess.Pubkey, e.SHA256, listServers))
 		if local {
 			copies++
 		}

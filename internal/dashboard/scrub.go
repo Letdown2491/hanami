@@ -78,10 +78,14 @@ func (d *Dashboard) RunBackgroundScrub(ctx context.Context) {
 	}
 }
 
-// scrubRun is one member's in-flight scrub: its status and a cancel handle.
+// scrubRun is one member's in-flight scrub: its status, a cancel handle, whether
+// it's a full (fill-everywhere) run, and whether a full run was requested while it
+// was in flight (so a manual "Check & repair" isn't lost behind a background scrub).
 type scrubRun struct {
-	status scrubStatus
-	cancel context.CancelFunc
+	status      scrubStatus
+	cancel      context.CancelFunc
+	full        bool
+	pendingFull bool
 }
 
 // StartScrub launches a HEAD-verified scan + repair for this member in the
@@ -96,6 +100,9 @@ func (d *Dashboard) StartScrub(sess *session.Session, full bool) bool {
 	d.scrubMu.Lock()
 	run := d.scrubByPK[sess.Pubkey]
 	if run != nil && run.status.Running {
+		if full && !run.full {
+			run.pendingFull = true // a manual full repair; run it once this one finishes
+		}
 		d.scrubMu.Unlock()
 		return false
 	}
@@ -104,6 +111,7 @@ func (d *Dashboard) StartScrub(sess *session.Session, full bool) bool {
 		d.scrubByPK[sess.Pubkey] = run
 	}
 	run.status = scrubStatus{Running: true, LastRun: run.status.LastRun, Verified: run.status.Verified}
+	run.full = full
 	ctx, cancel := context.WithCancel(context.Background())
 	run.cancel = cancel
 	d.scrubMu.Unlock()
@@ -125,14 +133,20 @@ func (d *Dashboard) scrubSnapshot(pubkey string) scrubStatus {
 func (d *Dashboard) runScrub(ctx context.Context, sess *session.Session, full bool) {
 	defer func() {
 		d.scrubMu.Lock()
+		pendingFull := false
 		if run := d.scrubByPK[sess.Pubkey]; run != nil {
 			run.status.Running = false
 			run.status.LastRun = time.Now()
 			run.status.Verified = true
 			run.cancel = nil
+			pendingFull = run.pendingFull
+			run.pendingFull = false
 		}
 		d.scrubMu.Unlock()
 		d.invalidateCacheFor(sess.Pubkey) // placement changed; next view re-fetches
+		if pendingFull {
+			d.StartScrub(sess, true) // the manual full repair requested mid-run
+		}
 	}()
 
 	universe := d.hashUniverse(ctx, sess)
@@ -194,7 +208,7 @@ func probePlacement(ctx context.Context, sess *session.Session, sha string) (hav
 // so the blob is pre-emptively replaced before that copy expires.
 func (d *Dashboard) scrubOne(ctx context.Context, sess *session.Session, t scrubTarget, target int, full bool) {
 	have, durable, reachable, earliest := probePlacement(ctx, sess, t.Sha)
-	d.verified.recordProbe(t.Sha, have, reachable)
+	d.verified.recordProbe(sess.Pubkey, t.Sha, have, reachable)
 	local := d.store.Has(t.Sha) // the built-in store never sunsets → always durable
 	rawCopies, durableCopies := len(have), len(durable)
 	if local {
@@ -285,7 +299,7 @@ func (d *Dashboard) repairOnRead(sess *session.Session, sha, typ string) {
 	defer cancel()
 	target := d.redundancyTarget()
 	have, durable, reachable, _ := probePlacement(ctx, sess, sha)
-	d.verified.recordProbe(sha, have, reachable)
+	d.verified.recordProbe(sess.Pubkey, sha, have, reachable)
 	local := d.store.Has(sha)
 	rawCopies, durableCopies := len(have), len(durable)
 	if local {

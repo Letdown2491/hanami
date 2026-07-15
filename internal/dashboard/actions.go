@@ -172,7 +172,7 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 			// truth into the placement overlay, matching the copy/mirror path.
 			if err == nil {
 				if present, _, herr := blossom.HasBlob(ctx, srv, sha); herr == nil {
-					d.verified.record(sha, srv, present)
+					d.verified.record(sess.Pubkey, sha, srv, present)
 					if !present {
 						err = errNotStored
 					}
@@ -252,7 +252,7 @@ func (d *Dashboard) Delete(w http.ResponseWriter, r *http.Request) {
 		// Retire the public name event too, so it doesn't dangle past the blob.
 		_ = d.deletePublicMeta(ctx, sess, sha)
 	}
-	d.verified.forget(sha)  // drop stale HEAD truth so placement re-derives fresh
+	d.verified.forget(sess.Pubkey, sha)  // drop stale HEAD truth so placement re-derives fresh
 	d.invalidateCacheFor(sess.Pubkey)     // counts/listings refresh on the next view
 
 	// helm request: return empty so the item's outer-swap removes it from the

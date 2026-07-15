@@ -66,7 +66,7 @@ func ResolveServers(ctx context.Context, pool *nostr.SimplePool, pubkey string) 
 				declared = append(declared, t[1])
 			}
 		}
-		if len(declared) > 0 {
+		if declared = dedupe(declared); len(declared) > 0 {
 			relays = declared
 		}
 	}
@@ -79,7 +79,21 @@ func ResolveServers(ctx context.Context, pool *nostr.SimplePool, pubkey string) 
 			}
 		}
 	}
-	return Resolved{Relays: relays, Servers: servers}
+	return Resolved{Relays: relays, Servers: dedupe(servers)}
+}
+
+// dedupe returns items with duplicates removed, preserving first-seen order (a
+// relay/server list can name the same URL twice, which would double the fan-out).
+func dedupe(items []string) []string {
+	seen := make(map[string]bool, len(items))
+	out := items[:0]
+	for _, it := range items {
+		if !seen[it] {
+			seen[it] = true
+			out = append(out, it)
+		}
+	}
+	return out
 }
 
 // Profile is the user's kind-0 metadata for the header.

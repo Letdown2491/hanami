@@ -73,10 +73,42 @@ func scanDescriptor(sc rowScanner) (blossom.BlobDescriptor, error) {
 
 // --- blossom.BlobIndex (metadata / ownership) ---
 
+// hasRow reports whether the index still has a row for sha (any owner).
+func (s *Store) hasRow(sha string) bool {
+	var one int
+	return s.db.QueryRow(`SELECT 1 FROM blobs WHERE sha=?`, sha).Scan(&one) == nil
+}
+
+// Put stores bytes and records ownership as one race-safe upload: it writes the
+// bytes first (unlocked), then under gcMu writes the ownership row and re-checks
+// the bytes, re-writing them if a concurrent orphan-delete removed them in the gap.
+// This closes the delete/re-upload "index row but no bytes" race for hanami's own
+// upload paths (StoreBlob-then-Keep). The wire path is Keep-then-StoreBlob (bytes
+// written after the gcMu-guarded row), so it is already safe.
+func (s *Store) Put(ctx context.Context, blob blossom.BlobDescriptor, pubkey, ext string, body []byte) error {
+	if err := s.StoreBlob(ctx, blob.SHA256, ext, body); err != nil {
+		return err
+	}
+	s.gcMu.Lock()
+	defer s.gcMu.Unlock()
+	if err := s.keepRow(ctx, blob, pubkey); err != nil {
+		return err
+	}
+	if !s.Has(blob.SHA256) { // a concurrent delete removed the bytes in the gap
+		return s.StoreBlob(ctx, blob.SHA256, ext, body)
+	}
+	return nil
+}
+
 // Keep records that pubkey owns the described blob.
 func (s *Store) Keep(ctx context.Context, blob blossom.BlobDescriptor, pubkey string) error {
 	s.gcMu.Lock() // ordered before the DB conn; pairs with Release's orphan GC
 	defer s.gcMu.Unlock()
+	return s.keepRow(ctx, blob, pubkey)
+}
+
+// keepRow is Keep's body without the lock (callers already hold gcMu).
+func (s *Store) keepRow(ctx context.Context, blob blossom.BlobDescriptor, pubkey string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -242,6 +274,8 @@ func (s *Store) OverQuota(pubkey, sha string, addBytes, quota int64) bool {
 // Delete drops pubkey's ownership; when the last owner is gone the index row is
 // removed. (The byte deletion is handled separately via DeleteBlob.)
 func (s *Store) Delete(ctx context.Context, sha256 string, pubkey string) error {
+	s.gcMu.Lock() // serialize with Keep/Put so a re-upload can't race the row removal
+	defer s.gcMu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -276,7 +310,7 @@ func (s *Store) Release(ctx context.Context, sha256, pubkey string) error {
 		return err
 	}
 	if orphaned {
-		return s.DeleteBlob(ctx, sha256, "")
+		return s.removeBytes(sha256)
 	}
 	return nil
 }
@@ -353,7 +387,7 @@ func (s *Store) ReleaseAllFor(ctx context.Context, pubkey string) (int, error) {
 	}
 
 	for _, sha := range orphaned {
-		_ = s.DeleteBlob(ctx, sha, "")
+		_ = s.removeBytes(sha)
 	}
 	return len(orphaned), nil
 }

@@ -132,8 +132,9 @@ func (s *Store) Has(sha256 string) bool {
 	return err == nil
 }
 
-// DeleteBlob removes the blob bytes. Absence is not an error (idempotent).
-func (s *Store) DeleteBlob(ctx context.Context, sha256 string, ext string) error {
+// removeBytes deletes the blob bytes unconditionally. The caller has already
+// decided, under gcMu, that the blob is orphaned. Absence is not an error.
+func (s *Store) removeBytes(sha256 string) error {
 	if !validSHA(sha256) {
 		return fmt.Errorf("blobstore: invalid sha %q", sha256)
 	}
@@ -142,6 +143,23 @@ func (s *Store) DeleteBlob(ctx context.Context, sha256 string, ext string) error
 		return nil
 	}
 	return err
+}
+
+// DeleteBlob removes the blob bytes, but only if no index row still claims the sha
+// (checked under gcMu). khatru's wire DELETE path removes ownership and then, in a
+// SEPARATE call, deletes the bytes; a re-upload of identical content can re-create
+// the row in that gap, so this guard refuses to delete bytes a live row points to.
+// Idempotent. hanami's own delete paths use Release (refcounted) instead.
+func (s *Store) DeleteBlob(ctx context.Context, sha256 string, ext string) error {
+	if !validSHA(sha256) {
+		return fmt.Errorf("blobstore: invalid sha %q", sha256)
+	}
+	s.gcMu.Lock()
+	defer s.gcMu.Unlock()
+	if s.hasRow(sha256) {
+		return nil // a row still claims these bytes; keep them
+	}
+	return s.removeBytes(sha256)
 }
 
 // StoredBlob is a blob the instance holds, for the operator dashboard.

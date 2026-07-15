@@ -159,6 +159,67 @@ func TestOverQuota(t *testing.T) {
 	}
 }
 
+// Put stores the bytes and records ownership atomically.
+func TestPutStoresAndRecords(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	sha := hex64('e')
+	body := []byte("put payload")
+	if err := s.Put(ctx, khatrublossom.BlobDescriptor{SHA256: sha, Size: len(body), Type: "text/plain"}, "alice", "", body); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Has(sha) {
+		t.Error("Put should store the bytes")
+	}
+	if d, _ := s.Get(ctx, sha); d == nil {
+		t.Error("Put should record the index row")
+	}
+	if u := s.UsageByOwner(); u["alice"] != int64(len(body)) {
+		t.Errorf("usage = %d, want %d", u["alice"], len(body))
+	}
+}
+
+// DeleteBlob refuses to remove bytes an index row still claims (the khatru
+// wire-delete gap guard), and GCs them once no row does.
+func TestDeleteBlobRespectsIndexRow(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	sha := hex64('f')
+	body := []byte("claimed bytes")
+	if err := s.Put(ctx, khatrublossom.BlobDescriptor{SHA256: sha, Size: len(body)}, "alice", "", body); err != nil {
+		t.Fatal(err)
+	}
+
+	// A row still claims the bytes: DeleteBlob must leave them.
+	if err := s.DeleteBlob(ctx, sha, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Has(sha) {
+		t.Error("DeleteBlob must keep bytes a live index row still claims")
+	}
+
+	// khatru's Delete drops the last owner + the row, but never touches bytes.
+	if err := s.Delete(ctx, sha, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Has(sha) {
+		t.Error("Delete removes the index row only, not the bytes")
+	}
+	// Now no row claims them, so DeleteBlob GCs them.
+	if err := s.DeleteBlob(ctx, sha, ""); err != nil {
+		t.Fatal(err)
+	}
+	if s.Has(sha) {
+		t.Error("DeleteBlob should GC bytes once no index row claims them")
+	}
+}
+
 // A fresh store opens empty.
 func TestOpenFresh(t *testing.T) {
 	s, err := Open(t.TempDir())

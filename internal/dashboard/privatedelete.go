@@ -53,7 +53,7 @@ func (d *Dashboard) DeletePrivate(w http.ResponseWriter, r *http.Request) {
 	if d.cfg.IsMember(sess.Pubkey) {
 		_ = d.store.Release(ctx, sha, sess.Pubkey)
 	}
-	d.verified.forget(sha)
+	d.verified.forget(sess.Pubkey, sha)
 	d.invalidateCacheFor(sess.Pubkey)
 	d.finishDelete(w, r, sess)
 }

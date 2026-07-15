@@ -74,7 +74,7 @@ func (d *Dashboard) Copy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	folderList, _, lib := d.cachedView(r.Context(), sess)
-	have, local := d.placementOf(lib, sha)
+	have, local := d.placementOf(sess.Pubkey, lib, sha)
 	name := orShort(folders.BuildNameMap(folderList)[sha], sha)
 
 	var rows []transferRow
@@ -112,7 +112,7 @@ func (d *Dashboard) Mirror(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	folderList, _, lib := d.cachedView(ctx, sess)
-	have, local := d.placementOf(lib, sha)
+	have, local := d.placementOf(sess.Pubkey, lib, sha)
 	var typ string
 	for _, it := range lib.Items {
 		if it.SHA256 == sha {
@@ -170,7 +170,7 @@ func (d *Dashboard) Mirror(w http.ResponseWriter, r *http.Request) {
 func (d *Dashboard) replicateTo(ctx context.Context, sess *session.Session, target, sha, typ string, sources []string) error {
 	// Already present? HEAD is the source of truth (some servers don't /list it).
 	if present, _, err := blossom.HasBlob(ctx, target, sha); err == nil {
-		d.verified.record(sha, target, present)
+		d.verified.record(sess.Pubkey, sha, target, present)
 		if present {
 			return nil
 		}
@@ -182,7 +182,7 @@ func (d *Dashboard) replicateTo(ctx context.Context, sess *session.Session, targ
 	}
 	_ = blossom.Mirror(ctx, target, src, sha, sess.Signer)
 	if present, _, err := blossom.HasBlob(ctx, target, sha); err == nil {
-		d.verified.record(sha, target, present)
+		d.verified.record(sess.Pubkey, sha, target, present)
 		if present {
 			return nil
 		}
@@ -196,7 +196,7 @@ func (d *Dashboard) replicateTo(ctx context.Context, sess *session.Session, targ
 		return err
 	}
 	if present, _, err := blossom.HasBlob(ctx, target, sha); err == nil {
-		d.verified.record(sha, target, present)
+		d.verified.record(sess.Pubkey, sha, target, present)
 		if !present {
 			return errNotStored
 		}
@@ -219,27 +219,26 @@ func (d *Dashboard) keepLocal(ctx context.Context, pubkey, sha, ext, ctype strin
 	if d.store.OverQuota(pubkey, sha, int64(len(body)), d.cfg.MemberQuota(pubkey)) {
 		return errQuotaExceeded
 	}
-	if err := d.store.StoreBlob(ctx, sha, ext, body); err != nil {
-		return err
-	}
-	return d.store.Keep(ctx, khatrublossom.BlobDescriptor{
+	// Put is the race-safe write-then-record (guards against a concurrent
+	// orphan-delete leaving a row with no bytes).
+	return d.store.Put(ctx, khatrublossom.BlobDescriptor{
 		URL:      d.cfg.ServiceURL + "/" + sha,
 		SHA256:   sha,
 		Size:     len(body),
 		Type:     ctype,
 		Uploaded: nostr.Now(),
-	}, pubkey)
+	}, pubkey, ext, body)
 }
 
 // placementOf returns the servers holding sha and whether the built-in store
 // does, correcting the /list set with HEAD-verified truth.
-func (d *Dashboard) placementOf(lib library.Library, sha string) (have []string, local bool) {
+func (d *Dashboard) placementOf(pubkey string, lib library.Library, sha string) (have []string, local bool) {
 	for _, it := range lib.Items {
 		if it.SHA256 == sha {
-			return d.verified.correctedServers(sha, it.Servers), it.Local
+			return d.verified.correctedServers(pubkey, sha, it.Servers), it.Local
 		}
 	}
-	return d.verified.correctedServers(sha, nil), false
+	return d.verified.correctedServers(pubkey, sha, nil), false
 }
 
 func okNote(err error, ok string) string {

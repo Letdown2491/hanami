@@ -117,11 +117,10 @@ func (d *Dashboard) repairOne(ctx context.Context, sess *session.Session, it *li
 			if typ == "" {
 				typ = sniffType(data)
 			}
-			if err = d.store.StoreBlob(ctx, it.SHA256, "", data); err == nil {
-				_ = d.store.Keep(ctx, khatrublossom.BlobDescriptor{
-					URL: d.cfg.ServiceURL + "/" + it.SHA256, SHA256: it.SHA256,
-					Size: len(data), Type: typ, Uploaded: nostr.Now(),
-				}, sess.Pubkey)
+			if err = d.store.Put(ctx, khatrublossom.BlobDescriptor{
+				URL: d.cfg.ServiceURL + "/" + it.SHA256, SHA256: it.SHA256,
+				Size: len(data), Type: typ, Uploaded: nostr.Now(),
+			}, sess.Pubkey, "", data); err == nil {
 				added++
 			}
 		}

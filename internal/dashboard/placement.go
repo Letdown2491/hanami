@@ -36,33 +36,41 @@ func newVerifiedPlacement() *verifiedPlacement {
 	return &verifiedPlacement{seen: map[string]map[string]placementFact{}}
 }
 
-// record notes a single HEAD result for (sha, server).
-func (v *verifiedPlacement) record(sha, server string, present bool) {
+// pkey scopes overlay facts to a member. Reads are public-by-hash, so two members
+// can hold the same blob on different server sets; one member's HEAD truth must
+// not bleed into another's copy counts (nor leak their server URLs into another's
+// view). So the overlay is keyed per (member, sha), like repairSeen.
+func pkey(pubkey, sha string) string { return pubkey + "\x00" + sha }
+
+// record notes a single HEAD result for (member, sha, server).
+func (v *verifiedPlacement) record(pubkey, sha, server string, present bool) {
 	server = trimSlash(server)
+	key := pkey(pubkey, sha)
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	m := v.seen[sha]
+	m := v.seen[key]
 	if m == nil {
 		m = map[string]placementFact{}
-		v.seen[sha] = m
+		v.seen[key] = m
 	}
 	m[server] = placementFact{present: present, at: time.Now()}
 }
 
-// recordProbe records a full placement probe: every reachable server that
-// answered, marked present iff it's in have.
-func (v *verifiedPlacement) recordProbe(sha string, have, reachable []string) {
+// recordProbe records a full placement probe for member: every reachable server
+// that answered, marked present iff it's in have.
+func (v *verifiedPlacement) recordProbe(pubkey, sha string, have, reachable []string) {
 	hs := make(map[string]bool, len(have))
 	for _, s := range have {
 		hs[trimSlash(s)] = true
 	}
 	now := time.Now()
+	key := pkey(pubkey, sha)
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	m := v.seen[sha]
+	m := v.seen[key]
 	if m == nil {
 		m = map[string]placementFact{}
-		v.seen[sha] = m
+		v.seen[key] = m
 	}
 	for _, srv := range reachable {
 		k := trimSlash(srv)
@@ -70,13 +78,13 @@ func (v *verifiedPlacement) recordProbe(sha string, have, reachable []string) {
 	}
 }
 
-// forget drops the overlay for sha (e.g. after a delete), so its placement is
-// re-derived from a fresh /list + probe rather than reported from now-obsolete
-// HEAD results.
-func (v *verifiedPlacement) forget(sha string) {
+// forget drops the overlay for member's sha (e.g. after a delete), so its
+// placement is re-derived from a fresh /list + probe rather than reported from
+// now-obsolete HEAD results.
+func (v *verifiedPlacement) forget(pubkey, sha string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	delete(v.seen, sha)
+	delete(v.seen, pkey(pubkey, sha))
 }
 
 // correctedServers adjusts a blob's /list server set with verified truth:
@@ -84,10 +92,10 @@ func (v *verifiedPlacement) forget(sha string) {
 // order is preserved (the primary is still used for the direct URL and healing);
 // verified-only servers come after. Returns listServers unchanged when nothing is
 // known, so the common path allocates minimally.
-func (v *verifiedPlacement) correctedServers(sha string, listServers []string) []string {
+func (v *verifiedPlacement) correctedServers(pubkey, sha string, listServers []string) []string {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	known := v.seen[sha]
+	known := v.seen[pkey(pubkey, sha)]
 	if len(known) == 0 {
 		return listServers
 	}

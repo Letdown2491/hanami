@@ -81,6 +81,14 @@ func deriveEnvelopeKey(env Envelope, passphrase string, salt []byte) ([]byte, er
 		}
 		return argon2.IDKey([]byte(passphrase), salt, uint32(env.Time), uint32(env.Mem), uint8(env.Lanes), argon2KeyLen), nil
 	case env.V == 2 && env.KDF == passphraseKDF:
+		// Cap the iteration count read from the (JSON) envelope so a corrupt or huge
+		// value can't stall unlock (CPU DoS); reject a non-positive one. No lower
+		// floor: legacy Bloom lists may legitimately use fewer iterations than the
+		// current OWASP recommendation, and rejecting them would lock the owner out
+		// of their own data. Not attacker-reachable anyway (the list is owner-signed).
+		if env.Iter <= 0 || env.Iter > 10_000_000 {
+			return nil, fmt.Errorf("privatelist: pbkdf2 iterations out of range (%d)", env.Iter)
+		}
 		return DeriveKey(passphrase, salt, env.Iter)
 	default:
 		return nil, fmt.Errorf("privatelist: unsupported envelope v%d kdf %q", env.V, env.KDF)
