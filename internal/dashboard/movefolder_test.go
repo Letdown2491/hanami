@@ -136,3 +136,24 @@ func TestServerLabelFallsBackToHost(t *testing.T) {
 		t.Errorf("unnamed server should fall back to hostname, got %q", got)
 	}
 }
+
+// A move must not re-address a descendant onto a pre-existing (sparse) folder.
+func TestMoveFolderApplyNestedCollision(t *testing.T) {
+	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
+	d, _ := testDash(t, sessions)
+	signerSession(t, sessions)
+	mk := func(p string) folders.Folder {
+		return folders.Folder{Identifier: folders.FolderPrefix + folders.EncodePath(p), Path: p, Name: leafSegment(p)}
+	}
+	// Moving A (with A/B) into C would re-address A/B onto the pre-existing C/A/B.
+	d.WithHydrator(stubFolders(mk("A"), mk("A/B"), mk("C"), mk("C/A/B")))
+
+	form := url.Values{"id": {folderID("A")}, "to": {"C"}, "back": {"/"}}.Encode()
+	req := httptest.NewRequest(http.MethodPost, "/app/folder-move", strings.NewReader(form))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	d.MoveFolderApply(rec, authReq(d, req))
+	if body := rec.Body.String(); !strings.Contains(body, "overwrite") {
+		t.Errorf("nested collision should be rejected, got %q", body)
+	}
+}

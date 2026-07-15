@@ -149,12 +149,26 @@ func (d *Dashboard) MoveFolderApply(w http.ResponseWriter, r *http.Request) {
 		opError(w, "A folder named “"+leaf+"” already exists there.")
 		return
 	}
+	// A move re-addresses the whole subtree, so a DESCENDANT's new path could also
+	// land on a pre-existing (possibly sparse/nested) folder outside the subtree;
+	// re-addressing over it would silently overwrite that folder's members. Reject
+	// the whole move if any descendant collides. (newBase itself is checked above.)
+	subtree := folders.Subtree(folderList, src.Path)
+	for _, f := range subtree {
+		if f.Path == src.Path {
+			continue
+		}
+		if np := folders.MovedPath(src.Path, newBase, f.Path); folders.FolderAt(folderList, np) != nil {
+			opError(w, "That move would overwrite an existing “"+np+"” folder.")
+			return
+		}
+	}
 
 	// Publish every subtree folder at its new address first, collecting the old
 	// addresses to delete only once the new ones are safely out.
 	type old struct{ id, addr string }
 	var olds []old
-	for _, f := range folders.Subtree(folderList, src.Path) {
+	for _, f := range subtree {
 		np := folders.MovedPath(src.Path, newBase, f.Path)
 		ev, ok := folders.RepathEvent(f, np)
 		if !ok {

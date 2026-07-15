@@ -136,28 +136,13 @@ func (d *Dashboard) scopedHealth(ctx context.Context, sess *session.Session, r *
 
 	pubItems, privEntries := d.scopeItems(sess.Pubkey, folderList, lib, priv, livePlacement, server, path, kind)
 	for _, it := range pubItems {
-		if privateShas[it.SHA256] {
+		if _, _, _, visible := classifyPub(it, privateShas, pred, kind, privateView, nameBySha, typeBySha); !visible {
 			continue
 		}
-		if pred != nil && !pred(blossom.BlobDescriptor{SHA256: it.SHA256, Type: it.Type}) {
-			continue
-		}
-		itemKind, _ := kindAndExt(effType(it.Type, typeBySha[it.SHA256]), nameBySha[it.SHA256])
-		if privateView || (kind != "" && itemKind != kind) {
-			continue
-		}
-		copies := len(d.verified.correctedServers(sess.Pubkey, it.SHA256, it.Servers))
-		if it.Local {
-			copies++
-		}
-		bump(&sum, healthState(copies, sum.Target))
+		bump(&sum, healthState(d.copyCount(sess.Pubkey, it.SHA256, it.Servers, it.Local), sum.Target))
 	}
 	for _, e := range privEntries {
-		if pred != nil && !pred(blossom.BlobDescriptor{SHA256: e.SHA256, Type: e.Type}) {
-			continue
-		}
-		itemKind, _ := kindAndExt(e.Type, e.Name)
-		if !privateView && kind != "" && itemKind != kind {
+		if _, _, _, visible := classifyPriv(e, pred, kind, privateView); !visible {
 			continue
 		}
 		listServers := e.Servers
@@ -166,11 +151,7 @@ func (d *Dashboard) scopedHealth(ctx context.Context, sess *session.Session, r *
 			listServers = lit.Servers
 			local = lit.Local
 		}
-		copies := len(d.verified.correctedServers(sess.Pubkey, e.SHA256, listServers))
-		if local {
-			copies++
-		}
-		bump(&sum, healthState(copies, sum.Target))
+		bump(&sum, healthState(d.copyCount(sess.Pubkey, e.SHA256, listServers, local), sum.Target))
 	}
 	return sum
 }
@@ -299,18 +280,13 @@ func (d *Dashboard) libraryHealth(ctx context.Context, sess *session.Session) du
 	for i := range lib.Items {
 		it := &lib.Items[i]
 		live[it.SHA256] = true
-		copies := len(d.verified.correctedServers(sess.Pubkey, it.SHA256, it.Servers))
-		if it.Local {
-			copies++
-		}
-		bump(&sum, healthState(copies, sum.Target))
+		bump(&sum, healthState(d.copyCount(sess.Pubkey, it.SHA256, it.Servers, it.Local), sum.Target))
 	}
 	for _, e := range priv.Entries {
 		if live[e.SHA256] {
 			continue // its ciphertext already counted via the public listing
 		}
-		copies := len(d.verified.correctedServers(sess.Pubkey, e.SHA256, e.Servers))
-		bump(&sum, healthState(copies, sum.Target))
+		bump(&sum, healthState(d.copyCount(sess.Pubkey, e.SHA256, e.Servers, false), sum.Target))
 	}
 	return sum
 }

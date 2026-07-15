@@ -689,6 +689,59 @@ func (d *Dashboard) scopeItems(pubkey string, folderList []folders.Folder, lib l
 	return pubItems, privEntries
 }
 
+// copiesFrom is a blob's live copy count from an already-resolved placement set:
+// the servers holding it plus the built-in store when it does. The single home of
+// the "+1 for local" rule, so the render, durability panel, and footer can't drift.
+func copiesFrom(servers []string, local bool) int {
+	n := len(servers)
+	if local {
+		n++
+	}
+	return n
+}
+
+// copyCount resolves HEAD-corrected placement for (pubkey, sha) and counts copies.
+// Used where the caller doesn't already hold the corrected slice (the health
+// summaries); the render loop, which needs the slice for the direct URL, calls
+// correctedServers + copiesFrom directly.
+func (d *Dashboard) copyCount(pubkey, sha string, listServers []string, local bool) int {
+	return copiesFrom(d.verified.correctedServers(pubkey, sha, listServers), local)
+}
+
+// classifyPub decides whether a public library item belongs in the current view
+// and returns its display name (with a short-hash fallback), kind, and glyph ext.
+// Shared by the render loop and scopedHealth so the grid, footer, and durability
+// panel agree on exactly what a view contains.
+func classifyPub(it library.Item, privateShas map[string]bool, pred blossom.Predicate, kind string, privateView bool, nameBySha, typeBySha map[string]string) (name, itemKind, ext string, visible bool) {
+	if privateShas[it.SHA256] {
+		return "", "", "", false // a private ciphertext never renders as a public file
+	}
+	if pred != nil && !pred(blossom.BlobDescriptor{SHA256: it.SHA256, Type: it.Type}) {
+		return "", "", "", false
+	}
+	name = nameBySha[it.SHA256]
+	if name == "" {
+		name = short(it.SHA256)
+	}
+	itemKind, ext = kindAndExt(effType(it.Type, typeBySha[it.SHA256]), name)
+	visible = !privateView && (kind == "" || itemKind == kind)
+	return name, itemKind, ext, visible
+}
+
+// classifyPriv is the private-entry analogue of classifyPub.
+func classifyPriv(e privatelist.PrivateEntry, pred blossom.Predicate, kind string, privateView bool) (name, itemKind, ext string, visible bool) {
+	if pred != nil && !pred(blossom.BlobDescriptor{SHA256: e.SHA256, Type: e.Type}) {
+		return "", "", "", false
+	}
+	name = e.Name
+	if name == "" {
+		name = short(e.SHA256)
+	}
+	itemKind, ext = kindAndExt(e.Type, name)
+	visible = privateView || kind == "" || itemKind == kind
+	return name, itemKind, ext, visible
+}
+
 // serverHolds reports whether a server (by URL, slash-insensitive) is in a blob's
 // corrected placement set.
 func serverHolds(corrected []string, server string) bool {
@@ -972,10 +1025,14 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	// the global firehose of that type across every folder and server. Populated
 	// below, once privateShas is known.
 	kindCounts := map[string]int{}
-	// Per-item durability target for the card health dots. The footer/panel total
-	// comes from viewHealth (whole library at "All Files", scoped otherwise), not a
-	// tally of just this page's items.
+	// Per-item durability target for the card health dots + the seal-line total,
+	// accumulated in the render loop below so the footer needn't re-derive it in a
+	// second pass. A scoped view's total IS what the loop renders; true "All Files"
+	// (atRoot) instead reports the whole library (libraryHealth), since the root
+	// grid deliberately shows only loose files.
 	target := d.redundancyTarget()
+	viewSummary := durabilitySummary{Target: target}
+	atRoot := server == "" && path == "" && query == "" && kind == ""
 	// A private file's ciphertext is content-addressed like any blob, so it can
 	// surface in the public listing (notably once stored in the built-in server,
 	// which lists every blob it holds). It must never render as a public file, it
@@ -1002,21 +1059,11 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 
 	fileItems := make([]fileItem, 0)
 	for _, it := range pubItems {
-		if privateShas[it.SHA256] {
+		name, itemKind, ext, visible := classifyPub(it, privateShas, pred, kind, privateView, nameBySha, typeBySha)
+		if !visible {
 			continue
 		}
-		if pred != nil && !pred(blossom.BlobDescriptor{SHA256: it.SHA256, Type: it.Type}) {
-			continue
-		}
-		name := nameBySha[it.SHA256]
-		named := name != ""
-		if name == "" {
-			name = short(it.SHA256)
-		}
-		itemKind, ext := kindAndExt(effType(it.Type, typeBySha[it.SHA256]), name)
-		if privateView || (kind != "" && itemKind != kind) {
-			continue // the Private view shows no public files
-		}
+		named := nameBySha[it.SHA256] != ""
 		// Correct the /list placement with HEAD-verified truth (a server can hold
 		// a blob it doesn't /list, or list one it dropped), so counts are real.
 		servers := d.verified.correctedServers(sess.Pubkey, it.SHA256, it.Servers)
@@ -1031,11 +1078,9 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			// Proxied + resized thumbnail (works for local and remote blobs).
 			thumb = "/thumb?sha=" + it.SHA256
 		}
-		copies := len(servers)
-		if it.Local {
-			copies++
-		}
+		copies := copiesFrom(servers, it.Local)
 		hs := healthState(copies, target)
+		bump(&viewSummary, hs)
 		fileItems = append(fileItems, fileItem{
 			Name: name, Named: named, Sha: it.SHA256, Short: short(it.SHA256),
 			Kind: itemKind, Ext: ext, Size: humanBytes(it.Size),
@@ -1047,18 +1092,11 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		})
 	}
 	for _, e := range privEntries {
-		if pred != nil && !pred(blossom.BlobDescriptor{SHA256: e.SHA256, Type: e.Type}) {
+		name, itemKind, ext, visible := classifyPriv(e, pred, kind, privateView)
+		if !visible {
 			continue
 		}
-		name := e.Name
-		named := name != ""
-		if name == "" {
-			name = short(e.SHA256)
-		}
-		itemKind, ext := kindAndExt(e.Type, name)
-		if !privateView && kind != "" && itemKind != kind {
-			continue
-		}
+		named := e.Name != ""
 		var size int64
 		if e.Size != nil {
 			size = *e.Size
@@ -1080,11 +1118,9 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			local = lit.Local
 			uploaded = lit.Uploaded // so private files sort by recency like public ones
 		}
-		copies := len(d.verified.correctedServers(sess.Pubkey, e.SHA256, listServers))
-		if local {
-			copies++
-		}
+		copies := d.copyCount(sess.Pubkey, e.SHA256, listServers, local)
 		hs := healthState(copies, target)
+		bump(&viewSummary, hs)
 		fileItems = append(fileItems, fileItem{
 			Name: name, Named: named, Sha: e.SHA256, Short: short(e.SHA256),
 			Kind: itemKind, Ext: ext, Size: humanBytes(size),
@@ -1102,6 +1138,15 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	}
 
 	sortFileItems(fileItems, sortBy, dir)
+
+	// Seal-line / durability-panel total: the loop tally for a scoped view; the
+	// whole library for true "All Files" (the root grid shows only loose files, so
+	// its tally would undercount). The panel (Durability handler) re-derives the
+	// same via viewHealth, using the shared classifiers/copyCount so they agree.
+	viewHealthSummary := viewSummary
+	if atRoot {
+		viewHealthSummary = d.libraryHealth(r.Context(), sess)
+	}
 
 	// Load files in pages, appended as you scroll (infinite scroll) rather than
 	// discrete numbered pages, a responsive grid can never fill its last row at
@@ -1304,7 +1349,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		SortOpts:       sortOpts,
 		AscHref:        ascHref,
 		DescHref:       descHref,
-		Health:         d.viewHealth(r.Context(), sess, r),
+		Health:         viewHealthSummary,
 		VerifiedAgo:    verifiedAgo,
 		SealPollHref:   sealPoll,
 		AvatarVer:      avatarVer,
@@ -1312,7 +1357,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		Theme:          themeAttr(r),
 		WallpaperSha:   prefs.Wallpaper,
 		DurabilityHref: durabilityHref(r),
-		AtRoot:         server == "" && path == "" && query == "" && kind == "",
+		AtRoot:         atRoot,
 		Query:          query,
 		Path:           path,
 		Server:         server,
