@@ -29,7 +29,7 @@ const placementTTL = 6 * time.Hour
 // expire after placementTTL and are dropped on delete, so the overlay never
 // reports a copy that has since gone.
 type verifiedPlacement struct {
-	mu   sync.Mutex
+	mu   sync.RWMutex                        // reads (correctedServers) dominate the hot render path
 	seen map[string]map[string]placementFact // sha -> server(trimmed) -> fact
 }
 
@@ -100,8 +100,8 @@ func (v *verifiedPlacement) forget(pubkey, sha string) {
 // verified-only servers come after. Returns listServers unchanged when nothing is
 // known, so the common path allocates minimally.
 func (v *verifiedPlacement) correctedServers(pubkey, sha string, listServers []string) []string {
-	v.mu.Lock()
-	defer v.mu.Unlock()
+	v.mu.RLock()
+	defer v.mu.RUnlock()
 	known := v.seen[pkey(pubkey, sha)]
 	if len(known) == 0 {
 		return listServers

@@ -59,13 +59,14 @@ type Hydrator func(ctx context.Context, relays []string, pubkey string, decrypt 
 const cacheTTL = 30 * time.Second
 
 type hydrateEntry struct {
-	folders     []folders.Folder
-	priv        privatelist.PrivateList
-	lib         library.Library
-	pubMeta     map[string]privatelist.FileMeta // sha -> public kind:30065 metadata
-	serverNames map[string]string               // server URL -> display name (kind:30078)
-	at          time.Time
-	passKeyLen  int // invalidate when a passphrase unlock changes the key
+	folders      []folders.Folder
+	priv         privatelist.PrivateList
+	lib          library.Library
+	pubMeta      map[string]privatelist.FileMeta // sha -> public kind:30065 metadata
+	serverNames  map[string]string               // server URL -> display name (kind:30078)
+	serverCounts map[string]int                  // server URL(trimmed) -> overlay-corrected blob count
+	at           time.Time
+	passKeyLen   int // invalidate when a passphrase unlock changes the key
 }
 
 // Dashboard renders the UI over the config, store, and session manager.
@@ -187,14 +188,22 @@ func (d *Dashboard) cachedView(ctx context.Context, sess *session.Session) ([]fo
 	signerReady := d.signerReady(sess)
 	fs, pl := d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt, sess.PassKey)
 	lib := library.Load(ctx, d.store, sess.Servers, sess.Pubkey, sess.Signer)
-	pubMeta := d.fetchPublicMeta(ctx, sess.Relays, sess.Pubkey)
-	names := d.fetchServerNames(ctx, sess.Relays, sess.Pubkey)
+	// Public metadata and server names are independent relay reads; fetch them
+	// concurrently so the added names lookup overlaps rather than serializing.
+	var pubMeta map[string]privatelist.FileMeta
+	var names map[string]string
+	var metaWG sync.WaitGroup
+	metaWG.Add(2)
+	go func() { defer metaWG.Done(); pubMeta = d.fetchPublicMeta(ctx, sess.Relays, sess.Pubkey) }()
+	go func() { defer metaWG.Done(); names = d.fetchServerNames(ctx, sess.Relays, sess.Pubkey) }()
+	metaWG.Wait()
+	serverCounts := d.computeServerCounts(sess.Pubkey, lib, pl)
 
 	d.mu.Lock()
 	if !signerReady {
 		delete(d.cache, sess.Pubkey) // rebuilt by the auto-unlock re-fetch once polling
 	} else {
-		d.cache[sess.Pubkey] = hydrateEntry{folders: fs, priv: pl, lib: lib, pubMeta: pubMeta, serverNames: names, at: time.Now(), passKeyLen: len(sess.PassKey)}
+		d.cache[sess.Pubkey] = hydrateEntry{folders: fs, priv: pl, lib: lib, pubMeta: pubMeta, serverNames: names, serverCounts: serverCounts, at: time.Now(), passKeyLen: len(sess.PassKey)}
 	}
 	d.mu.Unlock()
 	return fs, pl, lib
@@ -263,6 +272,51 @@ func (d *Dashboard) serverNamesOf(ctx context.Context, sess *session.Session) ma
 	defer d.mu.Unlock()
 	if c, ok := d.cache[sess.Pubkey]; ok {
 		return c.serverNames
+	}
+	return nil
+}
+
+// computeServerCounts tallies, per remote server, how many of the user's blobs it
+// holds by HEAD-corrected placement (each blob once). Overlay-corrected so a
+// server that under-reports /list still shows its true count. Computed once at
+// cache-build (the overlay only moves on a scrub/repair, both of which invalidate
+// the cache), not per render.
+func (d *Dashboard) computeServerCounts(pubkey string, lib library.Library, priv privatelist.PrivateList) map[string]int {
+	live := make(map[string]*library.Item, len(lib.Items))
+	for i := range lib.Items {
+		live[lib.Items[i].SHA256] = &lib.Items[i]
+	}
+	counts := map[string]int{}
+	seen := map[string]bool{}
+	tally := func(sha string, listServers []string) {
+		if seen[sha] {
+			return
+		}
+		seen[sha] = true
+		for _, srv := range d.verified.correctedServers(pubkey, sha, listServers) {
+			counts[trimSlash(srv)]++
+		}
+	}
+	for i := range lib.Items {
+		tally(lib.Items[i].SHA256, lib.Items[i].Servers)
+	}
+	for _, e := range priv.Entries {
+		ls := e.Servers
+		if lit := live[e.SHA256]; lit != nil {
+			ls = lit.Servers
+		}
+		tally(e.SHA256, ls)
+	}
+	return counts
+}
+
+// serverCountsOf returns the cached per-server counts, warming the view cache.
+func (d *Dashboard) serverCountsOf(ctx context.Context, sess *session.Session) map[string]int {
+	d.cachedView(ctx, sess)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c, ok := d.cache[sess.Pubkey]; ok {
+		return c.serverCounts
 	}
 	return nil
 }
@@ -1238,31 +1292,10 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	ascHref := sortHref(view, path, server, query, kind, sortBy, "asc")
 	descHref := sortHref(view, path, server, query, kind, sortBy, "desc")
 
-	// Overlay-corrected per-server blob counts: /list under-reports (BUD-12), so a
-	// sidebar count reflects HEAD-verified placement (matching durability), not just
-	// what the server happened to list. Each blob counts once toward every server
-	// the overlay says holds it.
-	serverCount := map[string]int{}
-	countedSrv := map[string]bool{}
-	countOnServers := func(sha string, listServers []string) {
-		if countedSrv[sha] {
-			return
-		}
-		countedSrv[sha] = true
-		for _, srv := range d.verified.correctedServers(sess.Pubkey, sha, listServers) {
-			serverCount[trimSlash(srv)]++
-		}
-	}
-	for i := range lib.Items {
-		countOnServers(lib.Items[i].SHA256, lib.Items[i].Servers)
-	}
-	for _, e := range priv.Entries {
-		ls := e.Servers
-		if lit := livePlacement[e.SHA256]; lit != nil {
-			ls = lit.Servers
-		}
-		countOnServers(e.SHA256, ls)
-	}
+	// Overlay-corrected per-server blob counts (cached with the view, not recomputed
+	// per render): /list under-reports (BUD-12), so a sidebar count reflects
+	// HEAD-verified placement, matching durability.
+	serverCount := d.serverCountsOf(r.Context(), sess)
 
 	// Sidebar: your servers (sovereign locations) + the built-in store, each a
 	// clickable location that filters the library to its blobs.
