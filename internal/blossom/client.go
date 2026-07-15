@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -222,6 +223,43 @@ func HasBlob(ctx context.Context, server, sha256 string) (present bool, sunset t
 	}
 }
 
+// uploadRejected does a BUD-06 HEAD /upload requirements check before sending
+// the body: it lets a server decline a blob it would reject (too large, wrong
+// media type) without wasting the transfer, which is the common case when
+// replicating an encrypted octet-stream to a media-only CDN (415) or an oversized
+// blob (413). It's advisory: only a definitive content rejection (413/415) blocks
+// the upload; an unimplemented endpoint, an auth/other status, or any transport
+// error falls through to the authoritative PUT. Returns a reason when it blocks.
+func uploadRejected(ctx context.Context, base, sha string, size int, contentType string, s signer.Signer) (string, bool) {
+	hctx, cancel := context.WithTimeout(ctx, listTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(hctx, http.MethodHead, base+"/upload", nil)
+	if err != nil {
+		return "", false
+	}
+	req.Header.Set("x-sha-256", sha)
+	req.Header.Set("x-content-length", strconv.Itoa(size))
+	if contentType != "" {
+		req.Header.Set("x-content-type", contentType)
+	}
+	// A best-effort upload token: servers that gate the check on auth get one, but
+	// its absence never turns into a false rejection (only 413/415 block).
+	if auth, err := AuthHeader(hctx, s, "upload", base, sha); err == nil {
+		req.Header.Set("authorization", auth)
+	}
+	res, err := guardedClient.Do(req)
+	if err != nil {
+		return "", false // unreachable/timeout: let the PUT decide
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType:
+		return reason(res), true
+	default:
+		return "", false
+	}
+}
+
 // Upload PUTs bytes to a server with a BUD-11 upload token (BUD-02). Ports
 // upload.ts. Returns the server's descriptor.
 func Upload(ctx context.Context, server string, body []byte, contentType string, s signer.Signer) (BlobDescriptor, error) {
@@ -229,6 +267,13 @@ func Upload(ctx context.Context, server string, body []byte, contentType string,
 	defer cancel()
 	base := trimBase(server)
 	sha := SHA256Hex(body)
+	ct := contentType
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	if why, rejected := uploadRejected(ctx, base, sha, len(body), ct, s); rejected {
+		return BlobDescriptor{}, fmt.Errorf("server won't accept this blob: %s", why)
+	}
 	auth, err := AuthHeader(ctx, s, "upload", base, sha)
 	if err != nil {
 		return BlobDescriptor{}, err
@@ -336,7 +381,15 @@ func OpenBlob(ctx context.Context, local LocalStore, sha256 string) (rs io.ReadS
 // it holds the content, and otherwise healing across the given servers by hash
 // (Blossom is content-addressed, so the same sha can come from any server that
 // has it). local may be nil. Generalizes the healing loop in privateBlob.ts.
-func FetchBlob(ctx context.Context, local LocalStore, servers []string, sha256 string) ([]byte, error) {
+// FetchBlob returns a blob's bytes, local store first, then each server in turn.
+// An optional signer lets it retry a read that a server gates behind BUD-11 auth
+// (a 401/403 GET is re-issued once with a `get` token); public reads never need
+// it, so the signer is optional and its absence just means no retry.
+func FetchBlob(ctx context.Context, local LocalStore, servers []string, sha256 string, signers ...signer.Signer) ([]byte, error) {
+	var s signer.Signer
+	if len(signers) > 0 {
+		s = signers[0]
+	}
 	if local != nil && local.Has(sha256) {
 		r, err := local.LoadBlob(ctx, sha256, "")
 		if err == nil {
@@ -350,21 +403,38 @@ func FetchBlob(ctx context.Context, local LocalStore, servers []string, sha256 s
 	}
 	var lastErr error
 	fetchOne := func(base string) ([]byte, error) {
-		rctx, cancel := context.WithTimeout(ctx, fetchTimeout)
-		defer cancel()
-		req, err := http.NewRequestWithContext(rctx, http.MethodGet, base+"/"+sha256, nil)
-		if err != nil {
-			return nil, err
+		attempt := func(auth string) ([]byte, int, error) {
+			rctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+			defer cancel()
+			req, err := http.NewRequestWithContext(rctx, http.MethodGet, base+"/"+sha256, nil)
+			if err != nil {
+				return nil, 0, err
+			}
+			if auth != "" {
+				req.Header.Set("authorization", auth)
+			}
+			res, err := guardedClient.Do(req)
+			if err != nil {
+				return nil, 0, err
+			}
+			defer res.Body.Close()
+			if res.StatusCode != http.StatusOK {
+				return nil, res.StatusCode, fmt.Errorf("%s → HTTP %d", base, res.StatusCode)
+			}
+			b, err := io.ReadAll(io.LimitReader(res.Body, maxBlobFetch+1))
+			if err != nil {
+				return nil, res.StatusCode, err
+			}
+			return b, res.StatusCode, nil
 		}
-		res, err := guardedClient.Do(req)
-		if err != nil {
-			return nil, err
+		b, status, err := attempt("")
+		// A server that gates reads answers 401/403; retry once with a BUD-11 get
+		// token if we can sign one. Public servers never hit this path.
+		if s != nil && (status == http.StatusUnauthorized || status == http.StatusForbidden) {
+			if auth, aerr := AuthHeader(ctx, s, "get", base, sha256); aerr == nil {
+				b, status, err = attempt(auth)
+			}
 		}
-		defer res.Body.Close()
-		if res.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("%s → HTTP %d", base, res.StatusCode)
-		}
-		b, err := io.ReadAll(io.LimitReader(res.Body, maxBlobFetch+1))
 		if err != nil {
 			return nil, err
 		}

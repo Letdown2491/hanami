@@ -135,7 +135,7 @@ func (d *Dashboard) Mirror(w http.ResponseWriter, r *http.Request) {
 		case local:
 			rows = append(rows, transferRow{Label: "This server", OK: true, Note: "already here"})
 		default:
-			data, err := blossom.FetchBlob(ctx, d.store, have, sha)
+			data, err := blossom.FetchBlob(ctx, d.store, have, sha, sess.Signer)
 			if err == nil {
 				err = d.keepLocal(ctx, sess.Pubkey, sha, "", typ, data)
 			}
@@ -190,7 +190,7 @@ func (d *Dashboard) replicateTo(ctx context.Context, sess *session.Session, targ
 		}
 	}
 	// Fallback: push the bytes ourselves (local store first, then the sources).
-	data, err := blossom.FetchBlob(ctx, d.store, sources, sha)
+	data, err := blossom.FetchBlob(ctx, d.store, sources, sha, sess.Signer)
 	if err != nil {
 		return errNotStored
 	}

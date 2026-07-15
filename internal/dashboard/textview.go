@@ -67,7 +67,7 @@ func (d *Dashboard) TextView(w http.ResponseWriter, r *http.Request) {
 		}
 		data, err = d.privatePlaintext(r.Context(), sess, entry)
 	} else {
-		data, err = blossom.FetchBlob(r.Context(), d.store, sess.Servers, sha)
+		data, err = blossom.FetchBlob(r.Context(), d.store, sess.Servers, sha, sess.Signer)
 	}
 	if err != nil {
 		http.Error(w, "not found", http.StatusNotFound)

@@ -104,7 +104,7 @@ func findPrivateEntry(priv privatelist.PrivateList, sha string) *privatelist.Pri
 // entry's per-file AES-GCM key. The nsec is never involved.
 func (d *Dashboard) privatePlaintext(ctx context.Context, sess *session.Session, entry *privatelist.PrivateEntry) ([]byte, error) {
 	sources := dedupeServers(entry.Servers, sess.Servers)
-	ciphertext, err := blossom.FetchBlob(ctx, d.store, sources, entry.SHA256)
+	ciphertext, err := blossom.FetchBlob(ctx, d.store, sources, entry.SHA256, sess.Signer)
 	if err != nil {
 		return nil, err
 	}

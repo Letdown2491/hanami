@@ -31,6 +31,11 @@ func (d *Dashboard) setRedundancyTarget(n int) {
 // settings-adjustable at runtime and persisted across restarts.
 func (d *Dashboard) scrubIntervalMin() int { return int(d.scrubMin.Load()) }
 
+// ScrubIntervalMin and RedundancyTarget expose the effective runtime durability
+// settings (config seed overridden by any persisted value) for startup logging.
+func (d *Dashboard) ScrubIntervalMin() int { return d.scrubIntervalMin() }
+func (d *Dashboard) RedundancyTarget() int { return d.redundancyTarget() }
+
 // setScrubInterval clamps and persists a new background-scrub interval (minutes;
 // 0 disables), then wakes the running scrub loop so the change takes effect
 // without a restart.

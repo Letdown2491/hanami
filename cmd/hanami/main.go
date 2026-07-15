@@ -113,9 +113,13 @@ func main() {
 	relay, _ := server.New(cfg, store)
 	dash := dashboard.New(cfg, store, sessions, pool)
 	handler := dashboard.Wrap(relay, dash)
-	if cfg.ScrubIntervalMin > 0 {
-		go dash.RunBackgroundScrub(context.Background())
-		log.Printf("durability: background scrub every %d min (target %d copies)", cfg.ScrubIntervalMin, cfg.RedundancyTarget)
+	// Always launch the scrub loop: the interval is runtime-adjustable (Settings),
+	// so it must be running even when currently disabled, to be woken on enable.
+	go dash.RunBackgroundScrub(context.Background())
+	if iv := dash.ScrubIntervalMin(); iv > 0 {
+		log.Printf("durability: background scrub every %d min (target %d copies)", iv, dash.RedundancyTarget())
+	} else {
+		log.Printf("durability: background scrub disabled (enable in Settings; target %d copies)", dash.RedundancyTarget())
 	}
 
 	log.Printf("hanami → http://%s  (dashboard + blossom · members: %d, public reads: %v)",

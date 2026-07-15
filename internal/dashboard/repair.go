@@ -224,7 +224,7 @@ func (d *Dashboard) repairOne(ctx context.Context, sess *session.Session, it *li
 	// Pull into the built-in store first when the user is a member and it isn't
 	// already local (in-process, no self-HTTP).
 	if added < need && d.cfg.IsMember(sess.Pubkey) && !it.Local {
-		if data, err := blossom.FetchBlob(ctx, d.store, sources, it.SHA256); err == nil {
+		if data, err := blossom.FetchBlob(ctx, d.store, sources, it.SHA256, sess.Signer); err == nil {
 			if typ == "" {
 				typ = sniffType(data)
 			}

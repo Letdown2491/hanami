@@ -162,7 +162,7 @@ func (d *Dashboard) copyToLocal(ctx context.Context, sess *session.Session, sha,
 	if local || !d.cfg.IsMember(sess.Pubkey) {
 		return nil
 	}
-	data, err := blossom.FetchBlob(ctx, d.store, sources, sha)
+	data, err := blossom.FetchBlob(ctx, d.store, sources, sha, sess.Signer)
 	if err != nil {
 		return err
 	}
@@ -356,7 +356,7 @@ func (d *Dashboard) streamZip(w http.ResponseWriter, ctx context.Context, sess *
 
 	used := map[string]int{}
 	for _, sha := range shas {
-		data, err := blossom.FetchBlob(ctx, d.store, sess.Servers, sha)
+		data, err := blossom.FetchBlob(ctx, d.store, sess.Servers, sha, sess.Signer)
 		if err != nil {
 			continue // skip unreachable blobs rather than abort the whole archive
 		}

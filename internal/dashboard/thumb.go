@@ -75,7 +75,7 @@ func (d *Dashboard) Thumb(w http.ResponseWriter, r *http.Request) {
 	if servedFromCache(w, r, cp, sha+".jpg") {
 		return
 	}
-	data, err := blossom.FetchBlob(r.Context(), d.store, sess.Servers, sha)
+	data, err := blossom.FetchBlob(r.Context(), d.store, sess.Servers, sha, sess.Signer)
 	if err != nil {
 		http.Error(w, "not found", http.StatusNotFound)
 		return

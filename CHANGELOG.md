@@ -49,8 +49,12 @@ first release. Until then everything lives under **Unreleased**.
   placement overlay treated as the source of truth (BUD-12 marks `/list` optional
   and servers under-report it), kept fresh by a background scrub that runs by
   default (`scrub_interval_min` seeds the default; the owner can change the
-  interval, or turn it off, live in Settings > Storage without a restart) so
-  counts stay correct without a manual repair. Seal-line status is a colour dot + "x of y synced ·
+  interval, or turn it off, live in Settings > Storage without a restart) plus a
+  warm-on-view scrub that fires the first time you open your library each session,
+  so the counts are HEAD-accurate within seconds of a boot or restart instead of
+  waiting for the periodic tick. Reads retry once with a BUD-11 token if a server
+  gates them (401/403), and uploads skip a BUD-06 `HEAD /upload` pre-check
+  rejection (413/415) rather than waste the transfer. Seal-line status is a colour dot + "x of y synced ·
   verified <ago>"; "All Files" counts the whole library and scopes down per
   folder/server/kind; sidebar and server-view counts reflect what a server
   actually holds; and a check-&-repair panel tops up under-replicated files.

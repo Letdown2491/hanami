@@ -1349,6 +1349,15 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		if sc.Verified {
 			verifiedAgo = humanAgo(time.Since(sc.LastRun))
 		}
+	} else {
+		// Cold overlay this session (fresh boot, a restart, or a new sign-in): the
+		// view counts are /list estimates until a HEAD-verified scrub populates the
+		// placement overlay. Kick one now, in the background, so simply opening your
+		// library warms it within the scrub's runtime instead of waiting for the
+		// periodic scrub's first tick. StartScrub is single-flight and a no-op
+		// without a signer, so this fires at most once; the seal line live-updates
+		// the counts when it finishes (lastRunUnix stays 0, so the poll picks it up).
+		d.StartScrub(sess, false)
 	}
 	// The seal line polls this cheap change-check with its last-seen scrub time;
 	// it 204s until a background scrub finishes later than that, then swaps in the
