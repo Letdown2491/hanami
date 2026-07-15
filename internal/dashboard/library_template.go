@@ -142,7 +142,7 @@ var libraryHTML = htmlHead(styleCSS+finderCSS) + wallpaperStyleBlock + `
 <a class="sb-item {{if .AtRoot}}on{{end}}" href="{{.AllFilesHref}}"><span class="gi">▤</span><span class="sb-label">All Files</span></a>
 {{if .PrivateCount}}<a class="sb-item {{if .PrivateActive}}on{{end}}" href="{{.PrivateHref}}"><span class="gi">{{icoLock}}</span><span class="sb-label">Private</span><span class="ct">{{.PrivateCount}}</span></a>{{end}}
 {{if .Folders}}<div class="sb-sec">Folders</div>
-{{range .Folders}}<a class="sb-item {{if .Active}}on{{end}}" href="{{.Href}}" title="{{.Name}}{{if .Private}} · private{{end}}"><span class="gi">{{icoFolder}}</span><span class="sb-label">{{.Name}}</span>{{if .Private}}<span class="sb-lock" aria-hidden="true">{{icoLock}}</span>{{end}}</a>{{end}}{{end}}
+{{range .Folders}}<a class="sb-item {{if .Active}}on{{end}}" href="{{.Href}}" title="{{.Name}}"><span class="gi">{{icoFolder}}</span><span class="sb-label">{{.Name}}</span></a>{{end}}{{end}}
 <div class="sb-sec">Servers</div>
 {{range .Servers}}<a class="sb-item sb-server {{if .Active}}on{{end}}" href="{{.Href}}" title="{{.Host}}"><span class="dot {{if .OK}}up{{end}}"></span><span class="sb-label">{{.Label}}</span><span class="ct">{{.Count}}</span></a>{{end}}
 {{if .Kinds}}<div class="sb-sec">Kinds</div>

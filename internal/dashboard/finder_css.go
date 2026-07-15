@@ -108,9 +108,6 @@ a.sb-item:hover{background:var(--panel-2);text-decoration:none}
 .sb-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sb-item .ct{flex:0 0 auto;font-family:var(--mono);font-size:.7rem;color:var(--muted)}
 .sb-item.on .ct{color:rgba(255,255,255,.85)}
-.sb-item .sb-lock{flex:0 0 auto;display:inline-flex;color:var(--muted);opacity:.7}
-.sb-item .sb-lock svg{width:11px;height:11px}
-.sb-item.on .sb-lock{color:rgba(255,255,255,.85);opacity:.9}
 
 .dot{width:7px;height:7px;border-radius:50%;background:var(--muted);opacity:.35;flex:0 0 auto}
 .dot.up{background:var(--good);opacity:1}
