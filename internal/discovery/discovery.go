@@ -11,8 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"hanami/internal/nostrfetch"
-
 	"github.com/nbd-wtf/go-nostr"
 )
 
@@ -44,9 +42,20 @@ type Resolved struct {
 func single(ctx context.Context, pool *nostr.SimplePool, relays []string, kind int, pubkey string) *nostr.Event {
 	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
 	defer cancel()
-	// Newest-wins across relays, not first-to-answer: a relay serving a superseded
-	// kind:10002/10063/0 must not win over a fresher one elsewhere.
-	return nostrfetch.NewestReplaceable(ctx, pool, relays, nostr.Filter{Kinds: []int{kind}, Authors: []string{pubkey}})
+	// First-to-answer (QuerySingle), NOT newest-wins-across-all-relays: QuerySingle
+	// returns the moment any relay yields the event and cancels the rest, so one
+	// unreachable relay can't stall the lookup. FetchManyReplaceable instead waits
+	// for every relay to finish (go-nostr's EnsureRelay ignores this ctx during
+	// connect), so a single dead bootstrap relay (e.g. an IPv6-only host on a
+	// v4-only network) burns the whole timeout budget and starves the next lookup,
+	// which then returns nothing. Discovery events change rarely, so first-to-answer
+	// is the right trade here; the private-list rewrite keeps newest-wins where a
+	// stale version would actually lose data.
+	ev := pool.QuerySingle(ctx, relays, nostr.Filter{Kinds: []int{kind}, Authors: []string{pubkey}})
+	if ev == nil {
+		return nil
+	}
+	return ev.Event
 }
 
 // ResolveServers discovers the user's relays (NIP-65) then their Blossom servers
