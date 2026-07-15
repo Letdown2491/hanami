@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -27,8 +28,12 @@ const (
 	// maxBlobFetch bounds an in-memory blob read, so a malicious/compromised
 	// server can't return a multi-GB body and OOM the daemon.
 	maxBlobFetch = 512 << 20 // 512 MiB
-	// maxListBody bounds a /list JSON response.
+	// maxListBody bounds a single /list page response.
 	maxListBody = 32 << 20 // 32 MiB
+
+	// maxListPages bounds pagination so a server that ignores the cursor, or a
+	// pathological one, can't loop forever. Far past any real library.
+	maxListPages = 1000
 )
 
 // guardedClient routes every outbound call to a user-supplied server URL through
@@ -80,24 +85,86 @@ func reason(res *http.Response) string {
 	return string(b)
 }
 
-// ListServer enumerates a server's blobs for a pubkey (BUD-02 /list). Many
-// servers reject anonymous /list, so a signed token is sent whenever a signer
-// is available; servers that don't require it ignore it. Ports list.ts.
+// ListServer enumerates a pubkey's blobs on a server (BUD-12 /list), following
+// cursor pagination (?cursor=<sha of the last blob>) so a server that caps a page
+// (e.g. nostr.build at 100) is fully enumerated instead of silently truncated. A
+// signed token is sent when a signer is available (many servers reject anonymous
+// /list); it's signed ONCE and reused across pages, so a bunker isn't asked to
+// sign per page. The loop is robust to servers that don't paginate (they return
+// one array; the repeat page is all-duplicates and stops it) and to servers that
+// ignore the cursor (a page with nothing new stops it), so the returned count is
+// itself the signal of whether a server actually supports cursor pagination.
+//
+// NOTE: BUD-12 marks /list "optional and unrecommended"; HasBlob (HEAD) is the
+// reliable placement primitive, and the authoritative set of a user's blobs is
+// their own nostr events, not any server's /list. This stays as a best-effort
+// accelerator.
 func ListServer(ctx context.Context, server, pubkey string, s signer.Signer) ([]BlobDescriptor, error) {
+	base := trimBase(server)
+	authHeader := ""
+	if s != nil {
+		actx, cancel := context.WithTimeout(ctx, listTimeout)
+		auth, err := AuthHeader(actx, s, "list", base, "")
+		cancel()
+		if err != nil {
+			return nil, err
+		}
+		authHeader = auth
+	}
+
+	var all []BlobDescriptor
+	seen := map[string]bool{}
+	cursor := ""
+	for page := 0; page < maxListPages; page++ {
+		batch, err := listPage(ctx, base, pubkey, cursor, authHeader)
+		if err != nil {
+			if page == 0 {
+				return nil, err // the first page failing is a real error
+			}
+			break // a later page failing: return what we have, not nothing
+		}
+		if len(batch) == 0 {
+			break // no more results
+		}
+		progressed := false
+		for _, b := range batch {
+			sha := strings.ToLower(b.SHA256)
+			if sha == "" || seen[sha] {
+				continue
+			}
+			seen[sha] = true
+			all = append(all, b)
+			progressed = true
+		}
+		// A page with nothing new means the server repeated an earlier page or
+		// ignored the cursor, so there's no way to page further.
+		if !progressed {
+			break
+		}
+		cursor = strings.ToLower(batch[len(batch)-1].SHA256)
+	}
+	return all, nil
+}
+
+// listPage fetches one /list page (cursor "" = the first page, sent with no query
+// so a server's default response is unchanged), authorised by a header pre-signed
+// once by ListServer and reused across pages. Deliberately sends NO limit: some
+// servers return FEWER results when a limit is present than for the bare /list,
+// so the cursor alone drives pagination.
+func listPage(ctx context.Context, base, pubkey, cursor, authHeader string) ([]BlobDescriptor, error) {
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
-	base := trimBase(server)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/list/"+pubkey, nil)
+	target := base + "/list/" + pubkey
+	if cursor != "" {
+		target += "?cursor=" + url.QueryEscape(cursor)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("accept", "application/json")
-	if s != nil {
-		auth, err := AuthHeader(ctx, s, "list", base, "")
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("authorization", auth)
+	if authHeader != "" {
+		req.Header.Set("authorization", authHeader)
 	}
 	res, err := guardedClient.Do(req)
 	if err != nil {
