@@ -18,6 +18,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 )
 
 // validSHA reports whether s is a 64-char lowercase-hex content address. Every
@@ -43,6 +44,13 @@ func validSHA(s string) bool {
 type Store struct {
 	dir string
 	db  *sql.DB
+	// gcMu serializes ownership creation (Keep) against orphan byte-deletion
+	// (Release/ReleaseAllFor). The index (SQLite) and the bytes (filesystem) are
+	// separate stores; without this a re-upload of identical content committing
+	// between an orphan's index-delete and its byte-delete could be left with an
+	// index row but no bytes. Always acquired BEFORE the DB connection, so it never
+	// deadlocks with the DB's own serialization. Read paths don't take it.
+	gcMu sync.Mutex
 }
 
 // Open readies the store rooted at dir: the blob directory and the SQLite index.

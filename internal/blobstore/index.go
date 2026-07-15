@@ -75,6 +75,8 @@ func scanDescriptor(sc rowScanner) (blossom.BlobDescriptor, error) {
 
 // Keep records that pubkey owns the described blob.
 func (s *Store) Keep(ctx context.Context, blob blossom.BlobDescriptor, pubkey string) error {
+	s.gcMu.Lock() // ordered before the DB conn; pairs with Release's orphan GC
+	defer s.gcMu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -262,6 +264,11 @@ func (s *Store) Release(ctx context.Context, sha256, pubkey string) error {
 	if !validSHA(sha256) {
 		return fmt.Errorf("blobstore: invalid sha %q", sha256)
 	}
+	// Hold gcMu across BOTH the index-delete and the byte-delete so a concurrent
+	// Keep (which also takes gcMu) can't re-create the row + write bytes in the
+	// gap, which would leave the freshly-deleted bytes gone under a live row.
+	s.gcMu.Lock()
+	defer s.gcMu.Unlock()
 	orphaned, err := s.releaseOne(sha256, pubkey)
 	if err != nil {
 		return err
@@ -303,6 +310,8 @@ func (s *Store) releaseOne(sha, pubkey string) (bool, error) {
 // of any blob left with no owner (refcounted, so a blob another member also owns is
 // kept). Returns how many blobs' bytes were freed. Used to purge a removed member.
 func (s *Store) ReleaseAllFor(ctx context.Context, pubkey string) (int, error) {
+	s.gcMu.Lock() // same orphan-GC invariant as Release, across the whole batch
+	defer s.gcMu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return 0, err

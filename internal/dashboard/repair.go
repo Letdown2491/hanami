@@ -41,7 +41,7 @@ func (d *Dashboard) Repair(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	started := d.StartScrub(sess)
+	started := d.StartScrub(sess, true)
 	d.renderDurability(w, r, sess, started)
 }
 

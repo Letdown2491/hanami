@@ -43,7 +43,7 @@ func TestScrubOneVerifiesAndRepairs(t *testing.T) {
 	sessions.Adopt(&session.Session{Pubkey: memberPK, Signer: sgn, Servers: []string{url1, url2}})
 	d := New(cfg, localStore, sessions, nil)
 
-	d.scrubOne(ctx, sessions.Sessions()[0], scrubTarget{Sha: sha, Type: "text/plain"}, 3)
+	d.scrubOne(ctx, sessions.Sessions()[0], scrubTarget{Sha: sha, Type: "text/plain"}, 3, false)
 
 	if !localStore.Has(sha) {
 		t.Error("scrub should have pulled the blob into the built-in store")
@@ -68,7 +68,7 @@ func TestScrubSingleFlightAndGuards(t *testing.T) {
 	d, _ := testDash(t, sessions)
 
 	// No signer → won't start.
-	if d.StartScrub(nil) {
+	if d.StartScrub(nil, false) {
 		t.Error("StartScrub(nil) should return false")
 	}
 
@@ -86,7 +86,7 @@ func TestScrubSingleFlightAndGuards(t *testing.T) {
 	otherPK, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	otherBlocked := d.scrubByPK[otherPK] != nil && d.scrubByPK[otherPK].status.Running
 	d.scrubMu.Unlock()
-	if d.StartScrub(sess) {
+	if d.StartScrub(sess, false) {
 		t.Error("StartScrub should refuse while this member's scrub is already running")
 	}
 	if otherBlocked {

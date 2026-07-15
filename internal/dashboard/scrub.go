@@ -71,7 +71,7 @@ func (d *Dashboard) RunBackgroundScrub(ctx context.Context) {
 			// signed-in user in practice.)
 			for _, sess := range d.sessions.Sessions() {
 				if sess.Signer != nil {
-					d.StartScrub(sess)
+					d.StartScrub(sess, false)
 				}
 			}
 		}
@@ -86,8 +86,10 @@ type scrubRun struct {
 
 // StartScrub launches a HEAD-verified scan + repair for this member in the
 // background (single flight PER MEMBER). Returns false if one is already running
-// for them or the session can't sign.
-func (d *Dashboard) StartScrub(sess *session.Session) bool {
+// for them or the session can't sign. full=true (a manual "Check & repair") tops
+// every blob onto all reachable locations; full=false (background) maintains only
+// redundancy_target.
+func (d *Dashboard) StartScrub(sess *session.Session, full bool) bool {
 	if sess == nil || sess.Signer == nil {
 		return false
 	}
@@ -105,7 +107,7 @@ func (d *Dashboard) StartScrub(sess *session.Session) bool {
 	ctx, cancel := context.WithCancel(context.Background())
 	run.cancel = cancel
 	d.scrubMu.Unlock()
-	go d.runScrub(ctx, sess)
+	go d.runScrub(ctx, sess, full)
 	return true
 }
 
@@ -120,7 +122,7 @@ func (d *Dashboard) scrubSnapshot(pubkey string) scrubStatus {
 	return scrubStatus{}
 }
 
-func (d *Dashboard) runScrub(ctx context.Context, sess *session.Session) {
+func (d *Dashboard) runScrub(ctx context.Context, sess *session.Session, full bool) {
 	defer func() {
 		d.scrubMu.Lock()
 		if run := d.scrubByPK[sess.Pubkey]; run != nil {
@@ -152,7 +154,7 @@ func (d *Dashboard) runScrub(ctx context.Context, sess *session.Session) {
 		go func(t scrubTarget) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			d.scrubOne(ctx, sess, t, target)
+			d.scrubOne(ctx, sess, t, target, full)
 		}(t)
 	}
 	wg.Wait()
@@ -190,7 +192,7 @@ func probePlacement(ctx context.Context, sess *session.Session, sha string) (hav
 // servers are neither counted as gaps nor used as mirror targets). A copy on a
 // server advertising an imminent Sunset counts as present-now but NOT durable,
 // so the blob is pre-emptively replaced before that copy expires.
-func (d *Dashboard) scrubOne(ctx context.Context, sess *session.Session, t scrubTarget, target int) {
+func (d *Dashboard) scrubOne(ctx context.Context, sess *session.Session, t scrubTarget, target int, full bool) {
 	have, durable, reachable, earliest := probePlacement(ctx, sess, t.Sha)
 	d.verified.recordProbe(t.Sha, have, reachable)
 	local := d.store.Has(t.Sha) // the built-in store never sunsets → always durable
@@ -201,12 +203,24 @@ func (d *Dashboard) scrubOne(ctx context.Context, sess *session.Session, t scrub
 	}
 	sunsetting := !earliest.IsZero()
 
-	// Repair when the durable copy count is below target, even if a soon-to-
-	// expire copy still makes the raw count look safe (the pre-emptive case).
+	// A manual "Check & repair" (full) tops the blob up onto EVERY reachable
+	// declared location, not just redundancy_target of them, someone who clicks
+	// repair wants maximal durability, not the bare minimum. The background scrub
+	// (full=false) only maintains the target. Health is always classified against
+	// target regardless.
+	repairTarget := target
+	if full {
+		repairTarget = len(reachable)
+		if d.cfg.IsMember(sess.Pubkey) {
+			repairTarget++ // the built-in store is a location too
+		}
+	}
+	// Repair when the durable copy count is below the repair target, even if a
+	// soon-to-expire copy still makes the raw count look safe (the pre-emptive case).
 	repaired := false
-	if rawCopies >= 1 && durableCopies < target && d.underRepairCap(sess.Pubkey) {
+	if rawCopies >= 1 && durableCopies < repairTarget && d.underRepairCap(sess.Pubkey) {
 		it := &library.Item{SHA256: t.Sha, Type: t.Type, Servers: durable, Local: local}
-		repaired = d.repairOne(ctx, sess, it, have, reachable, target)
+		repaired = d.repairOne(ctx, sess, it, have, reachable, repairTarget)
 	}
 	d.recordScrub(sess.Pubkey, healthState(rawCopies, target), sunsetting, repaired)
 }
