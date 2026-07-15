@@ -126,3 +126,13 @@ func TestMoveFolderApplyValidation(t *testing.T) {
 		t.Errorf("moving a top-level folder to root should report already-here, got %q", body)
 	}
 }
+
+func TestServerLabelFallsBackToHost(t *testing.T) {
+	names := map[string]string{"https://blossom.primal.net": "Primal"}
+	if got := serverLabel(names, "https://blossom.primal.net/"); got != "Primal" {
+		t.Errorf("named server = %q, want Primal", got)
+	}
+	if got := serverLabel(names, "https://blossom.nostr.build"); got != "blossom.nostr.build" {
+		t.Errorf("unnamed server should fall back to hostname, got %q", got)
+	}
+}

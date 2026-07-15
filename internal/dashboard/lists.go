@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/nbd-wtf/go-nostr"
+
+	"hanami/internal/servernames"
 )
 
 // serverListEvent builds a BUD-03 kind:10063 user server list (priority-ordered
@@ -107,6 +109,25 @@ func (d *Dashboard) EditServers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.sessions.SetServers(sess.Token, next)
+	d.invalidateCacheFor(sess.Pubkey)
+	http.Redirect(w, r, "/settings?p=storage", http.StatusSeeOther)
+}
+
+// EditServerName sets (or clears, with an empty name) a Blossom server's display
+// name and republishes the NIP-78 kind:30078 server-names event. Cosmetic and
+// per-account: the names follow the npub, and the URLs stay authoritative in
+// kind:10063.
+func (d *Dashboard) EditServerName(w http.ResponseWriter, r *http.Request) {
+	sess := d.sessions.ForRequest(r)
+	if sess == nil || sess.Signer == nil {
+		http.Redirect(w, r, "/settings?p=storage", http.StatusSeeOther)
+		return
+	}
+	next := servernames.Set(d.serverNamesOf(r.Context(), sess), r.PostFormValue("url"), r.PostFormValue("name"))
+	if err := d.publish(r.Context(), sess, servernames.Event(next)); err != nil {
+		http.Redirect(w, r, "/settings?p=storage&e=publish", http.StatusSeeOther)
+		return
+	}
 	d.invalidateCacheFor(sess.Pubkey)
 	http.Redirect(w, r, "/settings?p=storage", http.StatusSeeOther)
 }

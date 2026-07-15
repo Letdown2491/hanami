@@ -10,6 +10,8 @@ import (
 
 type listRow struct {
 	URL   string
+	Name  string // display name (servers only; "" = show the hostname)
+	Host  string // hostname, the name-input placeholder (servers only)
 	First bool
 	Last  bool
 }
@@ -18,6 +20,16 @@ func listRows(items []string) []listRow {
 	rows := make([]listRow, len(items))
 	for i, u := range items {
 		rows[i] = listRow{URL: u, First: i == 0, Last: i == len(items)-1}
+	}
+	return rows
+}
+
+// serverRows are the relay-style rows plus each server's editable display name.
+func serverRows(items []string, names map[string]string) []listRow {
+	rows := listRows(items)
+	for i := range rows {
+		rows[i].Name = names[trimSlash(rows[i].URL)]
+		rows[i].Host = hostOf(rows[i].URL)
 	}
 	return rows
 }
@@ -163,7 +175,7 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 		CanWrite:     sess.CanUpload(),
 		IsAdmin:      isAdmin,
 		RelayRows:    listRows(sess.Relays),
-		ServerRows:   listRows(sess.Servers),
+		ServerRows:   serverRows(sess.Servers, d.serverNamesOf(r.Context(), sess)),
 		Err:          r.URL.Query().Get("e"),
 		BuiltinURL:   d.cfg.ServiceURL,
 		BuiltinWarn:  strings.Contains(d.cfg.ServiceURL, "127.0.0.1") || strings.Contains(d.cfg.ServiceURL, "localhost") || strings.Contains(d.cfg.ServiceURL, "0.0.0.0"),

@@ -31,7 +31,9 @@ import (
 	"hanami/internal/config"
 	"hanami/internal/folders"
 	"hanami/internal/library"
+	"hanami/internal/nostrfetch"
 	"hanami/internal/privatelist"
+	"hanami/internal/servernames"
 	"hanami/internal/session"
 )
 
@@ -57,12 +59,13 @@ type Hydrator func(ctx context.Context, relays []string, pubkey string, decrypt 
 const cacheTTL = 30 * time.Second
 
 type hydrateEntry struct {
-	folders    []folders.Folder
-	priv       privatelist.PrivateList
-	lib        library.Library
-	pubMeta    map[string]privatelist.FileMeta // sha -> public kind:30065 metadata
-	at         time.Time
-	passKeyLen int // invalidate when a passphrase unlock changes the key
+	folders     []folders.Folder
+	priv        privatelist.PrivateList
+	lib         library.Library
+	pubMeta     map[string]privatelist.FileMeta // sha -> public kind:30065 metadata
+	serverNames map[string]string               // server URL -> display name (kind:30078)
+	at          time.Time
+	passKeyLen  int // invalidate when a passphrase unlock changes the key
 }
 
 // Dashboard renders the UI over the config, store, and session manager.
@@ -185,12 +188,13 @@ func (d *Dashboard) cachedView(ctx context.Context, sess *session.Session) ([]fo
 	fs, pl := d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt, sess.PassKey)
 	lib := library.Load(ctx, d.store, sess.Servers, sess.Pubkey, sess.Signer)
 	pubMeta := d.fetchPublicMeta(ctx, sess.Relays, sess.Pubkey)
+	names := d.fetchServerNames(ctx, sess.Relays, sess.Pubkey)
 
 	d.mu.Lock()
 	if !signerReady {
 		delete(d.cache, sess.Pubkey) // rebuilt by the auto-unlock re-fetch once polling
 	} else {
-		d.cache[sess.Pubkey] = hydrateEntry{folders: fs, priv: pl, lib: lib, pubMeta: pubMeta, at: time.Now(), passKeyLen: len(sess.PassKey)}
+		d.cache[sess.Pubkey] = hydrateEntry{folders: fs, priv: pl, lib: lib, pubMeta: pubMeta, serverNames: names, at: time.Now(), passKeyLen: len(sess.PassKey)}
 	}
 	d.mu.Unlock()
 	return fs, pl, lib
@@ -233,6 +237,42 @@ func (d *Dashboard) publicMeta(ctx context.Context, sess *session.Session) map[s
 		return c.pubMeta
 	}
 	return nil
+}
+
+// fetchServerNames loads the user's Blossom-server display names (NIP-78 kind
+// 30078). Guarded so tests (nil pool) and relay-less sessions get an empty map.
+func (d *Dashboard) fetchServerNames(ctx context.Context, relays []string, pubkey string) map[string]string {
+	if d.pool == nil || len(relays) == 0 {
+		return map[string]string{}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	ev := nostrfetch.NewestReplaceable(ctx, d.pool, relays, nostr.Filter{
+		Kinds:   []int{servernames.Kind},
+		Authors: []string{pubkey},
+		Tags:    nostr.TagMap{"d": []string{servernames.Identifier}},
+	})
+	return servernames.Parse(ev)
+}
+
+// serverNamesOf returns the cached server-name map, warming the view cache first
+// (mirrors publicMeta), so callers get names without threading cachedView.
+func (d *Dashboard) serverNamesOf(ctx context.Context, sess *session.Session) map[string]string {
+	d.cachedView(ctx, sess)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c, ok := d.cache[sess.Pubkey]; ok {
+		return c.serverNames
+	}
+	return nil
+}
+
+// serverLabel is a server's display name if the user set one, else its hostname.
+func serverLabel(names map[string]string, url string) string {
+	if n := names[trimSlash(url)]; n != "" {
+		return n
+	}
+	return hostOf(url)
 }
 
 // nameMap resolves display names with the precedence from docs/private-files.md:
@@ -887,11 +927,12 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	// Which files belong in the current view (shared with the durability modal so
 	// the footer and the panel always agree on scope).
 	pubItems, privEntries := d.scopeItems(sess.Pubkey, folderList, lib, priv, livePlacement, server, path, kind)
-	serverLabel := ""
+	names := d.serverNamesOf(r.Context(), sess) // user's server display names (kind:30078)
+	serverCrumb := ""
 	if server != "" {
-		serverLabel = "This server"
+		serverCrumb = "This server"
 		if server != "local" {
-			serverLabel = hostOf(server)
+			serverCrumb = serverLabel(names, server)
 		}
 	}
 
@@ -1182,7 +1223,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	navServers := make([]navServer, 0, len(lib.Servers)+1)
 	for _, s := range lib.Servers {
 		navServers = append(navServers, navServer{
-			Label:  hostOf(s.URL),
+			Label:  serverLabel(names, s.URL),
 			Host:   s.URL,
 			Href:   viewHref(view, "", s.URL, "", ""),
 			OK:     s.OK,
@@ -1207,7 +1248,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	if server != "" {
 		crumbs = []crumb{
 			{Label: "Home", Href: viewHref(view, "", "", "", kind)},
-			{Label: serverLabel, Here: kind == ""},
+			{Label: serverCrumb, Here: kind == ""},
 		}
 	}
 	if kind != "" {
@@ -1427,6 +1468,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/settings/uploads", d.authed(d.SetUploads))
 	mux.HandleFunc("/settings/clear-thumbs", d.authed(d.ClearThumbCache))
 	mux.HandleFunc("/settings/servers", d.authed(d.EditServers))
+	mux.HandleFunc("/settings/server-name", d.authed(d.EditServerName))
 	mux.HandleFunc("/settings/relays", d.authed(d.EditRelays))
 	mux.HandleFunc("/settings/members-add", d.authed(d.MembersAdd))
 	mux.HandleFunc("/settings/members-remove", d.authed(d.MembersRemove))

@@ -84,7 +84,9 @@ const settingsCSS = `
 .elist{list-style:none;padding:0;margin:0}
 .elist li{display:flex;align-items:center;gap:.6rem;padding:.5rem 1.05rem;border-top:1px solid var(--line);
   font-family:var(--mono);font-size:.82rem}
-.elabel{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.elabel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srv-name{display:flex;gap:.3rem;margin:0;flex:0 0 auto;align-items:center}
+.srv-name .sinput-name{width:9em;padding:.28rem .5rem}
 .row-acts{display:flex;gap:.1rem;flex:0 0 auto}
 .row-acts form{margin:0}
 .ra-btn{width:24px;height:24px;padding:0;border:none;background:none;border-radius:6px;color:var(--muted);cursor:pointer;
@@ -242,7 +244,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
         </div>
         <div class="scard">
           <div class="scard-h">Your Blossom servers <span class="n">{{len .ServerRows}}</span> <span class="aside">kind 10063 · top server preferred</span></div>
-          {{if .ServerRows}}<ul class="elist">{{range .ServerRows}}<li><span class="elabel">{{.URL}}</span>{{if $.CanWrite}}<span class="row-acts">{{template "reorder" dict "Action" "/settings/servers" "URL" .URL "First" .First "Last" .Last}}</span>{{end}}</li>{{end}}</ul>{{else}}<p class="sempty">None yet. Add your first Blossom server below.</p>{{end}}
+          {{if .ServerRows}}<ul class="elist">{{range .ServerRows}}<li><span class="elabel">{{.URL}}</span>{{if $.CanWrite}}<form class="srv-name" method="post" action="/settings/server-name" h-boost="false"><input type="hidden" name="url" value="{{.URL}}"><input class="sinput sinput-name" name="name" value="{{.Name}}" placeholder="{{.Host}}" maxlength="60" autocomplete="off" spellcheck="false" title="Display name for this server ({{.Host}})"><button class="sbtn" type="submit">Name</button></form><span class="row-acts">{{template "reorder" dict "Action" "/settings/servers" "URL" .URL "First" .First "Last" .Last}}</span>{{end}}</li>{{end}}</ul>{{else}}<p class="sempty">None yet. Add your first Blossom server below.</p>{{end}}
           {{if .CanWrite}}<form class="add-row" method="post" action="/settings/servers" h-boost="false"><input type="hidden" name="action" value="add"><input class="sinput" name="url" placeholder="https://blossom.example.com" autocomplete="off" spellcheck="false"><button class="sbtn" type="submit">Add</button></form>{{else}}<p class="sempty">Sign in with a bunker to edit your servers.</p>{{end}}
         </div>
         <div class="scard">
