@@ -34,6 +34,9 @@ var iconFuncs = template.FuncMap{
 	"icoSearch": func() template.HTML {
 		return svg(`<circle cx="7" cy="7" r="4.3"/><path d="m10.5 10.5 3 3"/>`)
 	},
+	"icoFolder": func() template.HTML {
+		return svg(`<path d="M1.9 4.4a1 1 0 0 1 1-1h3l1.4 1.6h4.8a1 1 0 0 1 1 1v5.6a1 1 0 0 1-1 1H2.9a1 1 0 0 1-1-1Z"/>`)
+	},
 	"icoFolderPlus": func() template.HTML {
 		return svg(`<path d="M1.9 4.4a1 1 0 0 1 1-1h3l1.4 1.6h4.8a1 1 0 0 1 1 1v5.6a1 1 0 0 1-1 1H2.9a1 1 0 0 1-1-1Z"/><path d="M8 7.6v3.2M6.4 9.2h3.2"/>`)
 	},
