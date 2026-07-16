@@ -28,3 +28,8 @@ coverage.*
 
 # Retired TypeScript pilot
 node_modules/
+
+# SQLite stores (runtime data; tests can leak these into package dirs)
+*.db
+*.db-shm
+*.db-wal

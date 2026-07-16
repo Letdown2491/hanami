@@ -179,7 +179,11 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 	d.redTarget.Store(int64(cfg.RedundancyTarget))
 	d.scrubMin.Store(int64(cfg.ScrubIntervalMin))
 	d.loadDurabilityPrefs() // saved overrides win over the config defaults
-	if sh, err := shares.Open(filepath.Join(cfg.DataDir, "shares.db")); err == nil {
+	// A configured data dir gets a persisted share DB; an empty one (degenerate
+	// configs, tests) uses an in-memory store so nothing is written to the cwd.
+	if cfg.DataDir == "" {
+		d.shares, _ = shares.Open(":memory:")
+	} else if sh, err := shares.Open(filepath.Join(cfg.DataDir, "shares.db")); err == nil {
 		d.shares = sh
 	} else {
 		log.Printf("shares: %v (using an in-memory share store)", err)
