@@ -49,23 +49,40 @@ const shareCreatedHTML = `
   </div>
 </div>`
 
-const manageSharesHTML = `
-<a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
-<div class="modal-card modal-sm" role="dialog" aria-modal="true">
-  <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
-  <h2 class="modal-title">Shared links</h2>
-  {{if .Shares}}<div class="share-list">{{range .Shares}}<div class="share-item">
-    <div class="share-item-main">
-      <div class="share-item-name">{{.Name}}</div>
-      <div class="share-item-meta"><span class="share-chip{{if .Gated}} gated{{end}}">{{.To}}</span><span class="share-dot">·</span>{{.Expires}}</div>
-    </div>
-    <div class="share-item-acts">
-      <button type="button" class="sbtn-copy" data-copy="#sl-{{.ID}}">Copy</button>
-      <form action="/app/share-revoke" method="post" h-post h-target="#modal" h-swap="inner"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="{{$.Back}}"><button class="sbtn-del" type="submit">Revoke</button></form>
-    </div>
-    <input id="sl-{{.ID}}" class="sr-only" type="text" value="{{.Link}}" readonly tabindex="-1" aria-hidden="true">
-  </div>{{end}}</div>{{else}}<div class="share-empty">No active share links.<span class="share-empty-sub">Open a private file and choose Share to make one.</span></div>{{end}}
-</div>`
+// sharesPageHTML is the full "Shared links" page (its own window, like Settings),
+// so the list has room to breathe and scales past a handful of shares.
+var sharesPageHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBlock + `
+<div class="finder" h-boost>
+  <div class="toolbar">
+    <a class="brand" href="/" title="hanami" aria-label="hanami, home">` + brandSVG + `</a>
+    <nav class="crumbs"><a href="/">Home</a><span class="sep">/</span><span class="here">Shared links</span></nav>
+    <div class="tools"><a class="tb-btn" href="/">← Library</a></div>
+  </div>
+  <div class="split">
+    <main class="main">
+      <div class="pane">
+        <h2 class="pane-title">Shared links</h2>
+        <div class="pane-sub">Links you've created to share private files. Each decrypts and serves through this server, so revoking one (or letting it expire) cuts off access.</div>
+        {{if .Shares}}
+        <div class="scard">
+          {{range .Shares}}<div class="srow">
+            <div class="srow-main">
+              <div class="srow-label">{{.Name}}</div>
+              <div class="srow-desc"><span class="share-chip{{if .Gated}} gated{{end}}">{{.To}}</span> · {{.Expires}}</div>
+            </div>
+            <div class="srow-ctl">
+              <button type="button" class="sbtn-copy" data-copy="#sl-{{.ID}}">Copy link</button>
+              <form method="post" action="/app/share-revoke" h-post><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="/shares"><button class="sbtn-del" type="submit">Revoke</button></form>
+              <input id="sl-{{.ID}}" class="sr-only" type="text" value="{{.Link}}" readonly tabindex="-1" aria-hidden="true">
+            </div>
+          </div>{{end}}
+        </div>
+        {{else}}<div class="scard"><div class="share-empty">No active share links.<span class="share-empty-sub">Open a private file and choose Share to make one.</span></div></div>{{end}}
+      </div>
+    </main>
+  </div>
+</div>
+` + helmFoot
 
 // shareExtraCSS styles the standalone public share pages (on top of styleCSS).
 const shareExtraCSS = `

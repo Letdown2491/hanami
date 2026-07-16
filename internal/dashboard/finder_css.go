@@ -367,7 +367,7 @@ label.xfer-row:hover{background:var(--panel-2)}
 .modal-form{display:flex;flex-direction:column;gap:.5rem}
 .modal-lbl{font-family:var(--mono);font-size:.66rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
 .modal-input{font:inherit;font-size:.95rem;padding:.5rem .65rem;border:1px solid var(--line);border-radius:8px;
-  background:var(--bg);color:var(--text)}
+  background:var(--bg);color:var(--text);width:100%;box-sizing:border-box}
 .modal-input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
 .modal-opt{color:var(--muted);font-weight:400;font-size:.85em}
 .modal-note{font-size:.8rem;color:var(--muted);line-height:1.45;margin:.2rem 0 .1rem}

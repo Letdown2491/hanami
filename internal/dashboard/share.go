@@ -90,8 +90,9 @@ type shareRow struct {
 }
 
 type manageSharesData struct {
-	Shares []shareRow
-	Back   string
+	Shares       []shareRow
+	Theme        string
+	WallpaperSha string
 }
 
 // Share renders the "create a share link" dialog for a private file.
@@ -183,25 +184,29 @@ func (d *Dashboard) CreateShare(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ManageShares lists the caller's active share links with a revoke control.
+// ManageShares renders the "Shared links" page (its own window, like Settings).
 func (d *Dashboard) ManageShares(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSession(w, r)
 	if !ok {
 		return
 	}
 	w.Header().Set("content-type", "text/html; charset=utf-8")
-	_ = d.manageShares.Execute(w, manageSharesData{Shares: d.activeShareRows(sess.Pubkey), Back: backOf(r)})
+	_ = d.sharesPage.Execute(w, manageSharesData{
+		Shares:       d.activeShareRows(sess.Pubkey),
+		Theme:        themeAttr(r),
+		WallpaperSha: readPrefs(r).Wallpaper,
+	})
 }
 
-// RevokeShare revokes one of the caller's shares and re-renders the list.
+// RevokeShare revokes one of the caller's shares and returns to where the revoke
+// came from (the shares page, or the library when revoked from the created modal).
 func (d *Dashboard) RevokeShare(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSession(w, r)
 	if !ok {
 		return
 	}
 	d.shares.Revoke(r.PostFormValue("id"), sess.Pubkey)
-	w.Header().Set("content-type", "text/html; charset=utf-8")
-	_ = d.manageShares.Execute(w, manageSharesData{Shares: d.activeShareRows(sess.Pubkey), Back: backOf(r)})
+	redirectHelm(w, backOf(r))
 }
 
 func (d *Dashboard) activeShareRows(owner string) []shareRow {

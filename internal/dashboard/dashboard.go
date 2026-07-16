@@ -103,7 +103,7 @@ type Dashboard struct {
 	bulkDownload      *template.Template
 	shareDialog       *template.Template
 	shareCreated      *template.Template
-	manageShares      *template.Template
+	sharesPage        *template.Template
 	shareView         *template.Template
 	shareGone         *template.Template
 	shareAuth         *template.Template
@@ -166,7 +166,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		bulkDownload:      template.Must(template.New("bulkdl").Parse(bulkDownloadModalHTML)),
 		shareDialog:       template.Must(template.New("sharedlg").Parse(shareDialogHTML)),
 		shareCreated:      template.Must(template.New("sharemade").Parse(shareCreatedHTML)),
-		manageShares:      template.Must(template.New("shares").Parse(manageSharesHTML)),
+		sharesPage:        template.Must(template.New("shares").Parse(sharesPageHTML)),
 		shareView:         template.Must(template.New("shareview").Parse(shareViewHTML)),
 		shareGone:         template.Must(template.New("sharegone").Parse(shareGoneHTML)),
 		shareAuth:         template.Must(template.New("shareauth").Parse(shareAuthHTML)),

@@ -51,7 +51,7 @@ var libraryHTML = htmlHead(styleCSS+finderCSS) + wallpaperStyleBlock + `
         <div class="ab-menu up-menu acct-menu">
           <div class="acct-id">{{if .ProfileName}}<span class="acct-name">{{.ProfileName}}</span>{{end}}<span class="acct-npub">{{.Npub}}</span></div>
           <div class="menu-div"></div>
-          <button type="button" h-get="/shares" h-target="#modal" h-swap="inner">Shared links</button>
+          <a href="/shares" h-boost="false">Shared links</a>
           <a href="/settings" h-boost="false">Settings</a>
           <form method="post" action="/logout" h-boost="false"><button type="submit" class="menu-del">Sign out</button></form>
         </div>
