@@ -2,11 +2,13 @@ package dashboard
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	_ "image/gif" // register decoders
 	"image/jpeg"
 	_ "image/png"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,6 +19,7 @@ import (
 	_ "golang.org/x/image/webp" // register webp decoder
 
 	"hanami/internal/blossom"
+	"hanami/internal/session"
 )
 
 const thumbMax = 256 // longest edge, px
@@ -71,6 +74,21 @@ func (d *Dashboard) Thumb(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("cache-control", "private, max-age=86400")
 
+	if r.URL.Query().Get("p") == "1" {
+		// Private per-owner video poster: served only to a member whose private list
+		// holds this sha, from their own cache path. Never generated here (the blob
+		// is ciphertext); it exists only if the client captured and uploaded one.
+		if !d.ownsPrivate(r.Context(), sess, sha) {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		if servedFromCache(w, r, d.privateThumbPath(sess.Pubkey, sha), sha+".jpg") {
+			return
+		}
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+
 	cp := d.thumbPath(sha)
 	if servedFromCache(w, r, cp, sha+".jpg") {
 		return
@@ -91,6 +109,131 @@ func (d *Dashboard) Thumb(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cacheAndServe(w, r, cp, sha+".jpg", buf.Bytes())
+}
+
+// --- video posters -----------------------------------------------------------
+//
+// Server-side video decoding would need ffmpeg or a CGo lib, breaking the pure-Go
+// single static binary. The browser already decodes a video to play it, so the
+// client-side capture script grabs a frame and POSTs the JPEG to ThumbPut, which
+// caches it exactly like an image thumbnail. Posters are never uploaded to a
+// Blossom server. Public posters are shared by hash; private ones live under a
+// per-owner path and are served only back to that member (Level 1: plaintext on
+// the daemon's own disk, consistent with the private-files decrypt-and-serve
+// model, but scoped to the owner and off the network).
+
+const maxPosterBytes = 2 << 20 // cap an uploaded poster before decode + normalize
+
+// privateThumbPath is the per-owner cache path for a private video's poster.
+func (d *Dashboard) privateThumbPath(pubkey, sha string) string {
+	return filepath.Join(d.cfg.DataDir, "thumbs", "priv", pubkey, sha+".jpg")
+}
+
+// fileExists reports whether p is an existing regular file.
+func fileExists(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && !fi.IsDir()
+}
+
+// posterURLs decides how a video tile is thumbnailed. A cached poster yields
+// (thumbURL, ""); otherwise ("", captureSrc), where captureSrc is the same-origin,
+// Range-served blob URL the client loads into a hidden <video> to grab a frame.
+// Private routes through the per-owner cache and the decrypt-serving blob URL.
+func (d *Dashboard) posterURLs(pubkey, sha string, private bool) (thumbURL, captureSrc string) {
+	if private {
+		if fileExists(d.privateThumbPath(pubkey, sha)) {
+			return "/thumb?sha=" + sha + "&p=1", ""
+		}
+		return "", "/app/private-blob?sha=" + sha
+	}
+	if fileExists(d.thumbPath(sha)) {
+		return "/thumb?sha=" + sha, ""
+	}
+	return "", "/blob?sha=" + sha
+}
+
+// ownsPrivate reports whether sha is in the session's private list.
+func (d *Dashboard) ownsPrivate(ctx context.Context, sess *session.Session, sha string) bool {
+	_, priv, _ := d.cachedView(ctx, sess)
+	for _, e := range priv.Entries {
+		if strings.EqualFold(e.SHA256, sha) {
+			return true
+		}
+	}
+	return false
+}
+
+// canPoster reports whether the session may cache a poster for sha: it must be a
+// video the requester can actually see (public library, or their private list),
+// so a member can't seed cache entries for arbitrary hashes or overwrite a
+// non-video's thumbnail slot.
+func (d *Dashboard) canPoster(ctx context.Context, sess *session.Session, sha string, private bool) bool {
+	folderList, priv, lib := d.cachedView(ctx, sess)
+	if private {
+		for _, e := range priv.Entries {
+			if strings.EqualFold(e.SHA256, sha) {
+				k, _ := kindAndExt(e.Type, e.Name)
+				return k == "video"
+			}
+		}
+		return false
+	}
+	typeBySha := d.typeMap(ctx, sess)
+	nameBySha := d.nameMap(ctx, sess, folderList)
+	for _, it := range lib.Items {
+		if strings.EqualFold(it.SHA256, sha) {
+			k, _ := kindAndExt(effType(it.Type, typeBySha[sha]), nameBySha[sha])
+			return k == "video"
+		}
+	}
+	return false
+}
+
+// ThumbPut caches a client-captured video poster (see the block comment above).
+// First capture wins; the poster is validated, normalized, and never leaves the
+// daemon's disk.
+func (d *Dashboard) ThumbPut(w http.ResponseWriter, r *http.Request) {
+	sess, ok := d.requireSession(w, r)
+	if !ok {
+		return
+	}
+	sha := strings.ToLower(r.URL.Query().Get("sha"))
+	if !isSHA256(sha) {
+		http.Error(w, "bad sha", http.StatusBadRequest)
+		return
+	}
+	private := r.URL.Query().Get("p") == "1"
+	if !d.canPoster(r.Context(), sess, sha, private) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	cp := d.thumbPath(sha)
+	if private {
+		cp = d.privateThumbPath(sess.Pubkey, sha)
+	}
+	if fileExists(cp) {
+		w.WriteHeader(http.StatusNoContent) // already captured; first one wins
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxPosterBytes+1))
+	if err != nil || len(body) > maxPosterBytes {
+		http.Error(w, "poster too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	img, err := decodeImageCapped(body)
+	if err != nil {
+		http.Error(w, "not an image", http.StatusUnsupportedMediaType)
+		return
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, resizeToFit(img, thumbMax), &jpeg.Options{Quality: 82}); err != nil {
+		http.Error(w, "encode failed", http.StatusInternalServerError)
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(cp), 0o700); err == nil {
+		_ = os.WriteFile(cp, buf.Bytes(), 0o600)
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // servedFromCache serves an already-generated image from path, its Content-Type

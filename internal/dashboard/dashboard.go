@@ -49,6 +49,9 @@ var enhanceJS []byte
 //go:embed assets/signer.js
 var signerJS []byte
 
+//go:embed assets/vidthumb.js
+var vidthumbJS []byte
+
 // Hydrator fetches a user's folders and private library from their relays.
 // Injectable so the library view can be rendered offline in tests.
 type Hydrator func(ctx context.Context, relays []string, pubkey string, decrypt privatelist.DecryptFunc, passKey []byte) ([]folders.Folder, privatelist.PrivateList)
@@ -484,6 +487,7 @@ type fileItem struct {
 	Size             string
 	Open             string // where a click goes
 	Thumb            string // image src, or "" for a glyph
+	Capture          string // for a poster-less video: the blob URL to capture a frame from
 	Direct           string // public direct URL (for share)
 	Private          bool
 	Local            bool
@@ -1135,10 +1139,14 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		} else if it.Local {
 			direct = strings.TrimRight(d.cfg.ServiceURL, "/") + "/" + it.SHA256
 		}
-		thumb := ""
-		if itemKind == "image" && showThumbs {
+		thumb, capture := "", ""
+		switch {
+		case itemKind == "image" && showThumbs:
 			// Proxied + resized thumbnail (works for local and remote blobs).
 			thumb = "/thumb?sha=" + it.SHA256
+		case itemKind == "video" && showThumbs:
+			// A cached poster, or a capture source for the client to make one.
+			thumb, capture = d.posterURLs(sess.Pubkey, it.SHA256, false)
 		}
 		copies := copiesFrom(servers, it.Local)
 		hs := healthState(copies, target)
@@ -1146,7 +1154,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		fileItems = append(fileItems, fileItem{
 			Name: name, Named: named, Sha: it.SHA256, Short: short(it.SHA256),
 			Kind: itemKind, Ext: ext, Size: humanBytes(it.Size),
-			Open: "/blob?sha=" + it.SHA256, Direct: direct, Thumb: thumb,
+			Open: "/blob?sha=" + it.SHA256, Direct: direct, Thumb: thumb, Capture: capture,
 			Local: it.Local, Servers: len(servers), Copies: copies, Health: hs, CanWrite: canWrite,
 			MoveHref: opHref("/move", it.SHA256, path, backURI), RenameHref: opHref("/rename", it.SHA256, path, backURI),
 			IsWallpaper: it.SHA256 == prefs.Wallpaper, Back: backURI,
@@ -1164,9 +1172,15 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			size = *e.Size
 		}
 		open := "/app/private-blob?sha=" + e.SHA256
-		thumb := ""
-		if itemKind == "image" && sess.CanUpload() && showThumbs {
-			thumb = open
+		thumb, capture := "", ""
+		if sess.CanUpload() && showThumbs {
+			switch itemKind {
+			case "image":
+				thumb = open // the decrypted blob itself is the <img> src (/thumb can't decode ciphertext)
+			case "video":
+				// Per-owner cached poster, or a decrypt-served capture source.
+				thumb, capture = d.posterURLs(sess.Pubkey, e.SHA256, true)
+			}
 		}
 		// Live placement: the encrypted blob lists under the same pubkey, so the
 		// cross-server library knows where it actually is; fall back to the
@@ -1186,7 +1200,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		fileItems = append(fileItems, fileItem{
 			Name: name, Named: named, Sha: e.SHA256, Short: short(e.SHA256),
 			Kind: itemKind, Ext: ext, Size: humanBytes(size),
-			Open: open, Thumb: thumb, Private: true,
+			Open: open, Thumb: thumb, Capture: capture, Private: true,
 			Local: local, Servers: copies, Copies: copies, Health: hs,
 			// Renaming re-encrypts the name into the file's kind:30064 event,
 			// no folder needed. (Move/Copy stay public-only.)
@@ -1553,6 +1567,13 @@ func (d *Dashboard) ServeSignerJS(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(signerJS)
 }
 
+// ServeVidthumbJS serves the embedded video-poster capture script (library only).
+func (d *Dashboard) ServeVidthumbJS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("content-type", "text/javascript; charset=utf-8")
+	w.Header().Set("cache-control", "max-age=3600")
+	_, _ = w.Write(vidthumbJS)
+}
+
 // Wrap composes the dashboard in front of the Blossom/relay handler.
 func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux := http.NewServeMux()
@@ -1560,6 +1581,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/hext.js", d.ServeHextJS)
 	mux.HandleFunc("/enhance.js", d.ServeEnhanceJS)
 	mux.HandleFunc("/signer.js", d.ServeSignerJS)
+	mux.HandleFunc("/vidthumb.js", d.ServeVidthumbJS)
 	mux.HandleFunc("/connect", d.Connect)
 	mux.HandleFunc("/nip07", d.NIP07Challenge)
 	mux.HandleFunc("/nip07/verify", d.NIP07Verify)
@@ -1617,6 +1639,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/app/private-blob", d.authed(d.PrivateBlob))
 	mux.HandleFunc("/app/unlock", d.authed(d.Unlock))
 	mux.HandleFunc("/thumb", d.authed(d.Thumb))
+	mux.HandleFunc("/thumb-put", d.authed(d.ThumbPut))
 	mux.HandleFunc("/avatar", d.authed(d.Avatar))
 	mux.HandleFunc("/app/bulk-delete", d.authed(d.BulkDelete))
 	mux.HandleFunc("/app/bulk-copy", d.authed(d.BulkCopy))

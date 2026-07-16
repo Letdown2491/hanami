@@ -148,11 +148,24 @@ a.sb-item:hover{background:var(--panel-2);text-decoration:none}
 .glyph::after{content:"";position:absolute;top:-1px;right:-1px;border-width:0 15px 15px 0;border-style:solid;
   border-color:var(--panel) var(--panel) var(--line) var(--line)}
 .glyph.k-image{color:var(--good)} .glyph.k-video{color:var(--accent)} .glyph.k-audio{color:var(--good)}
+/* document glyph: faint ruled lines so pdf/doc tiles read as a page, not a blank card */
+.glyph.k-doc::before,.glyph.k-archive::before{content:"";position:absolute;left:11px;right:11px;top:15px;height:30px;
+  background:repeating-linear-gradient(var(--line) 0 2px,transparent 2px 9px);border-radius:1px;opacity:.75}
+.glyph.k-archive::before{background:none;border:1.5px dashed var(--line);height:26px;border-radius:3px}
+/* play mark for a video still awaiting (or without) a captured poster */
+.glyph.k-video::before{content:"";position:absolute;top:calc(50% - 6px);left:calc(50% - 4px);
+  border-style:solid;border-width:7px 0 7px 12px;border-color:transparent transparent transparent var(--accent);opacity:.85}
 /* folder glyph: body + tab */
 .folder-glyph{width:82px;height:60px;margin-top:9px;position:relative;background:var(--panel-2);
   border:1px solid var(--line);border-radius:3px 6px 6px 6px}
 .folder-glyph::before{content:"";position:absolute;top:-8px;left:5px;width:30px;height:9px;background:var(--panel-2);
   border:1px solid var(--line);border-bottom:none;border-radius:5px 6px 0 0}
+/* play badge: marks a tile whose poster is a video frame, so it reads as playable
+   at a glance and doesn't get mistaken for an image */
+.vbadge{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:26px;height:26px;border-radius:50%;
+  background:rgba(0,0,0,.42);display:flex;align-items:center;justify-content:center;pointer-events:none}
+.vbadge::before{content:"";border-style:solid;border-width:5px 0 5px 8px;
+  border-color:transparent transparent transparent #fff;margin-left:2px}
 /* private seal */
 .lock{position:absolute;right:2px;bottom:2px;width:18px;height:18px;border-radius:50%;background:var(--accent);
   color:#fff;font-size:.62rem;display:flex;align-items:center;justify-content:center;border:2px solid var(--bg)}

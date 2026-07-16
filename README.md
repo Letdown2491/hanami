@@ -46,7 +46,9 @@ touches the daemon), private-by-default, thin, dependency-light, ~zero JS.
   without a manual repair; a check-&-repair panel tops up under-replicated files.
 - **Inline preview**: images (proxied, resized thumbnails) and text / Markdown
   / code, rendered with an owned CommonMark-subset renderer (no extra
-  dependencies).
+  dependencies). Videos get grid posters captured client-side (no ffmpeg) and
+  cached locally, with a play badge; public posters are shared by hash, private
+  ones cached per-owner.
 - **Make it yours**: name your Blossom servers (they show throughout the UI
   instead of bare hostnames, stored as a NIP-78 event that follows your npub) and
   set any image as the desktop wallpaper behind the window.

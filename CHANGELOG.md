@@ -70,6 +70,13 @@ first release. Until then everything lives under **Unreleased**.
 - **Inline preview**: images (proxied, resized thumbnails), and text / Markdown
   / code rendered with an owned CommonMark-subset renderer (no goldmark
   dependency); private text preview decrypts on demand.
+- **Video thumbnails**: grid posters for videos, captured client-side (the browser
+  already decodes the video, so no ffmpeg/CGo and the pure-Go static binary
+  stays), then cached locally like an image thumbnail and never uploaded to a
+  Blossom server. Public posters are shared by hash; private videos are captured
+  from the decrypt-served stream and cached per-owner, served only back to that
+  member. A play badge marks video posters, and pdf/doc/archive tiles get a
+  cleaner page-style placeholder.
 - **Context-aware empty states** with an ensō brush mark and the right call to
   action per view (first-run, folder, private, kind, server, search).
 - **Public-deployment hardening**: CSRF (same-origin), anti-DNS-rebinding host
