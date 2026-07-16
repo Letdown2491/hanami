@@ -13,11 +13,17 @@ const shareDialogHTML = `
   <form class="modal-form" action="/app/share" method="post" h-post h-target="#modal" h-swap="inner">
     <input type="hidden" name="sha" value="{{.Sha}}">
     <input type="hidden" name="back" value="{{.Back}}">
-    <label class="modal-lbl" for="sh-npub">Restrict to a person <span class="modal-opt">(optional)</span></label>
-    <input id="sh-npub" class="modal-input" type="text" name="npub" placeholder="npub1… — leave blank for anyone with the link" autocomplete="off" spellcheck="false">
+    <div class="modal-lbl">Who can access</div>
+    <div class="share-mode">
+      <input class="share-mode-radio" type="radio" name="mode" value="anyone" id="sm-any" checked>
+      <label class="share-mode-opt" for="sm-any"><span class="share-mode-t">Anyone with the link</span><span class="share-mode-d">Everyone you send the link to can view it.</span></label>
+      <input class="share-mode-radio" type="radio" name="mode" value="npub" id="sm-npub">
+      <label class="share-mode-opt" for="sm-npub"><span class="share-mode-t">A specific person</span><span class="share-mode-d">Only the npub you name, after they sign in with their Nostr key.</span></label>
+      <div class="share-npub"><input class="modal-input" name="npub" type="text" placeholder="npub1…" autocomplete="off" spellcheck="false"></div>
+    </div>
     <label class="modal-lbl" for="sh-exp">Link expires</label>
     <select id="sh-exp" class="modal-input" name="expiry">{{range .Options}}<option value="{{.Value}}"{{if eq .Value "7d"}} selected{{end}}>{{.Label}}</option>{{end}}</select>
-    <div class="modal-note">Your server decrypts and serves the file, so the link stops working the moment it expires or you revoke it, and only while your server is online. With an npub, the recipient signs in with that Nostr key to view; otherwise anyone with the link can.</div>
+    <div class="modal-note">Your server decrypts and serves the file, so the link works only while your instance is online, and stops the moment it expires or you revoke it.</div>
     <div class="modal-actions">
       <a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Cancel</a>
       <button class="btn-go" type="submit">Create link</button>
@@ -29,11 +35,12 @@ const shareCreatedHTML = `
 <a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
 <div class="modal-card modal-sm" role="dialog" aria-modal="true">
   <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
-  <h2 class="modal-title">Share link ready</h2>
-  <div class="modal-note"><b>{{.Name}}</b> · {{.To}} · {{.Expires}}</div>
+  <h2 class="modal-title">Link ready</h2>
+  <div class="share-ready-file">{{.Name}}</div>
+  <div class="share-ready-meta">{{.To}} · {{.Expires}}</div>
   <div class="share-link-row">
     <input id="share-link" class="modal-input" type="text" value="{{.Link}}" readonly aria-label="Share link" spellcheck="false">
-    <button type="button" class="btn-go" data-copy="#share-link">Copy</button>
+    <button type="button" class="sbtn-copy" data-copy="#share-link">Copy link</button>
   </div>
   <div class="modal-note">Manage or revoke this link later from your account menu → Shared links.</div>
   <div class="modal-actions">
@@ -47,17 +54,17 @@ const manageSharesHTML = `
 <div class="modal-card modal-sm" role="dialog" aria-modal="true">
   <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
   <h2 class="modal-title">Shared links</h2>
-  {{if .Shares}}<div class="share-list">{{range .Shares}}<div class="share-row">
-    <div class="share-row-main">
-      <div class="share-row-name">{{.Name}}</div>
-      <div class="share-row-exp">{{.To}} · {{.Expires}}</div>
-      <div class="share-link-row">
-        <input id="sl-{{.ID}}" class="share-row-link" type="text" value="{{.Link}}" readonly spellcheck="false" aria-label="Share link">
-        <button type="button" class="sbtn-copy" data-copy="#sl-{{.ID}}">Copy</button>
-      </div>
+  {{if .Shares}}<div class="share-list">{{range .Shares}}<div class="share-item">
+    <div class="share-item-main">
+      <div class="share-item-name">{{.Name}}</div>
+      <div class="share-item-meta"><span class="share-chip{{if .Gated}} gated{{end}}">{{.To}}</span><span class="share-dot">·</span>{{.Expires}}</div>
     </div>
-    <form action="/app/share-revoke" method="post" h-post h-target="#modal" h-swap="inner"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="{{$.Back}}"><button class="sbtn-del" type="submit">Revoke</button></form>
-  </div>{{end}}</div>{{else}}<div class="modal-note">No active share links. Open a private file and choose Share to make one.</div>{{end}}
+    <div class="share-item-acts">
+      <button type="button" class="sbtn-copy" data-copy="#sl-{{.ID}}">Copy</button>
+      <form action="/app/share-revoke" method="post" h-post h-target="#modal" h-swap="inner"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="{{$.Back}}"><button class="sbtn-del" type="submit">Revoke</button></form>
+    </div>
+    <input id="sl-{{.ID}}" class="sr-only" type="text" value="{{.Link}}" readonly tabindex="-1" aria-hidden="true">
+  </div>{{end}}</div>{{else}}<div class="share-empty">No active share links.<span class="share-empty-sub">Open a private file and choose Share to make one.</span></div>{{end}}
 </div>`
 
 // shareExtraCSS styles the standalone public share pages (on top of styleCSS).

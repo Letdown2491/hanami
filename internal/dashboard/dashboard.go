@@ -8,6 +8,8 @@ package dashboard
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"html/template"
 	"log"
@@ -1568,41 +1570,39 @@ func (d *Dashboard) Logout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-// ServeHelmJS serves the embedded helm.js hypermedia runtime.
-func (d *Dashboard) ServeHelmJS(w http.ResponseWriter, r *http.Request) {
+// serveJS serves an embedded script with a content ETag and cache-control:
+// no-cache, so the browser revalidates on each load and picks up a changed asset
+// immediately (a 304 when unchanged) instead of holding a stale copy for an hour.
+func serveJS(w http.ResponseWriter, r *http.Request, content []byte) {
+	sum := sha256.Sum256(content)
+	etag := `"` + hex.EncodeToString(sum[:8]) + `"`
 	w.Header().Set("content-type", "text/javascript; charset=utf-8")
-	w.Header().Set("cache-control", "max-age=3600")
-	_, _ = w.Write(helmJS)
+	w.Header().Set("cache-control", "no-cache")
+	w.Header().Set("etag", etag)
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	_, _ = w.Write(content)
 }
 
+// ServeHelmJS serves the embedded helm.js hypermedia runtime.
+func (d *Dashboard) ServeHelmJS(w http.ResponseWriter, r *http.Request) { serveJS(w, r, helmJS) }
+
 // ServeHextJS serves the embedded hext.js NIP-07 signing companion (ES module).
-func (d *Dashboard) ServeHextJS(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("content-type", "text/javascript; charset=utf-8")
-	w.Header().Set("cache-control", "max-age=3600")
-	_, _ = w.Write(hextJS)
-}
+func (d *Dashboard) ServeHextJS(w http.ResponseWriter, r *http.Request) { serveJS(w, r, hextJS) }
 
 // ServeEnhanceJS serves the embedded enhance.js progressive-enhancement script
 // (delegated listeners that replace inline on* handlers, so the CSP can forbid
 // inline script).
-func (d *Dashboard) ServeEnhanceJS(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("content-type", "text/javascript; charset=utf-8")
-	w.Header().Set("cache-control", "max-age=3600")
-	_, _ = w.Write(enhanceJS)
-}
+func (d *Dashboard) ServeEnhanceJS(w http.ResponseWriter, r *http.Request) { serveJS(w, r, enhanceJS) }
 
 // ServeSignerJS serves the embedded NIP-07 browser-signer poll loop.
-func (d *Dashboard) ServeSignerJS(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("content-type", "text/javascript; charset=utf-8")
-	w.Header().Set("cache-control", "max-age=3600")
-	_, _ = w.Write(signerJS)
-}
+func (d *Dashboard) ServeSignerJS(w http.ResponseWriter, r *http.Request) { serveJS(w, r, signerJS) }
 
 // ServeVidthumbJS serves the embedded video-poster capture script (library only).
 func (d *Dashboard) ServeVidthumbJS(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("content-type", "text/javascript; charset=utf-8")
-	w.Header().Set("cache-control", "max-age=3600")
-	_, _ = w.Write(vidthumbJS)
+	serveJS(w, r, vidthumbJS)
 }
 
 // Wrap composes the dashboard in front of the Blossom/relay handler.

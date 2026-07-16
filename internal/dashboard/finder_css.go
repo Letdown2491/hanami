@@ -379,21 +379,40 @@ label.xfer-row:hover{background:var(--panel-2)}
 .btn-ghost{font:inherit;font-size:.85rem;padding:.45rem .9rem;border:1px solid var(--line);border-radius:8px;
   background:none;color:var(--muted);cursor:pointer;text-decoration:none}
 .btn-ghost:hover{color:var(--text);border-color:var(--muted)}
-/* a link + Copy button row (share created modal + manage list) */
-.share-link-row{display:flex;gap:.4rem;align-items:center;margin-top:.15rem}
-.share-link-row .modal-input,.share-link-row .share-row-link{flex:1;min-width:0}
-.sbtn-copy{font:inherit;font-size:.78rem;font-weight:600;padding:.35rem .7rem;border:1px solid var(--accent-line);border-radius:7px;
+/* share: visually-hidden but selectable (holds the URL so Copy can read it) */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
+/* share: "who can access" mode picker (create dialog) */
+.share-mode{display:flex;flex-direction:column;gap:.4rem;margin:.1rem 0 .2rem}
+.share-mode-radio{position:absolute;opacity:0;width:0;height:0;pointer-events:none}
+.share-mode-opt{display:flex;flex-direction:column;gap:.1rem;padding:.55rem .7rem;border:1px solid var(--line);border-radius:9px;cursor:pointer}
+.share-mode-opt:hover{border-color:var(--muted)}
+.share-mode-radio:checked+.share-mode-opt{border-color:var(--accent-line);background:var(--accent-soft)}
+.share-mode-t{font-size:.88rem;color:var(--text)}
+.share-mode-radio:checked+.share-mode-opt .share-mode-t{color:var(--accent);font-weight:600}
+.share-mode-d{font-size:.75rem;color:var(--muted);line-height:1.4}
+.share-npub{display:none;margin-top:.15rem}
+#sm-npub:checked~.share-npub{display:block}
+/* share: link-ready */
+.share-ready-file{font-size:.95rem;font-weight:600;color:var(--text);word-break:break-word}
+.share-ready-meta{font-family:var(--mono);font-size:.74rem;color:var(--muted);margin:.05rem 0 .35rem}
+.share-link-row{display:flex;gap:.4rem;align-items:center}
+.share-link-row .modal-input{flex:1;min-width:0;font-family:var(--mono);font-size:.78rem}
+.sbtn-copy{font:inherit;font-size:.8rem;font-weight:600;padding:.42rem .9rem;border:1px solid var(--accent-line);border-radius:8px;
   flex:0 0 auto;background:var(--accent-soft);color:var(--accent);cursor:pointer;white-space:nowrap}
 .sbtn-copy:hover{background:var(--accent-soft-hi);border-color:var(--accent)}
-/* manage-shares list */
-.share-list{display:flex;flex-direction:column;gap:.5rem;max-height:52dvh;overflow-y:auto}
-.share-row{display:flex;align-items:center;gap:.6rem;padding:.55rem .65rem;border:1px solid var(--line);border-radius:9px}
-.share-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:.15rem}
-.share-row-name{font-size:.88rem;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.share-row-exp{font-family:var(--mono);font-size:.7rem;color:var(--muted)}
-.share-row-link{font-family:var(--mono);font-size:.72rem;padding:.25rem .4rem;border:1px solid var(--line);border-radius:6px;
-  background:var(--bg);color:var(--muted)}
-.sbtn-del{font:inherit;font-size:.8rem;padding:.4rem .8rem;border:1px solid var(--line);border-radius:8px;flex:0 0 auto;
+/* share: manager list */
+.share-list{display:flex;flex-direction:column;gap:.45rem;max-height:56dvh;overflow-y:auto;margin-top:.2rem}
+.share-item{display:flex;align-items:center;gap:.7rem;padding:.6rem .7rem;border:1px solid var(--line);border-radius:10px}
+.share-item-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:.2rem}
+.share-item-name{font-size:.9rem;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.share-item-meta{font-family:var(--mono);font-size:.72rem;color:var(--muted);display:flex;align-items:center;gap:.35rem}
+.share-chip{padding:.06rem .45rem;border-radius:20px;background:var(--panel-2);color:var(--muted);font-size:.66rem;letter-spacing:.03em;text-transform:uppercase}
+.share-chip.gated{background:var(--accent-soft);color:var(--accent)}
+.share-dot{opacity:.5}
+.share-item-acts{flex:0 0 auto;display:flex;align-items:center;gap:.35rem}
+.share-empty{display:flex;flex-direction:column;gap:.3rem;color:var(--muted);text-align:center;padding:1.8rem .5rem;font-size:.9rem}
+.share-empty-sub{font-size:.8rem;opacity:.85}
+.sbtn-del{font:inherit;font-size:.8rem;padding:.42rem .85rem;border:1px solid var(--line);border-radius:8px;flex:0 0 auto;
   background:none;color:var(--accent);cursor:pointer}
 .sbtn-del:hover{background:var(--accent);color:#fff;border-color:var(--accent)}
 /* move-to-folder picker: a folder tree with member counts + inline new folder */

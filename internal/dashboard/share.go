@@ -85,6 +85,7 @@ type shareRow struct {
 	Name    string
 	Link    string
 	To      string
+	Gated   bool
 	Expires string
 }
 
@@ -128,11 +129,14 @@ func (d *Dashboard) CreateShare(w http.ResponseWriter, r *http.Request) {
 		opError(w, "Pick an expiry for the link.")
 		return
 	}
-	// An optional recipient npub gates the share to that person; blank = a bearer
-	// link anyone can open.
+	// "A specific person" gates the share to one npub; "Anyone" is a bearer link.
 	npub := strings.TrimSpace(r.PostFormValue("npub"))
 	recipient, to := "", "Anyone with the link"
-	if npub != "" {
+	if r.PostFormValue("mode") == "npub" {
+		if npub == "" {
+			opError(w, "Enter the npub to share with, or choose “Anyone with the link”.")
+			return
+		}
 		prefix, val, err := nip19.Decode(npub)
 		if err != nil || prefix != "npub" {
 			opError(w, "That doesn't look like a valid npub.")
@@ -207,11 +211,11 @@ func (d *Dashboard) activeShareRows(owner string) []shareRow {
 		if !sh.Active(now) {
 			continue
 		}
-		to := "Anyone with the link"
+		to, gated := "Anyone", false
 		if sh.Recipient != "" {
-			to = "Restricted"
+			to, gated = "Restricted", true
 		}
-		rows = append(rows, shareRow{ID: sh.ID, Name: sh.Name, Link: d.shareLink(sh.ID), To: to, Expires: shareExpiryText(sh.Expiry)})
+		rows = append(rows, shareRow{ID: sh.ID, Name: sh.Name, Link: d.shareLink(sh.ID), To: to, Gated: gated, Expires: shareExpiryText(sh.Expiry)})
 	}
 	return rows
 }
