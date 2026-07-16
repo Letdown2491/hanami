@@ -43,19 +43,35 @@ CREATE TABLE IF NOT EXISTS shares (
   recipient TEXT    NOT NULL DEFAULT '',
   expiry    INTEGER NOT NULL DEFAULT 0,
   created   INTEGER NOT NULL DEFAULT 0,
-  revoked   INTEGER NOT NULL DEFAULT 0
+  revoked   INTEGER NOT NULL DEFAULT 0,
+  files     TEXT    NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_shares_owner ON shares(owner);
 `
 
-// Share is one share link's record.
+// ShareFile is one file in a folder share's captured bundle. Public files carry
+// no Key/IV (served as-is); private files carry the decryption key + iv captured
+// at creation, so /s/<id>/f/<sha> can decrypt-and-serve without the owner online.
+type ShareFile struct {
+	SHA     string   `json:"sha"`
+	Name    string   `json:"name"`
+	Mime    string   `json:"mime"`
+	Servers []string `json:"servers,omitempty"`
+	Key     string   `json:"key,omitempty"` // base64; empty for a public file
+	IV      string   `json:"iv,omitempty"`  // base64
+	Public  bool     `json:"public"`
+}
+
+// Share is one share link's record. A share with a non-empty Files bundle is a
+// folder share (a browsable snapshot); otherwise it's a single private file
+// addressed by the top-level SHA/Key/IV.
 type Share struct {
 	ID      string   // unguessable; the bearer capability
 	Owner   string   // pubkey (hex) whose private file this is
-	SHA     string   // ciphertext hash (Blossom address)
+	SHA     string   // ciphertext hash (Blossom address); empty for a folder share
 	Key     string   // base64 AES-256 key, captured at creation
 	IV      string   // base64 GCM nonce
-	Name    string   // plaintext filename, for the recipient
+	Name    string   // plaintext filename (or folder name), for the recipient
 	Mime    string   // plaintext MIME type
 	Servers []string // placement hints for the ciphertext
 	// Recipient, when set (hex pubkey), gates the share: only that npub, after
@@ -64,7 +80,11 @@ type Share struct {
 	Expiry    int64 // unix seconds; 0 = never expires
 	Created   int64
 	Revoked   bool
+	Files     []ShareFile // non-empty => a folder share (snapshot bundle)
 }
+
+// IsFolder reports whether this share is a folder bundle rather than one file.
+func (s Share) IsFolder() bool { return len(s.Files) > 0 }
 
 // Expired reports whether the share is past its expiry as of now.
 func (s Share) Expired(now time.Time) bool {
@@ -98,6 +118,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("shares: schema: %w", err)
 	}
+	// Migrate a pre-folder-share table: add the bundle column if missing. A fresh
+	// table already has it (from schema), so a "duplicate column" error here is the
+	// expected no-op; any real query against `files` would fail loudly later.
+	_, _ = db.Exec(`ALTER TABLE shares ADD COLUMN files TEXT NOT NULL DEFAULT '[]'`)
 	return &Store{db: db}, nil
 }
 
@@ -121,26 +145,28 @@ func (s *Store) Create(sh Share) (*Share, error) {
 	}
 	sh.ID = id
 	servers, _ := json.Marshal(sh.Servers)
+	files, _ := json.Marshal(sh.Files)
 	_, err = s.db.Exec(
-		`INSERT INTO shares(id,owner,sha,enc_key,iv,name,mime,servers,recipient,expiry,created,revoked)
-		 VALUES(?,?,?,?,?,?,?,?,?,?,?,0)`,
-		sh.ID, sh.Owner, sh.SHA, sh.Key, sh.IV, sh.Name, sh.Mime, string(servers), sh.Recipient, sh.Expiry, sh.Created)
+		`INSERT INTO shares(id,owner,sha,enc_key,iv,name,mime,servers,recipient,expiry,created,revoked,files)
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?)`,
+		sh.ID, sh.Owner, sh.SHA, sh.Key, sh.IV, sh.Name, sh.Mime, string(servers), sh.Recipient, sh.Expiry, sh.Created, string(files))
 	if err != nil {
 		return nil, err
 	}
 	return &sh, nil
 }
 
-const selectCols = `id,owner,sha,enc_key,iv,name,mime,servers,recipient,expiry,created,revoked`
+const selectCols = `id,owner,sha,enc_key,iv,name,mime,servers,recipient,expiry,created,revoked,files`
 
 func scanShare(sc interface{ Scan(...any) error }) (Share, error) {
 	var sh Share
-	var servers string
+	var servers, files string
 	var revoked int
-	if err := sc.Scan(&sh.ID, &sh.Owner, &sh.SHA, &sh.Key, &sh.IV, &sh.Name, &sh.Mime, &servers, &sh.Recipient, &sh.Expiry, &sh.Created, &revoked); err != nil {
+	if err := sc.Scan(&sh.ID, &sh.Owner, &sh.SHA, &sh.Key, &sh.IV, &sh.Name, &sh.Mime, &servers, &sh.Recipient, &sh.Expiry, &sh.Created, &revoked, &files); err != nil {
 		return sh, err
 	}
 	_ = json.Unmarshal([]byte(servers), &sh.Servers)
+	_ = json.Unmarshal([]byte(files), &sh.Files)
 	sh.Revoked = revoked != 0
 	return sh, nil
 }

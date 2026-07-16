@@ -105,6 +105,7 @@ type Dashboard struct {
 	shareCreated      *template.Template
 	sharesPage        *template.Template
 	shareView         *template.Template
+	shareFolderView   *template.Template
 	shareGone         *template.Template
 	shareAuth         *template.Template
 
@@ -169,6 +170,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		shareCreated:      template.Must(template.New("sharemade").Parse(shareCreatedHTML)),
 		sharesPage:        template.Must(template.New("shares").Funcs(iconFuncs).Parse(sharesPageHTML)),
 		shareView:         template.Must(template.New("shareview").Parse(shareViewHTML)),
+		shareFolderView:   template.Must(template.New("sharefolderview").Parse(shareFolderViewHTML)),
 		shareGone:         template.Must(template.New("sharegone").Parse(shareGoneHTML)),
 		shareAuth:         template.Must(template.New("shareauth").Parse(shareAuthHTML)),
 		cache:             map[string]hydrateEntry{},
@@ -541,6 +543,7 @@ type fileItem struct {
 	MoveFolderHref   string // /folder/move?path=<this folder>… ; folders only
 	RenameFolderHref string // /folder/rename?path=<this folder>… ; folders only
 	DownloadZipHref  string // /app/folder-zip?path=<this folder> ; folders with public files only
+	ShareFolderHref  string // /folder/share?path=<this folder> ; folders, when sharing is on
 	Back             string // current view URL, for folder delete's redirect
 
 	bytes    int64 // raw size, for sorting
@@ -1118,6 +1121,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 				MoveFolderHref:   opHref("/folder/move", "", f.Path, backURI),
 				RenameFolderHref: opHref("/folder/rename", "", f.Path, backURI),
 				DownloadZipHref:  folderZipHref(f),
+				ShareFolderHref:  d.folderShareHref(f.Path, canWrite),
 				Back:             backURI,
 			})
 		}
@@ -1680,6 +1684,8 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/thumb", d.authed(d.Thumb))
 	mux.HandleFunc("/thumb-put", d.authed(d.ThumbPut))
 	mux.HandleFunc("/share", d.authed(d.Share))
+	mux.HandleFunc("/folder/share", d.authed(d.ShareFolder))
+	mux.HandleFunc("/app/folder-share", d.authed(d.CreateFolderShare))
 	mux.HandleFunc("/app/share", d.authed(d.CreateShare))
 	mux.HandleFunc("/app/share-revoke", d.authed(d.RevokeShare))
 	mux.HandleFunc("/shares", d.authed(d.ManageShares))

@@ -7,6 +7,13 @@ All notable changes to hanami are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **Folder shares**: share a whole folder as one link. At creation hanami
+  snapshots the folder's subtree (every public and private file under it,
+  capturing private decryption keys while you're signed in) under one
+  expiry/revoke/npub policy. The link is a read-only browsable page; each file is
+  served at `/s/<id>/f/<sha>` (public proxied, private decrypted on the way out).
+  Snapshot, not live: files added later need a re-share. "Share…" is on the
+  folder menu.
 - **Sharing settings**: a new Settings → Sharing pane. Owner controls (live +
   persisted in `instance.json`): whether public files are fetchable by hash
   without signing in (`allow_public_reads`, now a runtime toggle on the

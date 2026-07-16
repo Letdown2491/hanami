@@ -9,9 +9,9 @@ const shareDialogHTML = `
 <a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
 <div class="modal-card modal-sm" role="dialog" aria-modal="true">
   <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
-  <h2 class="modal-title">Share <em>{{.Name}}</em></h2>
-  <form class="modal-form" action="/app/share" method="post" h-post h-target="#modal" h-swap="inner">
-    <input type="hidden" name="sha" value="{{.Sha}}">
+  <h2 class="modal-title">Share <em>{{.Title}}</em></h2>
+  <form class="modal-form" action="{{.Action}}" method="post" h-post h-target="#modal" h-swap="inner">
+    <input type="hidden" name="{{.TargetName}}" value="{{.TargetValue}}">
     <input type="hidden" name="back" value="{{.Back}}">
     <div class="modal-lbl">Who can access</div>
     <div class="share-mode">
@@ -23,7 +23,7 @@ const shareDialogHTML = `
     </div>
     <label class="modal-lbl" for="sh-exp">Link expires</label>
     <select id="sh-exp" class="modal-input" name="expiry">{{$e := .DefaultExp}}{{range .Options}}<option value="{{.Value}}"{{if eq .Value $e}} selected{{end}}>{{.Label}}</option>{{end}}</select>
-    <div class="modal-note">Your server decrypts and serves the file, so the link works only while your instance is online, and stops the moment it expires or you revoke it.</div>
+    <div class="modal-note">{{.Note}} The link works only while your instance is online, and stops the moment it expires or you revoke it.</div>
     <div class="modal-actions">
       <a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Cancel</a>
       <button class="btn-go" type="submit">Create link</button>
@@ -68,7 +68,7 @@ var sharesPageHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBl
           <thead><tr><th>File</th><th>Who can access</th><th>Expires</th><th>Created</th><th class="act"></th></tr></thead>
           <tbody>
           {{range .Shares}}<tr>
-            <td class="share-c-name"><span class="nm"><span class="share-ic k-{{.Kind}}">{{if eq .Kind "image"}}<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.6" cy="6.4" r="1.1"/><path d="M2.6 11.4 6 8.6l2.4 2 2.2-1.7 2.8 2.6"/></svg>{{else if eq .Kind "video"}}<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3.5" width="12" height="9" rx="1.6"/><path d="M6.6 6.1v3.8l3.2-1.9z"/></svg>{{else if eq .Kind "audio"}}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 10.2V3.8l6-1.3v6.4"/><circle cx="4.5" cy="10.6" r="1.5"/><circle cx="10.5" cy="8.9" r="1.5"/></svg>{{else}}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.6h5l3 3v9.8H4z"/><path d="M9 1.6v3h3"/><path d="M6 8.4h4M6 10.6h4"/></svg>{{end}}</span><span class="nm-t">{{.Name}}</span></span></td>
+            <td class="share-c-name"><span class="nm"><span class="share-ic k-{{.Kind}}">` + kindGlyphSVG + `</span><span class="nm-t">{{.Name}}</span></span></td>
             <td><span class="share-aud{{if .Gated}} gated{{end}}">{{if .Gated}}<img class="share-av" src="/avatar?pk={{.RecipientPK}}" width="20" height="20" alt="" loading="lazy">{{else}}<svg class="aud-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.4 9.6 9.6 6.4"/><path d="M7.1 4.6 8.3 3.4a2.6 2.6 0 0 1 3.7 3.7l-1.2 1.2"/><path d="M8.9 11.4 7.7 12.6a2.6 2.6 0 0 1-3.7-3.7l1.2-1.2"/></svg>{{end}}<span class="share-aud-t">{{.Audience}}</span></span></td>
             <td class="share-c-exp{{if .Soon}} share-soon{{end}}">{{.Expires}}</td>
             <td class="share-c-created">{{.Created}}</td>
@@ -94,8 +94,36 @@ var sharesPageHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBl
 </div>
 ` + helmFoot
 
+// kindGlyphSVG is a clean per-file-type glyph (no text), keyed on the current
+// context's .Kind. Reused wherever a share renders a file row.
+const kindGlyphSVG = `{{if eq .Kind "folder"}}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.8 4.4h4l1.3 1.5h7.1v6.7a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1z"/></svg>{{else if eq .Kind "image"}}<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.6" cy="6.4" r="1.1"/><path d="M2.6 11.4 6 8.6l2.4 2 2.2-1.7 2.8 2.6"/></svg>{{else if eq .Kind "video"}}<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3.5" width="12" height="9" rx="1.6"/><path d="M6.6 6.1v3.8l3.2-1.9z"/></svg>{{else if eq .Kind "audio"}}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 10.2V3.8l6-1.3v6.4"/><circle cx="4.5" cy="10.6" r="1.5"/><circle cx="10.5" cy="8.9" r="1.5"/></svg>{{else}}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.6h5l3 3v9.8H4z"/><path d="M9 1.6v3h3"/><path d="M6 8.4h4M6 10.6h4"/></svg>{{end}}`
+
+// shareFolderViewHTML is the public landing for a folder share: a read-only list
+// of the bundled files, each a download link (private files decrypt on the way).
+var shareFolderViewHTML = htmlHead(styleCSS+shareExtraCSS) + `
+<div class="share-page"><div class="share-card share-folder">
+  <div class="share-mark">hanami<span class="seal">▪</span></div>
+  <h1 class="share-name">{{.Name}}</h1>
+  <div class="share-fine">{{.Count}} · shared via hanami</div>
+  <div class="sf-list">
+    {{range .Rows}}<a class="sf-row" href="{{.Raw}}" download="{{.Name}}"><span class="sf-ic k-{{.Kind}}">` + kindGlyphSVG + `</span><span class="sf-name">{{.Name}}</span><span class="sf-dl">Download</span></a>{{end}}
+  </div>
+  <div class="share-fine">{{.Expires}}</div>
+</div></div>
+</body></html>`
+
 // shareExtraCSS styles the standalone public share pages (on top of styleCSS).
 const shareExtraCSS = `
+.share-folder{max-width:560px}
+.sf-list{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.sf-row{display:flex;align-items:center;gap:.7rem;padding:.62rem .8rem;border-top:1px solid var(--line);color:var(--text)}
+.sf-row:first-child{border-top:none}
+.sf-row:hover{background:var(--panel-2);text-decoration:none}
+.sf-ic{width:20px;height:24px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.sf-ic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}
+.sf-ic.k-image,.sf-ic.k-audio{color:var(--good)} .sf-ic.k-video{color:var(--accent)}
+.sf-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.92rem}
+.sf-dl{flex:0 0 auto;font-size:.75rem;color:var(--accent);font-family:var(--mono)}
 .share-page{min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:1.5rem}
 .share-card{width:100%;max-width:640px;display:flex;flex-direction:column;gap:1rem;padding:1.6rem;
   background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:0 24px 60px -28px rgba(0,0,0,.45)}

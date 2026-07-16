@@ -77,8 +77,11 @@ func shareExpiryText(expiry int64) string {
 type shareOption struct{ Value, Label string }
 
 type shareDialogData struct {
-	Sha         string
-	Name        string
+	Action      string // form action: /app/share (file) or /app/folder-share (folder)
+	TargetName  string // hidden field name: "sha" or "path"
+	TargetValue string // the sha or folder path
+	Title       string // display name in the heading
+	Note        string // a subtitle describing what's being shared
 	Options     []shareOption
 	DefaultMode string // "anyone" | "npub", pre-selects the recipient picker
 	DefaultExp  string // preset value pre-selected in the expiry <select>
@@ -136,8 +139,11 @@ func (d *Dashboard) Share(w http.ResponseWriter, r *http.Request) {
 	prefs := readPrefs(r)
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.shareDialog.Execute(w, shareDialogData{
-		Sha:         sha,
-		Name:        entry.Name,
+		Action:      "/app/share",
+		TargetName:  "sha",
+		TargetValue: sha,
+		Title:       entry.Name,
+		Note:        "Your server decrypts and serves this file on demand.",
 		Options:     shareExpiryOptionList(),
 		DefaultMode: prefs.ShareMode,
 		DefaultExp:  prefs.ShareExp,
@@ -163,24 +169,10 @@ func (d *Dashboard) CreateShare(w http.ResponseWriter, r *http.Request) {
 		opError(w, "Pick an expiry for the link.")
 		return
 	}
-	// "A specific person" gates the share to one npub; "Anyone" is a bearer link.
-	npub := strings.TrimSpace(r.PostFormValue("npub"))
-	recipient, to := "", "Anyone with the link"
-	if r.PostFormValue("mode") == "npub" {
-		if npub == "" {
-			opError(w, "Enter the npub to share with, or choose “Anyone with the link”.")
-			return
-		}
-		prefix, val, err := nip19.Decode(npub)
-		if err != nil || prefix != "npub" {
-			opError(w, "That doesn't look like a valid npub.")
-			return
-		}
-		recipient, _ = val.(string)
-		to = "Only " + shortNpub(npub)
-		// Warm the recipient's profile now (via their NIP-65 relays) so their name
-		// and avatar are usually resolved by the time the owner opens Shared links.
-		d.profileForPubkey(recipient)
+	recipient, to, errMsg := d.shareRecipientFromForm(r)
+	if errMsg != "" {
+		opError(w, errMsg)
+		return
 	}
 	_, priv, _ := d.cachedView(r.Context(), sess)
 	entry := findPrivateEntry(priv, sha)
@@ -273,6 +265,9 @@ func (d *Dashboard) activeShareRows(owner string) []shareRow {
 			created = humanAgo(time.Since(time.Unix(sh.Created, 0)))
 		}
 		kind, ext := kindAndExt(sh.Mime, sh.Name)
+		if sh.IsFolder() {
+			kind, ext = "folder", ""
+		}
 		rows = append(rows, shareRow{
 			ID:          sh.ID,
 			Name:        sh.Name,
@@ -309,6 +304,28 @@ func (d *Dashboard) recipientsPending(owner string) bool {
 	return false
 }
 
+// shareRecipientFromForm reads the recipient picker: "anyone" is a bearer link
+// (recipient ""), "npub" gates the share to one pubkey. Returns the hex recipient,
+// a human "to" label, and a non-empty error message on bad input.
+func (d *Dashboard) shareRecipientFromForm(r *http.Request) (recipient, to, errMsg string) {
+	if r.PostFormValue("mode") != "npub" {
+		return "", "Anyone with the link", ""
+	}
+	npub := strings.TrimSpace(r.PostFormValue("npub"))
+	if npub == "" {
+		return "", "", "Enter the npub to share with, or choose “Anyone with the link”."
+	}
+	prefix, val, err := nip19.Decode(npub)
+	if err != nil || prefix != "npub" {
+		return "", "", "That doesn't look like a valid npub."
+	}
+	pk, _ := val.(string)
+	// Warm the recipient's profile now (via their NIP-65 relays) so their name and
+	// avatar are usually resolved by the time the owner opens Shared links.
+	d.profileForPubkey(pk)
+	return pk, "Only " + shortNpub(npub), ""
+}
+
 // isShareRecipient reports whether pk is the recipient of one of owner's active
 // shares. Gates /avatar?pk= so it only resolves avatars the owner already shared
 // to, never arbitrary keys.
@@ -333,6 +350,11 @@ func (d *Dashboard) shareLink(id string) string {
 // /s/<id>/raw (the decrypted bytes). No session, the link's id is the capability.
 func (d *Dashboard) ShareRoute(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/s/")
+	// A folder share serves each file at /s/<id>/f/<sha>[/raw].
+	if id, after, ok := strings.Cut(rest, "/f/"); ok {
+		d.shareFile(w, r, id, strings.TrimSuffix(after, "/raw"))
+		return
+	}
 	if id, ok := strings.CutSuffix(rest, "/raw"); ok {
 		d.shareRaw(w, r, id)
 		return
@@ -360,6 +382,10 @@ func (d *Dashboard) shareLanding(w http.ResponseWriter, r *http.Request, id stri
 	// the recipient.
 	if !d.shareViewerOK(r, sh.Recipient) {
 		_ = d.shareAuth.Execute(w, struct{ ID, Theme, Err string }{ID: id, Theme: themeAttr(r), Err: r.URL.Query().Get("e")})
+		return
+	}
+	if sh.IsFolder() {
+		d.shareFolderLanding(w, r, id, sh)
 		return
 	}
 	_ = d.shareView.Execute(w, struct {
