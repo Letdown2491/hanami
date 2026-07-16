@@ -65,17 +65,18 @@ var sharesPageHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBl
         <div class="pane-sub">{{if .Shares}}{{.Count}} active link{{if ne .Count 1}}s{{end}}. {{end}}Each one decrypts and serves through this server, so revoking it or letting it expire cuts off access.</div>
         {{if .Shares}}
         <div class="scard share-list2">
+          <div class="share-head">
+            <span>File</span>
+            <span>Who can access</span>
+            <span>Expires</span>
+            <span>Created</span>
+            <span></span>
+          </div>
           {{range .Shares}}<div class="share-r">
-            <div class="share-r-main">
-              <div class="share-r-name">{{.Name}}</div>
-              <div class="share-r-meta">
-                <span class="share-aud{{if .Gated}} gated{{end}}">{{if .Gated}}<svg class="aud-i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.4" r="2.6"/><path d="M2.7 13.4a5.3 5.3 0 0 1 10.6 0"/></svg>{{else}}<svg class="aud-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.4 9.6 9.6 6.4"/><path d="M7.1 4.6 8.3 3.4a2.6 2.6 0 0 1 3.7 3.7l-1.2 1.2"/><path d="M8.9 11.4 7.7 12.6a2.6 2.6 0 0 1-3.7-3.7l1.2-1.2"/></svg>{{end}}{{.Audience}}</span>
-                <span class="share-r-sep">·</span>
-                <span class="{{if .Soon}}share-soon{{end}}">{{.Expires}}</span>
-                <span class="share-r-sep">·</span>
-                <span class="share-r-created">created {{.Created}}</span>
-              </div>
-            </div>
+            <div class="share-c-name">{{.Name}}</div>
+            <div class="share-aud{{if .Gated}} gated{{end}}">{{if .Gated}}<svg class="aud-i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.4" r="2.6"/><path d="M2.7 13.4a5.3 5.3 0 0 1 10.6 0"/></svg>{{else}}<svg class="aud-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.4 9.6 9.6 6.4"/><path d="M7.1 4.6 8.3 3.4a2.6 2.6 0 0 1 3.7 3.7l-1.2 1.2"/><path d="M8.9 11.4 7.7 12.6a2.6 2.6 0 0 1-3.7-3.7l1.2-1.2"/></svg>{{end}}<span class="share-aud-t">{{.Audience}}</span></div>
+            <div class="share-c-exp{{if .Soon}} share-soon{{end}}">{{.Expires}}</div>
+            <div class="share-c-created">{{.Created}}</div>
             <div class="share-r-acts">
               <button type="button" class="sbtn-copy" data-copy="#sl-{{.ID}}">Copy link</button>
               <form method="post" action="/app/share-revoke" h-post><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="/shares"><button class="sbtn-del" type="submit">Revoke</button></form>

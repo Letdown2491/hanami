@@ -403,20 +403,25 @@ label.xfer-row:hover{background:var(--panel-2)}
 .sbtn-del{font:inherit;font-size:.8rem;padding:.42rem .85rem;border:1px solid var(--line);border-radius:8px;flex:0 0 auto;
   background:none;color:var(--accent);cursor:pointer}
 .sbtn-del:hover{background:var(--accent);color:#fff;border-color:var(--accent)}
-/* Shared-links PAGE (/shares): full-width list of two-line records, one per link. */
+/* Shared-links PAGE (/shares): a full-width list where each link's facts spread
+   across columns (file · access · expires · created · actions) so the row uses
+   the width instead of clustering left with the buttons pinned far right. */
 .share-list2{display:flex;flex-direction:column;padding:0}
-.share-r{display:flex;align-items:center;gap:1rem;padding:.8rem 1.05rem;border-top:1px solid var(--line)}
-.share-r:first-child{border-top:none}
-.share-r-main{flex:1 1 auto;min-width:0}
-.share-r-name{font-size:.94rem;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.share-r-meta{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;margin-top:.25rem;font-family:var(--mono);font-size:.73rem;color:var(--muted)}
-.share-aud{display:inline-flex;align-items:center;gap:.3rem;color:var(--muted)}
+.share-head,.share-r{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(0,1.7fr) minmax(0,1fr) minmax(0,1fr) auto;
+  align-items:center;gap:1.1rem;padding:.7rem 1.1rem}
+.share-head{font-size:.7rem;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);opacity:.7;
+  border-bottom:1px solid var(--line);padding-top:.6rem;padding-bottom:.6rem}
+.share-r{border-top:1px solid var(--line)}
+.share-head+.share-r{border-top:none}
+.share-c-name{font-size:.94rem;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.share-aud{display:flex;align-items:center;gap:.35rem;min-width:0;font-family:var(--mono);font-size:.76rem;color:var(--muted)}
 .share-aud.gated{color:var(--accent)}
-.aud-i{width:12px;height:12px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
-.share-r-sep{opacity:.4}
+.share-aud-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aud-i{width:13px;height:13px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.share-c-exp,.share-c-created{font-family:var(--mono);font-size:.76rem;color:var(--muted);white-space:nowrap}
+.share-c-created{opacity:.8}
 .share-soon{color:var(--warn)}
-.share-r-created{opacity:.85}
-.share-r-acts{flex:0 0 auto;display:flex;align-items:center;gap:.45rem}
+.share-r-acts{display:flex;align-items:center;gap:.45rem;justify-content:flex-end}
 .share-empty-page{display:flex;flex-direction:column;align-items:center;gap:.55rem;padding:3rem 1rem 3.4rem;text-align:center}
 .share-empty-page .empty-mark{opacity:.5}
 .share-empty-page .empty-sub{max-width:34ch}
