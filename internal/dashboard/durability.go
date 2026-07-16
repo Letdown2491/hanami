@@ -85,7 +85,14 @@ func (d *Dashboard) loadDurabilityPrefs() {
 func (d *Dashboard) persistDurability() {
 	iv := d.scrubIntervalMin()
 	b, _ := json.Marshal(durabilityPrefs{RedundancyTarget: d.redundancyTarget(), ScrubIntervalMin: &iv})
-	_ = os.WriteFile(d.durabilityPrefsPath(), b, 0o600)
+	// Atomic write: a crash mid-write must not truncate the file (which would
+	// silently revert the runtime overrides to config defaults on next load).
+	p := d.durabilityPrefsPath()
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, p)
 }
 
 // Durability makes blob loss visible: every file is bucketed by how many live

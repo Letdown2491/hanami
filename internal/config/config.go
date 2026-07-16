@@ -73,7 +73,7 @@ func Load(path string) (*Config, error) {
 
 	// The whitelist is mutable + persisted; config seeds it on first run. Opening
 	// also validates the configured owner_npub and members npubs.
-	mstore, err := members.Open(filepath.Join(cfg.DataDir, "members.json"), cfg.OwnerNpub, cfg.Members)
+	mstore, err := members.Open(filepath.Join(cfg.DataDir, "members.db"), cfg.OwnerNpub, cfg.Members)
 	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}

@@ -1,6 +1,7 @@
 package members_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -20,7 +21,7 @@ func newNpub(t *testing.T) (pk, np string) {
 func TestOpenSeedsAndPersists(t *testing.T) {
 	ownerPK, ownerNpub := newNpub(t)
 	memberPK, memberNpub := newNpub(t)
-	path := filepath.Join(t.TempDir(), "members.json")
+	path := filepath.Join(t.TempDir(), "members.db")
 
 	s, err := members.Open(path, ownerNpub, []string{memberNpub})
 	if err != nil {
@@ -52,7 +53,7 @@ func TestOpenSeedsAndPersists(t *testing.T) {
 
 func TestSetQuotaPersists(t *testing.T) {
 	ownerPK, ownerNpub := newNpub(t)
-	path := filepath.Join(t.TempDir(), "members.json")
+	path := filepath.Join(t.TempDir(), "members.db")
 	s, err := members.Open(path, ownerNpub, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +102,7 @@ func TestSetQuotaPersists(t *testing.T) {
 
 func TestAddRemoveOwnerProtected(t *testing.T) {
 	ownerPK, ownerNpub := newNpub(t)
-	path := filepath.Join(t.TempDir(), "members.json")
+	path := filepath.Join(t.TempDir(), "members.db")
 	s, err := members.Open(path, ownerNpub, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -138,5 +139,43 @@ func TestAddRemoveOwnerProtected(t *testing.T) {
 	s2, _ := members.Open(path, ownerNpub, nil)
 	if s2.IsMember(addPK) {
 		t.Error("removal should persist")
+	}
+}
+
+// A pre-SQLite members.json (a whitelist built in the UI) is imported on first
+// open of the .db store, non-destructively, and survives a reopen.
+func TestImportsLegacyJSON(t *testing.T) {
+	dir := t.TempDir()
+	ownerPK, ownerNpub := newNpub(t)
+	memberPK, memberNpub := newNpub(t)
+
+	legacy := filepath.Join(dir, "members.json")
+	data := `[{"pubkey":"` + memberPK + `","npub":"` + memberNpub + `","added":100}]`
+	if err := os.WriteFile(legacy, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := members.Open(filepath.Join(dir, "members.db"), ownerNpub, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.IsMember(memberPK) {
+		t.Error("legacy member should be imported into the SQLite store")
+	}
+	if !s.IsOwner(ownerPK) {
+		t.Error("owner should be re-derived from config")
+	}
+	if _, err := os.Stat(legacy); err != nil {
+		t.Error("legacy members.json should be left in place (non-destructive)")
+	}
+
+	// Reopen: members.db now exists, so the legacy file is not re-imported and the
+	// member persists from the DB.
+	s2, err := members.Open(filepath.Join(dir, "members.db"), ownerNpub, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s2.IsMember(memberPK) {
+		t.Error("member should persist in the SQLite store across reopen")
 	}
 }

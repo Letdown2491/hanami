@@ -1,24 +1,42 @@
 // Package members holds hanami's whitelist of npubs allowed to use the instance:
 // mutable, persisted, and shared by the dashboard and the Blossom server (the
 // server consults it through the *config.Config that embeds it). Seeded from
-// config on first run; after that members.json is authoritative and the owner
+// config on first run; after that the store is authoritative and the owner
 // manages the list from the admin UI. The owner is always present, is re-derived
 // from config every startup, and cannot be removed.
+//
+// Backed by SQLite (the same pure-Go modernc driver as the blob index and share
+// store). The whitelist is kept as an in-memory map for the hot IsMember auth
+// path; the DB is the durable copy, updated per mutation. A legacy members.json
+// is imported on first open.
 package members
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/nbd-wtf/go-nostr/nip19"
+
+	_ "modernc.org/sqlite" // registers the pure-Go "sqlite" driver
 )
 
-// Member is one whitelisted npub.
+const schema = `
+CREATE TABLE IF NOT EXISTS members (
+  pubkey TEXT PRIMARY KEY,
+  npub   TEXT    NOT NULL,
+  quota  INTEGER NOT NULL DEFAULT 0,
+  added  INTEGER NOT NULL DEFAULT 0
+);`
+
+// Member is one whitelisted npub. Owner is runtime-derived from config each
+// startup (never persisted), so a config change always wins.
 type Member struct {
 	Pubkey string `json:"pubkey"`          // hex
 	Npub   string `json:"npub"`            // bech32
@@ -30,9 +48,9 @@ type Member struct {
 // Store is the mutable, persisted whitelist.
 type Store struct {
 	mu      sync.RWMutex
-	byPK    map[string]*Member
+	db      *sql.DB
+	byPK    map[string]*Member // in-memory working copy (hot IsMember path)
 	ownerPK string
-	path    string // "" disables persistence (tests)
 }
 
 func decodeNpub(npub string) (string, error) {
@@ -44,46 +62,90 @@ func decodeNpub(npub string) (string, error) {
 	return pk, nil
 }
 
-// Open loads the whitelist from path, or seeds it from ownerNpub + seedNpubs on
-// first run. ownerNpub may be "" (no owner set yet). A malformed seed npub is a
-// fatal error. path "" disables persistence.
+// Open readies the whitelist DB at path (":memory:" semantics for path ""),
+// seeding from a legacy members.json or config's seedNpubs on first run and
+// re-deriving the owner from ownerNpub. A malformed npub is fatal.
 func Open(path, ownerNpub string, seedNpubs []string) (*Store, error) {
-	s := &Store{byPK: map[string]*Member{}, path: path}
-	loaded, err := s.load()
+	dsn := path
+	preExisted := false
+	if path == "" {
+		dsn = ":memory:"
+	} else {
+		if _, err := os.Stat(path); err == nil {
+			preExisted = true
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return nil, err
+		}
+	}
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
-	if !loaded {
-		for _, np := range seedNpubs {
-			pk, err := decodeNpub(np)
-			if err != nil {
-				return nil, err
-			}
-			if s.byPK[pk] == nil {
-				s.byPK[pk] = &Member{Pubkey: pk, Npub: np, Added: time.Now().Unix()}
+	db.SetMaxOpenConns(1)
+	for _, pragma := range []string{"PRAGMA journal_mode=WAL", "PRAGMA busy_timeout=5000", "PRAGMA synchronous=NORMAL"} {
+		if _, err := db.Exec(pragma); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("members: %s: %w", pragma, err)
+		}
+	}
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("members: schema: %w", err)
+	}
+	s := &Store{db: db, byPK: map[string]*Member{}}
+	if err := s.loadAll(); err != nil {
+		db.Close()
+		return nil, err
+	}
+
+	// First run (no DB yet): import a legacy members.json if present (preserves a
+	// whitelist built in the UI before the SQLite switch), else seed from config.
+	if !preExisted {
+		imported, err := s.importLegacy(legacyJSONPath(path))
+		if err != nil {
+			db.Close()
+			return nil, err
+		}
+		if !imported {
+			for _, np := range seedNpubs {
+				pk, err := decodeNpub(np)
+				if err != nil {
+					db.Close()
+					return nil, err
+				}
+				if s.byPK[pk] == nil {
+					if err := s.putLocked(&Member{Pubkey: pk, Npub: np, Added: time.Now().Unix()}); err != nil {
+						db.Close()
+						return nil, err
+					}
+				}
 			}
 		}
 	}
+
 	// The owner is config-driven and re-derived every startup: ensure it's present
 	// and the sole Owner.
 	if ownerNpub != "" {
 		pk, err := decodeNpub(ownerNpub)
 		if err != nil {
+			db.Close()
 			return nil, err
 		}
 		s.ownerPK = pk
 		if s.byPK[pk] == nil {
-			s.byPK[pk] = &Member{Pubkey: pk, Npub: ownerNpub, Added: time.Now().Unix()}
+			if err := s.putLocked(&Member{Pubkey: pk, Npub: ownerNpub, Added: time.Now().Unix()}); err != nil {
+				db.Close()
+				return nil, err
+			}
 		}
 		s.byPK[pk].Owner = true
 	}
-	if !loaded {
-		if err := s.save(); err != nil {
-			return nil, err
-		}
-	}
 	return s, nil
 }
+
+// Close releases the database.
+func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) IsMember(pk string) bool {
 	s.mu.RLock()
@@ -142,9 +204,7 @@ func (s *Store) Add(npub string) (Member, error) {
 		return Member{}, fmt.Errorf("already a member")
 	}
 	m := &Member{Pubkey: pk, Npub: npub, Added: time.Now().Unix()}
-	s.byPK[pk] = m
-	if err := s.save(); err != nil {
-		delete(s.byPK, pk)
+	if err := s.putLocked(m); err != nil {
 		return Member{}, err
 	}
 	return *m, nil
@@ -162,8 +222,11 @@ func (s *Store) Remove(pk string) error {
 	if m.Owner {
 		return fmt.Errorf("the owner can't be removed")
 	}
+	if _, err := s.db.Exec(`DELETE FROM members WHERE pubkey=?`, pk); err != nil {
+		return err
+	}
 	delete(s.byPK, pk)
-	return s.save()
+	return nil
 }
 
 // SetQuota sets a member's byte quota (0 = unlimited). Unknown pubkey is a no-op.
@@ -177,8 +240,11 @@ func (s *Store) SetQuota(pk string, quota int64) error {
 	if quota < 0 {
 		quota = 0
 	}
+	if _, err := s.db.Exec(`UPDATE members SET quota=? WHERE pubkey=?`, quota, pk); err != nil {
+		return err
+	}
 	m.Quota = quota
-	return s.save()
+	return nil
 }
 
 // Quota returns a member's byte quota (0 = unlimited).
@@ -191,11 +257,50 @@ func (s *Store) Quota(pk string) int64 {
 	return 0
 }
 
-func (s *Store) load() (bool, error) {
-	if s.path == "" {
+// loadAll reads the DB into the in-memory map (Owner stays false, re-derived).
+func (s *Store) loadAll() error {
+	rows, err := s.db.Query(`SELECT pubkey,npub,quota,added FROM members`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		m := &Member{}
+		if err := rows.Scan(&m.Pubkey, &m.Npub, &m.Quota, &m.Added); err != nil {
+			return err
+		}
+		s.byPK[m.Pubkey] = m
+	}
+	return rows.Err()
+}
+
+// putLocked inserts m into the DB and the map. The caller holds the lock (or is
+// Open, before the store is shared).
+func (s *Store) putLocked(m *Member) error {
+	if _, err := s.db.Exec(`INSERT OR REPLACE INTO members(pubkey,npub,quota,added) VALUES(?,?,?,?)`,
+		m.Pubkey, m.Npub, m.Quota, m.Added); err != nil {
+		return err
+	}
+	s.byPK[m.Pubkey] = m
+	return nil
+}
+
+// legacyJSONPath is the pre-SQLite members.json alongside the DB (for migration).
+func legacyJSONPath(dbPath string) string {
+	if dbPath == "" {
+		return ""
+	}
+	return strings.TrimSuffix(dbPath, ".db") + ".json"
+}
+
+// importLegacy loads a legacy members.json (if present) into the store, so a
+// whitelist built before the SQLite switch survives. Non-destructive: the JSON
+// file is left in place. Owner flags in it are ignored (re-derived from config).
+func (s *Store) importLegacy(path string) (bool, error) {
+	if path == "" {
 		return false, nil
 	}
-	data, err := os.ReadFile(s.path)
+	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return false, nil
 	}
@@ -204,35 +309,16 @@ func (s *Store) load() (bool, error) {
 	}
 	var list []Member
 	if err := json.Unmarshal(data, &list); err != nil {
-		return false, err
+		return false, fmt.Errorf("members: legacy members.json: %w", err)
 	}
 	for i := range list {
 		m := list[i]
-		m.Owner = false // ownership is re-derived from config
-		s.byPK[m.Pubkey] = &m
+		m.Owner = false
+		if s.byPK[m.Pubkey] == nil {
+			if err := s.putLocked(&m); err != nil {
+				return false, err
+			}
+		}
 	}
 	return true, nil
-}
-
-// save writes the whole set atomically. The caller holds the lock.
-func (s *Store) save() error {
-	if s.path == "" {
-		return nil
-	}
-	list := make([]Member, 0, len(s.byPK))
-	for _, m := range s.byPK {
-		list = append(list, *m)
-	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(list, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
 }
