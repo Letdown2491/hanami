@@ -406,6 +406,7 @@ label.xfer-row:hover{background:var(--panel-2)}
 /* Shared-links PAGE (/shares): reuses the library list-view <table class="list">
    so header + rows share one set of auto-aligned, full-width columns
    (File · Who can access · Expires · Created · actions). */
+.pane.pane-wide{max-width:none}
 .share-tbl{margin-top:.4rem}
 .share-tbl td{padding:.6rem}
 .share-c-name{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:22rem}
