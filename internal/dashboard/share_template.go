@@ -60,7 +60,7 @@ var sharesPageHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBl
   </div>
   <div class="split">
     <main class="main">
-      <div class="pane shares-pane">
+      <div class="pane">
         <h2 class="pane-title">Shared links</h2>
         <div class="pane-sub">{{if .Shares}}{{.Count}} active link{{if ne .Count 1}}s{{end}}. {{end}}Each one decrypts and serves through this server, so revoking it or letting it expire cuts off access.</div>
         {{if .Shares}}

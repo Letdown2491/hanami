@@ -403,10 +403,7 @@ label.xfer-row:hover{background:var(--panel-2)}
 .sbtn-del{font:inherit;font-size:.8rem;padding:.42rem .85rem;border:1px solid var(--line);border-radius:8px;flex:0 0 auto;
   background:none;color:var(--accent);cursor:pointer}
 .sbtn-del:hover{background:var(--accent);color:#fff;border-color:var(--accent)}
-/* Shared-links PAGE (/shares): a focused column of two-line records, one per
-   link. The .pane.shares-pane override wins over settings' wider .pane by
-   specificity (two classes), keeping rows tight instead of stretched. */
-.pane.shares-pane{max-width:720px}
+/* Shared-links PAGE (/shares): full-width list of two-line records, one per link. */
 .share-list2{display:flex;flex-direction:column;padding:0}
 .share-r{display:flex;align-items:center;gap:1rem;padding:.8rem 1.05rem;border-top:1px solid var(--line)}
 .share-r:first-child{border-top:none}
