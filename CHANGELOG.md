@@ -18,7 +18,9 @@ All notable changes to hanami are documented here. The format is based on
   your instance is online at a public URL. "Share…" on a private file's menu
   picks the recipient + expiry; a full-width "Shared links" page (in the account
   menu) lists every link as a table, file, audience, expiry, and age, and revokes
-  any of them.
+  any of them. Restricted links name the recipient by their kind:0 profile (name
+  + avatar, resolved via their own NIP-65 relays, no hardcoded indexer) instead of
+  a raw npub, with a per-file-type glyph on each row.
 
 ## [0.2.0] - 2026-07-15
 
