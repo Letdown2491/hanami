@@ -10,9 +10,11 @@ import (
 	"context"
 	"fmt"
 	"html/template"
+	"log"
 	"net/http"
 	"net/url"
 	"path"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,6 +37,7 @@ import (
 	"hanami/internal/privatelist"
 	"hanami/internal/servernames"
 	"hanami/internal/session"
+	"hanami/internal/shares"
 )
 
 //go:embed assets/helm.js
@@ -96,6 +99,11 @@ type Dashboard struct {
 	bulkCopy          *template.Template
 	bulkMove          *template.Template
 	bulkDownload      *template.Template
+	shareDialog       *template.Template
+	shareCreated      *template.Template
+	manageShares      *template.Template
+	shareView         *template.Template
+	shareGone         *template.Template
 
 	mu             sync.Mutex
 	cache          map[string]hydrateEntry // pubkey -> folders/private
@@ -122,6 +130,7 @@ type Dashboard struct {
 	scrubWake chan struct{} // pokes RunBackgroundScrub to re-read scrubMin after a settings change
 
 	signHub *browsersign.Hub // bridges NIP-07 browser signing to the Signer interface
+	shares  *shares.Store    // persisted share links (server-mediated, expiring/revocable)
 }
 
 // New builds a Dashboard. pool may be nil (folders/private fetch degrade to
@@ -149,6 +158,11 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		bulkCopy:          template.Must(template.New("bulkcopy").Parse(bulkCopyModalHTML)),
 		bulkMove:          template.Must(template.New("bulkmove").Parse(bulkMoveModalHTML)),
 		bulkDownload:      template.Must(template.New("bulkdl").Parse(bulkDownloadModalHTML)),
+		shareDialog:       template.Must(template.New("sharedlg").Parse(shareDialogHTML)),
+		shareCreated:      template.Must(template.New("sharemade").Parse(shareCreatedHTML)),
+		manageShares:      template.Must(template.New("shares").Parse(manageSharesHTML)),
+		shareView:         template.Must(template.New("shareview").Parse(shareViewHTML)),
+		shareGone:         template.Must(template.New("sharegone").Parse(shareGoneHTML)),
 		cache:             map[string]hydrateEntry{},
 		deletedFolders:    map[string]bool{},
 		repairSeen:        map[string]bool{},
@@ -165,6 +179,12 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 	d.redTarget.Store(int64(cfg.RedundancyTarget))
 	d.scrubMin.Store(int64(cfg.ScrubIntervalMin))
 	d.loadDurabilityPrefs() // saved overrides win over the config defaults
+	if sh, err := shares.Open(filepath.Join(cfg.DataDir, "shares.json")); err == nil {
+		d.shares = sh
+	} else {
+		log.Printf("shares: %v (starting with an empty share store)", err)
+		d.shares, _ = shares.Open(filepath.Join(cfg.DataDir, ".shares-empty"))
+	}
 	// NIP-07 sign-in gets a browser-bridge signer so the daemon can request
 	// signatures/NIP-44 from the extension, full parity with a bunker.
 	d.signHub = browsersign.NewHub()
@@ -1640,6 +1660,12 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/app/unlock", d.authed(d.Unlock))
 	mux.HandleFunc("/thumb", d.authed(d.Thumb))
 	mux.HandleFunc("/thumb-put", d.authed(d.ThumbPut))
+	mux.HandleFunc("/share", d.authed(d.Share))
+	mux.HandleFunc("/app/share", d.authed(d.CreateShare))
+	mux.HandleFunc("/app/share-revoke", d.authed(d.RevokeShare))
+	mux.HandleFunc("/shares", d.authed(d.ManageShares))
+	// Public: the recipient of a share link has no session; the id is the capability.
+	mux.HandleFunc("/s/", d.ShareRoute)
 	mux.HandleFunc("/avatar", d.authed(d.Avatar))
 	mux.HandleFunc("/app/bulk-delete", d.authed(d.BulkDelete))
 	mux.HandleFunc("/app/bulk-copy", d.authed(d.BulkCopy))

@@ -1,0 +1,93 @@
+package dashboard
+
+// Share-link templates: three modals injected into the library's #modal (create
+// dialog, created-link, manage list) and two standalone public pages served at
+// /s/<id> (the recipient's landing page, and an expired/not-found page). The
+// public pages reuse the shared sumi stylesheet plus a little share-only CSS.
+
+const shareDialogHTML = `
+<a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
+<div class="modal-card modal-sm" role="dialog" aria-modal="true">
+  <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
+  <h2 class="modal-title">Share <em>{{.Name}}</em></h2>
+  <form class="modal-form" action="/app/share" method="post" h-post h-target="#modal" h-swap="inner">
+    <input type="hidden" name="sha" value="{{.Sha}}">
+    <input type="hidden" name="back" value="{{.Back}}">
+    <label class="modal-lbl" for="sh-exp">Link expires</label>
+    <select id="sh-exp" class="modal-input" name="expiry">{{range .Options}}<option value="{{.Value}}"{{if eq .Value "7d"}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+    <div class="modal-note">Anyone with the link can view this file until it expires. Your server decrypts and serves it, so the link stops working the moment it expires or you revoke it, and only while your server is online. (Sharing to a specific npub is coming next.)</div>
+    <div class="modal-actions">
+      <a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Cancel</a>
+      <button class="btn-go" type="submit">Create link</button>
+    </div>
+  </form>
+</div>`
+
+const shareCreatedHTML = `
+<a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
+<div class="modal-card modal-sm" role="dialog" aria-modal="true">
+  <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
+  <h2 class="modal-title">Share link ready</h2>
+  <div class="modal-note"><b>{{.Name}}</b> · {{.Expires}}</div>
+  <input class="modal-input" type="text" value="{{.Link}}" readonly aria-label="Share link" spellcheck="false">
+  <div class="modal-note">Click the link to select it, then copy. Manage or revoke it later from your account menu → Shared links.</div>
+  <div class="modal-actions">
+    <form action="/app/share-revoke" method="post" h-post h-target="#modal" h-swap="inner"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="{{.Back}}"><button class="btn-ghost" type="submit">Revoke</button></form>
+    <a class="btn-go" href="/blank" h-get h-target="#modal" h-swap="inner">Done</a>
+  </div>
+</div>`
+
+const manageSharesHTML = `
+<a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
+<div class="modal-card modal-sm" role="dialog" aria-modal="true">
+  <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
+  <h2 class="modal-title">Shared links</h2>
+  {{if .Shares}}<div class="share-list">{{range .Shares}}<div class="share-row">
+    <div class="share-row-main"><div class="share-row-name">{{.Name}}</div><div class="share-row-exp">{{.Expires}}</div><input class="share-row-link" type="text" value="{{.Link}}" readonly spellcheck="false" aria-label="Share link"></div>
+    <form action="/app/share-revoke" method="post" h-post h-target="#modal" h-swap="inner"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="{{$.Back}}"><button class="sbtn-del" type="submit">Revoke</button></form>
+  </div>{{end}}</div>{{else}}<div class="modal-note">No active share links. Open a private file and choose Share to make one.</div>{{end}}
+</div>`
+
+// shareExtraCSS styles the standalone public share pages (on top of styleCSS).
+const shareExtraCSS = `
+.share-page{min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:1.5rem}
+.share-card{width:100%;max-width:640px;display:flex;flex-direction:column;gap:1rem;padding:1.6rem;
+  background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:0 24px 60px -28px rgba(0,0,0,.45)}
+.share-mark{font-family:var(--serif);font-weight:600;font-size:1.4rem;letter-spacing:-.01em}
+.share-mark .seal{color:var(--accent);font-size:.42em;vertical-align:.5em;margin-left:.12em}
+.share-name{font-family:var(--serif);font-size:1.4rem;font-weight:600;margin:0;word-break:break-word}
+.share-media{display:flex;justify-content:center;background:var(--bg);border:1px solid var(--line);border-radius:10px;overflow:hidden;min-height:80px}
+.share-media img,.share-media video{max-width:100%;max-height:70dvh;display:block}
+.share-media audio{width:100%;margin:1rem}
+.share-media iframe{width:100%;height:70dvh;border:none}
+.share-noprev{color:var(--muted);padding:2rem;font-size:.9rem}
+.share-actions{display:flex;gap:.6rem}
+.share-fine{color:var(--muted);font-family:var(--mono);font-size:.72rem}
+.share-gone{text-align:center;gap:.6rem}
+.share-gone h1{font-family:var(--serif);font-weight:600;font-size:1.5rem;margin:0}
+.share-gone p{color:var(--muted);margin:0}
+`
+
+var shareViewHTML = htmlHead(styleCSS+shareExtraCSS) + `
+<div class="share-page"><div class="share-card">
+  <div class="share-mark">hanami<span class="seal">▪</span></div>
+  <h1 class="share-name">{{.Name}}</h1>
+  <div class="share-media">
+    {{if eq .Kind "image"}}<img src="{{.Raw}}" alt="{{.Name}}">
+    {{else if eq .Kind "video"}}<video controls preload="metadata" src="{{.Raw}}"></video>
+    {{else if eq .Kind "audio"}}<audio controls src="{{.Raw}}"></audio>
+    {{else if eq .Kind "pdf"}}<iframe src="{{.Raw}}" title="{{.Name}}"></iframe>
+    {{else}}<div class="share-noprev">No inline preview for this file type.</div>{{end}}
+  </div>
+  <div class="share-actions"><a class="btn-go" href="{{.Raw}}" download="{{.Name}}">Download</a></div>
+  <div class="share-fine">Shared via hanami · {{.Expires}}</div>
+</div></div>
+</body></html>`
+
+var shareGoneHTML = htmlHead(styleCSS+shareExtraCSS) + `
+<div class="share-page"><div class="share-card share-gone">
+  <div class="share-mark">hanami<span class="seal">▪</span></div>
+  <h1>This link isn't available</h1>
+  <p>It may have expired, been revoked, or never existed.</p>
+</div></div>
+</body></html>`

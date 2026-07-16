@@ -4,6 +4,18 @@ All notable changes to hanami are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Share links (private files)**: mint a link that lets anyone with it view one
+  of your private files, until it expires or you revoke it. Server-mediated by
+  design, a link that carried the key could never expire, so hanami records the
+  file's decryption key at creation and the public `/s/<id>` endpoint checks the
+  policy and decrypts-and-serves. Recipients need only a browser (no account, no
+  nostr); the link works while your instance is online at a public URL. "Share…"
+  on a private file's menu picks an expiry; "Shared links" in the account menu
+  lists and revokes them. (Sharing to a specific npub is the next increment.)
+
 ## [0.2.0] - 2026-07-15
 
 ### Added

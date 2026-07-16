@@ -378,6 +378,17 @@ label.xfer-row:hover{background:var(--panel-2)}
 .btn-ghost{font:inherit;font-size:.85rem;padding:.45rem .9rem;border:1px solid var(--line);border-radius:8px;
   background:none;color:var(--muted);cursor:pointer;text-decoration:none}
 .btn-ghost:hover{color:var(--text);border-color:var(--muted)}
+/* manage-shares list */
+.share-list{display:flex;flex-direction:column;gap:.5rem;max-height:52dvh;overflow-y:auto}
+.share-row{display:flex;align-items:center;gap:.6rem;padding:.55rem .65rem;border:1px solid var(--line);border-radius:9px}
+.share-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:.15rem}
+.share-row-name{font-size:.88rem;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.share-row-exp{font-family:var(--mono);font-size:.7rem;color:var(--muted)}
+.share-row-link{font-family:var(--mono);font-size:.72rem;padding:.25rem .4rem;border:1px solid var(--line);border-radius:6px;
+  background:var(--bg);color:var(--muted);width:100%}
+.sbtn-del{font:inherit;font-size:.8rem;padding:.4rem .8rem;border:1px solid var(--line);border-radius:8px;flex:0 0 auto;
+  background:none;color:var(--accent);cursor:pointer}
+.sbtn-del:hover{background:var(--accent);color:#fff;border-color:var(--accent)}
 /* move-to-folder picker: a folder tree with member counts + inline new folder */
 .mv2-scope{font-family:var(--mono);font-size:.7rem;color:var(--muted);margin:.15rem 0 .6rem}
 .mv2-list{display:flex;flex-direction:column;gap:.1rem;max-height:44vh;overflow:auto;margin:0 -.35rem;padding:0 .35rem;

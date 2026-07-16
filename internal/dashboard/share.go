@@ -1,0 +1,253 @@
+package dashboard
+
+import (
+	"bytes"
+	"net/http"
+	"strings"
+	"time"
+
+	"hanami/internal/blossom"
+	"hanami/internal/privblob"
+	"hanami/internal/shares"
+)
+
+// Share links are server-mediated (docs/memory "Model P"): the owner mints a
+// link, hanami records the file's decryption key + a policy (expiry, revoke), and
+// the public /s/<id> endpoint checks the policy and decrypts-and-serves. That is
+// what lets a link expire or be revoked — a key handed to the recipient never
+// could. Increment 1 here is bearer links (anyone with the link, until expiry);
+// npub-gating is a follow-on.
+
+// shareExpiryOptions are the selectable link lifetimes (0 = never).
+var shareExpiryOptions = []struct {
+	Value string
+	Label string
+	Dur   time.Duration
+}{
+	{"1h", "1 hour", time.Hour},
+	{"1d", "1 day", 24 * time.Hour},
+	{"7d", "7 days", 7 * 24 * time.Hour},
+	{"30d", "30 days", 30 * 24 * time.Hour},
+	{"never", "Never", 0},
+}
+
+func shareExpiryDur(v string) (time.Duration, bool) {
+	for _, o := range shareExpiryOptions {
+		if o.Value == v {
+			return o.Dur, true
+		}
+	}
+	return 0, false
+}
+
+// shareExpiryText renders a share's expiry for display.
+func shareExpiryText(expiry int64) string {
+	if expiry == 0 {
+		return "never expires"
+	}
+	until := time.Until(time.Unix(expiry, 0))
+	if until <= 0 {
+		return "expired"
+	}
+	return "expires in " + humanAgo(until)
+}
+
+type shareOption struct{ Value, Label string }
+
+type shareDialogData struct {
+	Sha     string
+	Name    string
+	Options []shareOption
+	Back    string
+}
+
+type shareCreatedData struct {
+	Link    string
+	Name    string
+	Expires string
+	ID      string
+	Back    string
+}
+
+type shareRow struct {
+	ID      string
+	Name    string
+	Link    string
+	Expires string
+}
+
+type manageSharesData struct {
+	Shares []shareRow
+	Back   string
+}
+
+// Share renders the "create a share link" dialog for a private file.
+func (d *Dashboard) Share(w http.ResponseWriter, r *http.Request) {
+	sess, ok := d.requireSigner(w, r, "share files")
+	if !ok {
+		return
+	}
+	sha := strings.ToLower(r.URL.Query().Get("sha"))
+	_, priv, _ := d.cachedView(r.Context(), sess)
+	if findPrivateEntry(priv, sha) == nil {
+		http.Error(w, "not a private file", http.StatusNotFound)
+		return
+	}
+	opts := make([]shareOption, len(shareExpiryOptions))
+	for i, o := range shareExpiryOptions {
+		opts[i] = shareOption{o.Value, o.Label}
+	}
+	entry := findPrivateEntry(priv, sha)
+	w.Header().Set("content-type", "text/html; charset=utf-8")
+	_ = d.shareDialog.Execute(w, shareDialogData{Sha: sha, Name: entry.Name, Options: opts, Back: backOf(r)})
+}
+
+// CreateShare mints a share link for a private file, capturing its decryption key
+// now (the owner is signed in) so /s/<id> can serve it on demand without the
+// owner online.
+func (d *Dashboard) CreateShare(w http.ResponseWriter, r *http.Request) {
+	sess, ok := d.requireSigner(w, r, "share files")
+	if !ok {
+		return
+	}
+	sha := strings.ToLower(r.PostFormValue("sha"))
+	dur, ok := shareExpiryDur(r.PostFormValue("expiry"))
+	if !ok {
+		opError(w, "Pick an expiry for the link.")
+		return
+	}
+	_, priv, _ := d.cachedView(r.Context(), sess)
+	entry := findPrivateEntry(priv, sha)
+	if entry == nil || entry.Encryption == nil {
+		opError(w, "That file can't be shared (not a decryptable private file).")
+		return
+	}
+	now := time.Now()
+	var expiry int64
+	if dur > 0 {
+		expiry = now.Add(dur).Unix()
+	}
+	sh, err := d.shares.Create(shares.Share{
+		Owner:   sess.Pubkey,
+		SHA:     sha,
+		Key:     entry.Encryption.Key,
+		IV:      entry.Encryption.IV,
+		Name:    entry.Name,
+		Mime:    entry.Type,
+		Servers: entry.Servers,
+		Expiry:  expiry,
+		Created: now.Unix(),
+	})
+	if err != nil {
+		opError(w, "Couldn't create the share: "+err.Error())
+		return
+	}
+	w.Header().Set("content-type", "text/html; charset=utf-8")
+	_ = d.shareCreated.Execute(w, shareCreatedData{
+		Link:    d.shareLink(sh.ID),
+		Name:    sh.Name,
+		Expires: shareExpiryText(sh.Expiry),
+		ID:      sh.ID,
+		Back:    backOf(r),
+	})
+}
+
+// ManageShares lists the caller's active share links with a revoke control.
+func (d *Dashboard) ManageShares(w http.ResponseWriter, r *http.Request) {
+	sess, ok := d.requireSession(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("content-type", "text/html; charset=utf-8")
+	_ = d.manageShares.Execute(w, manageSharesData{Shares: d.activeShareRows(sess.Pubkey), Back: backOf(r)})
+}
+
+// RevokeShare revokes one of the caller's shares and re-renders the list.
+func (d *Dashboard) RevokeShare(w http.ResponseWriter, r *http.Request) {
+	sess, ok := d.requireSession(w, r)
+	if !ok {
+		return
+	}
+	d.shares.Revoke(r.PostFormValue("id"), sess.Pubkey)
+	w.Header().Set("content-type", "text/html; charset=utf-8")
+	_ = d.manageShares.Execute(w, manageSharesData{Shares: d.activeShareRows(sess.Pubkey), Back: backOf(r)})
+}
+
+func (d *Dashboard) activeShareRows(owner string) []shareRow {
+	now := time.Now()
+	var rows []shareRow
+	for _, sh := range d.shares.List(owner) {
+		if !sh.Active(now) {
+			continue
+		}
+		rows = append(rows, shareRow{ID: sh.ID, Name: sh.Name, Link: d.shareLink(sh.ID), Expires: shareExpiryText(sh.Expiry)})
+	}
+	return rows
+}
+
+func (d *Dashboard) shareLink(id string) string {
+	return strings.TrimRight(d.cfg.ServiceURL, "/") + "/s/" + id
+}
+
+// ShareRoute is the public share surface: /s/<id> (a landing page) and
+// /s/<id>/raw (the decrypted bytes). No session, the link's id is the capability.
+func (d *Dashboard) ShareRoute(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/s/")
+	if id, isRaw := strings.CutSuffix(rest, "/raw"); isRaw {
+		d.shareRaw(w, r, id)
+		return
+	}
+	d.shareLanding(w, r, strings.TrimSuffix(rest, "/"))
+}
+
+func (d *Dashboard) shareLanding(w http.ResponseWriter, r *http.Request, id string) {
+	w.Header().Set("content-type", "text/html; charset=utf-8")
+	sh, ok := d.shares.Get(id)
+	if !ok || !sh.Active(time.Now()) {
+		w.WriteHeader(http.StatusGone)
+		_ = d.shareGone.Execute(w, struct{ Theme string }{themeAttr(r)})
+		return
+	}
+	_ = d.shareView.Execute(w, struct {
+		Name, Raw, Kind, Expires, Theme string
+	}{Name: sh.Name, Raw: "/s/" + id + "/raw", Kind: shareMediaKind(sh.Mime), Expires: shareExpiryText(sh.Expiry), Theme: themeAttr(r)})
+}
+
+func (d *Dashboard) shareRaw(w http.ResponseWriter, r *http.Request, id string) {
+	sh, ok := d.shares.Get(id)
+	if !ok || !sh.Active(time.Now()) {
+		http.Error(w, "link expired or not found", http.StatusGone)
+		return
+	}
+	ciphertext, err := blossom.FetchBlob(r.Context(), d.store, sh.Servers, sh.SHA)
+	if err != nil {
+		http.Error(w, "file unavailable", http.StatusNotFound)
+		return
+	}
+	plain, err := privblob.DecryptB64(sh.Key, sh.IV, ciphertext)
+	if err != nil {
+		http.Error(w, "could not decrypt the file", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("cache-control", "private, no-store")
+	serveBlobSafely(w, r, sh.Name, bytes.NewReader(plain))
+}
+
+// shareMediaKind maps a MIME type to the landing page's preview kind.
+func shareMediaKind(mime string) string {
+	base := strings.ToLower(strings.TrimSpace(mime))
+	if i := strings.IndexByte(base, ';'); i >= 0 {
+		base = base[:i]
+	}
+	switch {
+	case strings.HasPrefix(base, "image/"):
+		return "image"
+	case strings.HasPrefix(base, "video/"):
+		return "video"
+	case strings.HasPrefix(base, "audio/"):
+		return "audio"
+	case base == "application/pdf":
+		return "pdf"
+	}
+	return "other"
+}
