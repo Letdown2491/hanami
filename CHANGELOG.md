@@ -16,8 +16,9 @@ All notable changes to hanami are documented here. The format is based on
   recipient signs in with that Nostr key, the same NIP-98 dance as member sign-in
   but issuing only a share grant, never a member session). The link works while
   your instance is online at a public URL. "Share…" on a private file's menu
-  picks the recipient + expiry; "Shared links" in the account menu lists and
-  revokes them.
+  picks the recipient + expiry; a full-width "Shared links" page (in the account
+  menu) lists every link as a table, file, audience, expiry, and age, and revokes
+  any of them.
 
 ## [0.2.0] - 2026-07-15
 
