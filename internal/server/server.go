@@ -74,12 +74,17 @@ func New(cfg *config.Config, store *blobstore.Store) (*khatru.Relay, *blossom.Bl
 			}
 			return false, "", 0
 		})
-	if !cfg.AllowPublicReads {
-		bl.RejectGet = append(bl.RejectGet,
-			func(ctx context.Context, auth *nostr.Event, sha256, ext string) (bool, string, int) {
-				return memberGate(auth)
-			})
-	}
+	// Public-read policy is runtime-mutable (the Settings toggle), so the hook is
+	// always registered and consults the live value rather than baking the
+	// startup config in. When reads are public it's a no-op; when not, GET is
+	// member-gated like the other verbs.
+	bl.RejectGet = append(bl.RejectGet,
+		func(ctx context.Context, auth *nostr.Event, sha256, ext string) (bool, string, int) {
+			if cfg.AllowPublicReadsNow() {
+				return false, "", 0
+			}
+			return memberGate(auth)
+		})
 
 	return relay, bl
 }

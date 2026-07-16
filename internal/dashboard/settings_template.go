@@ -41,6 +41,7 @@ const settingsCSS = `
 .srow-main{min-width:0}
 .srow-label{font-size:.9rem}
 .srow-desc{color:var(--muted);font-size:.78rem;margin-top:.15rem;line-height:1.45}
+.srow-link{color:var(--accent);font-size:.86rem}
 .srow-ctl{flex:0 0 auto;display:flex;align-items:center;gap:.5rem}
 .srow-val{font-family:var(--mono);font-size:.82rem;color:var(--text);word-break:break-all}
 .srow-none{color:var(--muted);font-size:.85rem}
@@ -120,6 +121,7 @@ const (
 	icRelays   = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none"/><path d="M4.6 4.6a4.8 4.8 0 0 0 0 6.8M11.4 4.6a4.8 4.8 0 0 1 0 6.8"/></svg>`
 	icAdvanced = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2.5 5h11M2.5 11h11"/><circle cx="6" cy="5" r="1.7" fill="var(--panel)"/><circle cx="10" cy="11" r="1.7" fill="var(--panel)"/></svg>`
 	icMembers  = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5.5" r="2.2"/><path d="M1.8 12.6a4.3 4.3 0 0 1 8.4 0"/><path d="M10.6 3.7a2.2 2.2 0 0 1 0 4.1M11 12.6a4.3 4.3 0 0 0-1.1-2.8"/></svg>`
+	icSharing  = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.2" cy="8" r="1.9"/><circle cx="11.4" cy="4.2" r="1.9"/><circle cx="11.4" cy="11.8" r="1.9"/><path d="M5.9 7.1 9.7 5.1M5.9 8.9l3.8 2"/></svg>`
 )
 
 var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBlock + `
@@ -141,6 +143,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
       <a class="sb-item {{if eq .Pane "layout"}}on{{end}}" href="/settings?p=layout"><span class="gi">` + icLayout + `</span>Layout</a>
       <a class="sb-item {{if eq .Pane "uploads"}}on{{end}}" href="/settings?p=uploads"><span class="gi">` + icUploads + `</span>Uploads</a>
       <a class="sb-item {{if eq .Pane "storage"}}on{{end}}" href="/settings?p=storage"><span class="gi">` + icStorage + `</span>Storage</a>
+      <a class="sb-item {{if eq .Pane "sharing"}}on{{end}}" href="/settings?p=sharing"><span class="gi">` + icSharing + `</span>Sharing</a>
       <a class="sb-item {{if eq .Pane "relays"}}on{{end}}" href="/settings?p=relays"><span class="gi">` + icRelays + `</span>Relays</a>
       {{if .IsAdmin}}<a class="sb-item {{if eq .Pane "members"}}on{{end}}" href="/settings?p=members"><span class="gi">` + icMembers + `</span>Members</a>{{end}}
       <a class="sb-item {{if eq .Pane "advanced"}}on{{end}}" href="/settings?p=advanced"><span class="gi">` + icAdvanced + `</span>Advanced</a>
@@ -221,6 +224,38 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
             <div class="srow-main"><div class="srow-label">Strip image metadata</div><div class="srow-desc">Removes GPS, camera model, and timestamps from JPEGs. Lossless, the image is untouched.</div></div>
             <div class="srow-ctl">{{template "onoff" dict "Action" "/settings/uploads" "Name" "strip" "On" .PrefStripMeta}}</div>
           </div>
+        </div>
+
+      {{else if eq .Pane "sharing"}}
+        <h2 class="pane-title">Sharing</h2>
+        <div class="pane-sub">Share links let people view your private files through this server, and public files are fetchable by hash.</div>
+        {{if .IsAdmin}}
+        <div class="scard">
+          <div class="scard-h">Instance <span class="aside">applies to everyone</span></div>
+          <div class="srow">
+            <div class="srow-main"><div class="srow-label">Public files readable by hash</div><div class="srow-desc">When on, anyone with a file's hash can fetch it from this server without signing in. Off makes every read member-gated.</div></div>
+            <div class="srow-ctl">{{template "onoff" dict "Action" "/settings/public-reads" "Name" "on" "On" .PublicReads}}</div>
+          </div>
+          <div class="srow">
+            <div class="srow-main"><div class="srow-label">Allow share links</div><div class="srow-desc">The master switch for server-mediated sharing. Off hides every Share action and stops existing links from resolving.</div></div>
+            <div class="srow-ctl">{{template "onoff" dict "Action" "/settings/sharing" "Name" "on" "On" .SharingEnabled}}</div>
+          </div>
+        </div>
+        {{end}}
+        <div class="scard">
+          <div class="scard-h">Share dialog defaults</div>
+          <div class="srow">
+            <div class="srow-main"><div class="srow-label">Default recipient</div><div class="srow-desc">What the Share dialog pre-selects when you create a link.</div></div>
+            <div class="srow-ctl"><div class="seg">
+              <form method="post" action="/settings/share-defaults" h-boost="false"><input type="hidden" name="smode" value="anyone"><button type="submit" class="{{if ne .PrefShareMode "npub"}}on{{end}}">Anyone</button></form>
+              <form method="post" action="/settings/share-defaults" h-boost="false"><input type="hidden" name="smode" value="npub"><button type="submit" class="{{if eq .PrefShareMode "npub"}}on{{end}}">Specific person</button></form>
+            </div></div>
+          </div>
+          <div class="srow">
+            <div class="srow-main"><div class="srow-label">Default expiry</div><div class="srow-desc">How long a new link lasts unless you change it.</div></div>
+            <div class="srow-ctl"><form method="post" action="/settings/share-defaults" h-boost="false"><select class="sselect" name="sexp" data-autosubmit aria-label="Default link expiry">{{range .ShareExpOpts}}<option value="{{.Value}}"{{if eq .Value $.PrefShareExp}} selected{{end}}>{{.Label}}</option>{{end}}</select></form></div>
+          </div>
+          <div class="srow"><a class="srow-link" href="/shares" h-boost="false">Manage your shared links →</a></div>
         </div>
 
       {{else if eq .Pane "storage"}}

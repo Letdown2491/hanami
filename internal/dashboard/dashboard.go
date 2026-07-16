@@ -131,6 +131,7 @@ type Dashboard struct {
 	redTarget atomic.Int64  // runtime redundancy target (settings-adjustable; persisted)
 	scrubMin  atomic.Int64  // runtime background-scrub interval in minutes (0 = off; persisted)
 	scrubWake chan struct{} // pokes RunBackgroundScrub to re-read scrubMin after a settings change
+	shareOn   atomic.Bool   // master switch: are share links enabled (owner setting; persisted)
 
 	signHub *browsersign.Hub // bridges NIP-07 browser signing to the Signer interface
 	shares  *shares.Store    // persisted share links (server-mediated, expiring/revocable)
@@ -186,7 +187,9 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 	d.hydrate = d.poolHydrate
 	d.redTarget.Store(int64(cfg.RedundancyTarget))
 	d.scrubMin.Store(int64(cfg.ScrubIntervalMin))
+	d.shareOn.Store(true)   // sharing on by default; a persisted override can disable it
 	d.loadDurabilityPrefs() // saved overrides win over the config defaults
+	d.loadInstancePrefs()   // public-read + sharing overrides (persisted)
 	// A configured data dir gets a persisted share DB; an empty one (degenerate
 	// configs, tests) uses an in-memory store so nothing is written to the cwd.
 	if cfg.DataDir == "" {
@@ -521,8 +524,9 @@ type fileItem struct {
 	Open             string // where a click goes
 	Thumb            string // image src, or "" for a glyph
 	Capture          string // for a poster-less video: the blob URL to capture a frame from
-	Direct           string // public direct URL (for share)
+	Direct           string // public direct URL (absolute; for the "copy public link" action)
 	Private          bool
+	CanShare         bool // private + writable + sharing enabled: show "Share…"
 	Local            bool
 	Servers          int
 	Copies           int    // live copies: declared servers + built-in store
@@ -1166,11 +1170,11 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		// Correct the /list placement with HEAD-verified truth (a server can hold
 		// a blob it doesn't /list, or list one it dropped), so counts are real.
 		servers := d.verified.correctedServers(sess.Pubkey, it.SHA256, it.Servers)
-		direct := "/" + it.SHA256
+		// Absolute public URL: prefer a server that actually holds the blob, else
+		// this instance. Always absolute so "copy public link" yields a usable URL.
+		direct := strings.TrimRight(d.cfg.ServiceURL, "/") + "/" + it.SHA256
 		if !it.Local && len(servers) > 0 {
 			direct = strings.TrimRight(servers[0], "/") + "/" + it.SHA256
-		} else if it.Local {
-			direct = strings.TrimRight(d.cfg.ServiceURL, "/") + "/" + it.SHA256
 		}
 		thumb, capture := "", ""
 		switch {
@@ -1241,6 +1245,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			// Deleting a private file rewrites the encrypted list, so it needs a
 			// signer (not just membership).
 			CanWrite: sess.CanUpload(),
+			CanShare: sess.CanUpload() && d.sharingOn(),
 			bytes:    size,
 			uploaded: uploaded,
 		})
@@ -1629,6 +1634,9 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/settings", d.authed(d.ServeSettings))
 	mux.HandleFunc("/settings/durability", d.authed(d.SetRedundancy))
 	mux.HandleFunc("/settings/scrub-interval", d.authed(d.SetScrubInterval))
+	mux.HandleFunc("/settings/public-reads", d.authed(d.SetPublicReads))
+	mux.HandleFunc("/settings/sharing", d.authed(d.SetSharing))
+	mux.HandleFunc("/settings/share-defaults", d.authed(d.SetShareDefaults))
 	mux.HandleFunc("/settings/theme", d.authed(d.SetTheme))
 	mux.HandleFunc("/settings/layout", d.authed(d.SetLayout))
 	mux.HandleFunc("/settings/uploads", d.authed(d.SetUploads))

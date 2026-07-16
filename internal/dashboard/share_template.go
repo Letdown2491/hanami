@@ -15,14 +15,14 @@ const shareDialogHTML = `
     <input type="hidden" name="back" value="{{.Back}}">
     <div class="modal-lbl">Who can access</div>
     <div class="share-mode">
-      <input class="share-mode-radio" type="radio" name="mode" value="anyone" id="sm-any" checked>
+      <input class="share-mode-radio" type="radio" name="mode" value="anyone" id="sm-any"{{if ne .DefaultMode "npub"}} checked{{end}}>
       <label class="share-mode-opt" for="sm-any"><span class="share-mode-t">Anyone with the link</span><span class="share-mode-d">Everyone you send the link to can view it.</span></label>
-      <input class="share-mode-radio" type="radio" name="mode" value="npub" id="sm-npub">
+      <input class="share-mode-radio" type="radio" name="mode" value="npub" id="sm-npub"{{if eq .DefaultMode "npub"}} checked{{end}}>
       <label class="share-mode-opt" for="sm-npub"><span class="share-mode-t">A specific person</span><span class="share-mode-d">Only the npub you name, after they sign in with their Nostr key.</span></label>
       <div class="share-npub"><input class="modal-input" name="npub" type="text" placeholder="npub1…" autocomplete="off" spellcheck="false"></div>
     </div>
     <label class="modal-lbl" for="sh-exp">Link expires</label>
-    <select id="sh-exp" class="modal-input" name="expiry">{{range .Options}}<option value="{{.Value}}"{{if eq .Value "7d"}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+    <select id="sh-exp" class="modal-input" name="expiry">{{$e := .DefaultExp}}{{range .Options}}<option value="{{.Value}}"{{if eq .Value $e}} selected{{end}}>{{.Label}}</option>{{end}}</select>
     <div class="modal-note">Your server decrypts and serves the file, so the link works only while your instance is online, and stops the moment it expires or you revoke it.</div>
     <div class="modal-actions">
       <a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Cancel</a>

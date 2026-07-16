@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"sync/atomic"
+
 	"github.com/BurntSushi/toml"
 
 	"hanami/internal/members"
@@ -29,7 +31,8 @@ type Config struct {
 	MaxConcurrentUploads    int      `toml:"max_concurrent_uploads"`     // cap on simultaneous in-flight blob ingestions; peak memory is roughly this times max_blob_size, so tune down on small hosts; 0 = default
 	RestrictServersToPublic bool     `toml:"restrict_servers_to_public"` // public instances: reject member server URLs that point at loopback/LAN/CGNAT (SSRF hardening); false (default) suits a self-hosted LAN/Tailscale setup
 
-	members *members.Store // mutable, persisted whitelist (seeded from Members + OwnerNpub)
+	members    *members.Store       // mutable, persisted whitelist (seeded from Members + OwnerNpub)
+	publicRead atomic.Pointer[bool] // runtime override of AllowPublicReads (nil = use the field); settings toggle, persisted by the dashboard
 }
 
 // Load reads the config file. A missing file is not fatal, hanami boots on
@@ -80,6 +83,23 @@ func Load(path string) (*Config, error) {
 	cfg.members = mstore
 	return cfg, nil
 }
+
+// AllowPublicReadsNow is the runtime-effective public-read policy: the settings
+// toggle when set, otherwise the config-file seed. Read on the GET /<sha> hot
+// path and for display; a Config literal without a toggle falls back to the field.
+func (c *Config) AllowPublicReadsNow() bool {
+	if c == nil {
+		return false
+	}
+	if p := c.publicRead.Load(); p != nil {
+		return *p
+	}
+	return c.AllowPublicReads
+}
+
+// SetAllowPublicReads flips the runtime public-read policy. The dashboard
+// persists it so the choice survives a restart.
+func (c *Config) SetAllowPublicReads(v bool) { c.publicRead.Store(&v) }
 
 // IsMember reports whether a pubkey (hex) is whitelisted. Nil-safe so a Config
 // literal built without Load (tests) reads as "no members".

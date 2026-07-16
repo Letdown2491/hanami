@@ -7,6 +7,13 @@ All notable changes to hanami are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **Sharing settings**: a new Settings → Sharing pane. Owner controls (live +
+  persisted in `instance.json`): whether public files are fetchable by hash
+  without signing in (`allow_public_reads`, now a runtime toggle on the
+  `GET /<sha>` gate), and a master switch for share links (off hides every
+  "Share…" action and makes existing `/s/` links stop resolving). Per-user Share
+  dialog defaults (recipient mode + expiry). Public files gain a **Copy public
+  link** action.
 - **Share links (private files)**: mint a link that lets someone view one of your
   private files, until it expires or you revoke it. Server-mediated by design, a
   link that carried the key could never expire, so hanami records the file's

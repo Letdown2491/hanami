@@ -17,6 +17,8 @@ type uiPrefs struct {
 	ListThumbs bool   // show image thumbnails in list view
 	StripMeta  bool   // strip EXIF/metadata from JPEGs on upload
 	Wallpaper  string // sha256 of the image shown as the desktop behind the window ("" = none)
+	ShareMode  string // default share recipient mode: anyone | npub
+	ShareExp   string // default share expiry preset: 1h | 1d | 7d | 30d | never
 }
 
 const prefsCookie = "hanami_prefs"
@@ -50,9 +52,15 @@ func sortLabel(s string) string {
 // readPrefs resolves the stored browsing defaults (falling back to icons / name
 // / ascending).
 func readPrefs(r *http.Request) uiPrefs {
-	p := uiPrefs{View: "icons", Sort: "name", Dir: "asc", GridThumbs: true, ListThumbs: true, StripMeta: true}
+	p := uiPrefs{View: "icons", Sort: "name", Dir: "asc", GridThumbs: true, ListThumbs: true, StripMeta: true, ShareMode: "anyone", ShareExp: "7d"}
 	if c, err := r.Cookie(prefsCookie); err == nil {
 		v, _ := url.ParseQuery(c.Value)
+		if s := v.Get("smode"); s == "anyone" || s == "npub" {
+			p.ShareMode = s
+		}
+		if s := v.Get("sexp"); validShareExpiry(s) {
+			p.ShareExp = s
+		}
 		if s := v.Get("view"); s == "list" || s == "icons" {
 			p.View = s
 		}
@@ -91,6 +99,12 @@ func writePrefs(w http.ResponseWriter, p uiPrefs) {
 	if p.Wallpaper != "" {
 		v.Set("wp", p.Wallpaper)
 	}
+	if p.ShareMode == "anyone" || p.ShareMode == "npub" {
+		v.Set("smode", p.ShareMode)
+	}
+	if validShareExpiry(p.ShareExp) {
+		v.Set("sexp", p.ShareExp)
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name: prefsCookie, Value: v.Encode(), Path: "/",
 		MaxAge: 365 * 24 * 60 * 60, HttpOnly: true, SameSite: http.SameSiteLaxMode,
@@ -121,6 +135,24 @@ func (d *Dashboard) SetLayout(w http.ResponseWriter, r *http.Request) {
 	}
 	writePrefs(w, p)
 	http.Redirect(w, r, "/settings?p=layout", http.StatusSeeOther)
+}
+
+// SetShareDefaults saves the per-user Share dialog defaults (recipient mode +
+// expiry) from the Sharing settings pane.
+func (d *Dashboard) SetShareDefaults(w http.ResponseWriter, r *http.Request) {
+	if d.sessions.ForRequest(r) == nil {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	p := readPrefs(r)
+	if v := r.PostFormValue("smode"); v == "anyone" || v == "npub" {
+		p.ShareMode = v
+	}
+	if v := r.PostFormValue("sexp"); validShareExpiry(v) {
+		p.ShareExp = v
+	}
+	writePrefs(w, p)
+	http.Redirect(w, r, "/settings?p=sharing", http.StatusSeeOther)
 }
 
 // SetUploads saves upload-processing defaults (metadata stripping).

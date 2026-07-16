@@ -43,6 +43,18 @@ func shareExpiryDur(v string) (time.Duration, bool) {
 	return 0, false
 }
 
+// validShareExpiry reports whether v is one of the selectable expiry presets.
+func validShareExpiry(v string) bool { _, ok := shareExpiryDur(v); return ok }
+
+// shareExpiryOptionList is the expiry presets as {Value,Label} for a <select>.
+func shareExpiryOptionList() []shareOption {
+	opts := make([]shareOption, len(shareExpiryOptions))
+	for i, o := range shareExpiryOptions {
+		opts[i] = shareOption{o.Value, o.Label}
+	}
+	return opts
+}
+
 // shareExpiryText renders a share's expiry for display (no "ago" suffix, this is
 // time remaining, not elapsed).
 func shareExpiryText(expiry int64) string {
@@ -65,10 +77,12 @@ func shareExpiryText(expiry int64) string {
 type shareOption struct{ Value, Label string }
 
 type shareDialogData struct {
-	Sha     string
-	Name    string
-	Options []shareOption
-	Back    string
+	Sha         string
+	Name        string
+	Options     []shareOption
+	DefaultMode string // "anyone" | "npub", pre-selects the recipient picker
+	DefaultExp  string // preset value pre-selected in the expiry <select>
+	Back        string
 }
 
 type shareCreatedData struct {
@@ -108,19 +122,27 @@ func (d *Dashboard) Share(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !d.sharingOn() {
+		opError(w, "Sharing is turned off for this instance.")
+		return
+	}
 	sha := strings.ToLower(r.URL.Query().Get("sha"))
 	_, priv, _ := d.cachedView(r.Context(), sess)
 	if findPrivateEntry(priv, sha) == nil {
 		http.Error(w, "not a private file", http.StatusNotFound)
 		return
 	}
-	opts := make([]shareOption, len(shareExpiryOptions))
-	for i, o := range shareExpiryOptions {
-		opts[i] = shareOption{o.Value, o.Label}
-	}
 	entry := findPrivateEntry(priv, sha)
+	prefs := readPrefs(r)
 	w.Header().Set("content-type", "text/html; charset=utf-8")
-	_ = d.shareDialog.Execute(w, shareDialogData{Sha: sha, Name: entry.Name, Options: opts, Back: backOf(r)})
+	_ = d.shareDialog.Execute(w, shareDialogData{
+		Sha:         sha,
+		Name:        entry.Name,
+		Options:     shareExpiryOptionList(),
+		DefaultMode: prefs.ShareMode,
+		DefaultExp:  prefs.ShareExp,
+		Back:        backOf(r),
+	})
 }
 
 // CreateShare mints a share link for a private file, capturing its decryption key
@@ -129,6 +151,10 @@ func (d *Dashboard) Share(w http.ResponseWriter, r *http.Request) {
 func (d *Dashboard) CreateShare(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSigner(w, r, "share files")
 	if !ok {
+		return
+	}
+	if !d.sharingOn() {
+		opError(w, "Sharing is turned off for this instance.")
 		return
 	}
 	sha := strings.ToLower(r.PostFormValue("sha"))
@@ -325,7 +351,7 @@ func (d *Dashboard) ShareRoute(w http.ResponseWriter, r *http.Request) {
 func (d *Dashboard) shareLanding(w http.ResponseWriter, r *http.Request, id string) {
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	sh, ok := d.shares.Get(id)
-	if !ok || !sh.Active(time.Now()) {
+	if !ok || !sh.Active(time.Now()) || !d.sharingOn() {
 		w.WriteHeader(http.StatusGone)
 		_ = d.shareGone.Execute(w, struct{ Theme string }{themeAttr(r)})
 		return
@@ -343,7 +369,7 @@ func (d *Dashboard) shareLanding(w http.ResponseWriter, r *http.Request, id stri
 
 func (d *Dashboard) shareRaw(w http.ResponseWriter, r *http.Request, id string) {
 	sh, ok := d.shares.Get(id)
-	if !ok || !sh.Active(time.Now()) {
+	if !ok || !sh.Active(time.Now()) || !d.sharingOn() {
 		http.Error(w, "link expired or not found", http.StatusGone)
 		return
 	}

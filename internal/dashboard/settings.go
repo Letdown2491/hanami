@@ -51,8 +51,14 @@ type settingsData struct {
 	AdminMembers []memberRow // full whitelist for the owner-only Members pane
 	PublicReads  bool
 	MemberCount  int
-	BlobCount    int
-	TotalBytes   string
+
+	// Sharing
+	SharingEnabled bool          // master switch (owner control)
+	PrefShareMode  string        // per-user default recipient mode: anyone | npub
+	PrefShareExp   string        // per-user default expiry preset
+	ShareExpOpts   []shareOption // expiry presets for the default-expiry select
+	BlobCount      int
+	TotalBytes     string
 
 	// Durability
 	Target        int
@@ -151,6 +157,26 @@ func (d *Dashboard) SetRedundancy(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/settings?p=storage", http.StatusSeeOther)
 }
 
+// SetPublicReads flips whether public files are fetchable by hash without a
+// session (owner-only). Takes effect immediately on the GET /<sha> gate.
+func (d *Dashboard) SetPublicReads(w http.ResponseWriter, r *http.Request) {
+	if !d.requireOwnerRedirect(w, r, "/settings?p=sharing") {
+		return
+	}
+	d.setPublicReads(r.PostFormValue("on") == "1")
+	http.Redirect(w, r, "/settings?p=sharing", http.StatusSeeOther)
+}
+
+// SetSharing flips the share-links master switch (owner-only). When off, no new
+// links can be created and existing /s/ links stop resolving.
+func (d *Dashboard) SetSharing(w http.ResponseWriter, r *http.Request) {
+	if !d.requireOwnerRedirect(w, r, "/settings?p=sharing") {
+		return
+	}
+	d.setSharingEnabled(r.PostFormValue("on") == "1")
+	http.Redirect(w, r, "/settings?p=sharing", http.StatusSeeOther)
+}
+
 // ServeSettings shows the signed-in user's discovered relays + Blossom servers
 // and the server's own configuration, so discovery is visible and diagnosable.
 func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
@@ -207,7 +233,7 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	pane := r.URL.Query().Get("p")
 	switch pane {
-	case "layout", "uploads", "storage", "relays", "advanced":
+	case "layout", "uploads", "storage", "relays", "advanced", "sharing":
 		// valid
 	case "members":
 		if !isAdmin {
@@ -234,10 +260,15 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 		DataDir:      d.cfg.DataDir,
 		Members:      members,
 		AdminMembers: adminMembers,
-		PublicReads:  d.cfg.AllowPublicReads,
+		PublicReads:  d.cfg.AllowPublicReadsNow(),
 		MemberCount:  d.cfg.MemberCount(),
-		BlobCount:    count,
-		TotalBytes:   humanBytes(total),
+
+		SharingEnabled: d.sharingOn(),
+		PrefShareMode:  prefs.ShareMode,
+		PrefShareExp:   prefs.ShareExp,
+		ShareExpOpts:   shareExpiryOptionList(),
+		BlobCount:      count,
+		TotalBytes:     humanBytes(total),
 
 		Target:        d.redundancyTarget(),
 		TargetOptions: []int{1, 2, 3, 4, 5, 6},
