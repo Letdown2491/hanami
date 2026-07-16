@@ -31,8 +31,11 @@ const shareCreatedHTML = `
   <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
   <h2 class="modal-title">Share link ready</h2>
   <div class="modal-note"><b>{{.Name}}</b> · {{.To}} · {{.Expires}}</div>
-  <input class="modal-input" type="text" value="{{.Link}}" readonly aria-label="Share link" spellcheck="false">
-  <div class="modal-note">Click the link to select it, then copy. Manage or revoke it later from your account menu → Shared links.</div>
+  <div class="share-link-row">
+    <input id="share-link" class="modal-input" type="text" value="{{.Link}}" readonly aria-label="Share link" spellcheck="false">
+    <button type="button" class="btn-go" data-copy="#share-link">Copy</button>
+  </div>
+  <div class="modal-note">Manage or revoke this link later from your account menu → Shared links.</div>
   <div class="modal-actions">
     <form action="/app/share-revoke" method="post" h-post h-target="#modal" h-swap="inner"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="{{.Back}}"><button class="btn-ghost" type="submit">Revoke</button></form>
     <a class="btn-go" href="/blank" h-get h-target="#modal" h-swap="inner">Done</a>
@@ -45,7 +48,14 @@ const manageSharesHTML = `
   <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
   <h2 class="modal-title">Shared links</h2>
   {{if .Shares}}<div class="share-list">{{range .Shares}}<div class="share-row">
-    <div class="share-row-main"><div class="share-row-name">{{.Name}}</div><div class="share-row-exp">{{.Expires}}</div><input class="share-row-link" type="text" value="{{.Link}}" readonly spellcheck="false" aria-label="Share link"></div>
+    <div class="share-row-main">
+      <div class="share-row-name">{{.Name}}</div>
+      <div class="share-row-exp">{{.To}} · {{.Expires}}</div>
+      <div class="share-link-row">
+        <input id="sl-{{.ID}}" class="share-row-link" type="text" value="{{.Link}}" readonly spellcheck="false" aria-label="Share link">
+        <button type="button" class="sbtn-copy" data-copy="#sl-{{.ID}}">Copy</button>
+      </div>
+    </div>
     <form action="/app/share-revoke" method="post" h-post h-target="#modal" h-swap="inner"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="{{$.Back}}"><button class="sbtn-del" type="submit">Revoke</button></form>
   </div>{{end}}</div>{{else}}<div class="modal-note">No active share links. Open a private file and choose Share to make one.</div>{{end}}
 </div>`

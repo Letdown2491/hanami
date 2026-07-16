@@ -379,6 +379,12 @@ label.xfer-row:hover{background:var(--panel-2)}
 .btn-ghost{font:inherit;font-size:.85rem;padding:.45rem .9rem;border:1px solid var(--line);border-radius:8px;
   background:none;color:var(--muted);cursor:pointer;text-decoration:none}
 .btn-ghost:hover{color:var(--text);border-color:var(--muted)}
+/* a link + Copy button row (share created modal + manage list) */
+.share-link-row{display:flex;gap:.4rem;align-items:center;margin-top:.15rem}
+.share-link-row .modal-input,.share-link-row .share-row-link{flex:1;min-width:0}
+.sbtn-copy{font:inherit;font-size:.78rem;font-weight:600;padding:.35rem .7rem;border:1px solid var(--accent-line);border-radius:7px;
+  flex:0 0 auto;background:var(--accent-soft);color:var(--accent);cursor:pointer;white-space:nowrap}
+.sbtn-copy:hover{background:var(--accent-soft-hi);border-color:var(--accent)}
 /* manage-shares list */
 .share-list{display:flex;flex-direction:column;gap:.5rem;max-height:52dvh;overflow-y:auto}
 .share-row{display:flex;align-items:center;gap:.6rem;padding:.55rem .65rem;border:1px solid var(--line);border-radius:9px}
@@ -386,7 +392,7 @@ label.xfer-row:hover{background:var(--panel-2)}
 .share-row-name{font-size:.88rem;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .share-row-exp{font-family:var(--mono);font-size:.7rem;color:var(--muted)}
 .share-row-link{font-family:var(--mono);font-size:.72rem;padding:.25rem .4rem;border:1px solid var(--line);border-radius:6px;
-  background:var(--bg);color:var(--muted);width:100%}
+  background:var(--bg);color:var(--muted)}
 .sbtn-del{font:inherit;font-size:.8rem;padding:.4rem .8rem;border:1px solid var(--line);border-radius:8px;flex:0 0 auto;
   background:none;color:var(--accent);cursor:pointer}
 .sbtn-del:hover{background:var(--accent);color:#fff;border-color:var(--accent)}

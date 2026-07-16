@@ -28,6 +28,29 @@
     if (status) status.hidden = false;
   });
 
+  // Copy-to-clipboard buttons: <button data-copy="#target"> copies the target
+  // input's value (or text), with brief "Copied" feedback. Falls back to
+  // select+execCommand where the async clipboard API isn't available (plain HTTP).
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest && e.target.closest('[data-copy]');
+    if (!btn) return;
+    e.preventDefault();
+    var el = document.querySelector(btn.getAttribute('data-copy'));
+    if (!el) return;
+    var text = el.value != null ? el.value : el.textContent;
+    var flash = function () {
+      var prev = btn.textContent;
+      btn.textContent = 'Copied';
+      setTimeout(function () { btn.textContent = prev; }, 1400);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(flash, function () {});
+    } else if (el.select) {
+      el.select();
+      try { document.execCommand('copy'); flash(); } catch (err) {}
+    }
+  });
+
   document.addEventListener('change', function (e) {
     var t = e.target;
     if (!t || !t.matches) return;

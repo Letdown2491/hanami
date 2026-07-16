@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -42,16 +43,23 @@ func shareExpiryDur(v string) (time.Duration, bool) {
 	return 0, false
 }
 
-// shareExpiryText renders a share's expiry for display.
+// shareExpiryText renders a share's expiry for display (no "ago" suffix, this is
+// time remaining, not elapsed).
 func shareExpiryText(expiry int64) string {
 	if expiry == 0 {
 		return "never expires"
 	}
-	until := time.Until(time.Unix(expiry, 0))
-	if until <= 0 {
+	d := time.Until(time.Unix(expiry, 0))
+	switch {
+	case d <= 0:
 		return "expired"
+	case d < 90*time.Minute:
+		return fmt.Sprintf("expires in %dm", int(d.Minutes()))
+	case d < 36*time.Hour:
+		return fmt.Sprintf("expires in %dh", int(d.Hours()))
+	default:
+		return fmt.Sprintf("expires in %dd", int(d.Hours()/24))
 	}
-	return "expires in " + humanAgo(until)
 }
 
 type shareOption struct{ Value, Label string }
@@ -76,6 +84,7 @@ type shareRow struct {
 	ID      string
 	Name    string
 	Link    string
+	To      string
 	Expires string
 }
 
@@ -198,7 +207,11 @@ func (d *Dashboard) activeShareRows(owner string) []shareRow {
 		if !sh.Active(now) {
 			continue
 		}
-		rows = append(rows, shareRow{ID: sh.ID, Name: sh.Name, Link: d.shareLink(sh.ID), Expires: shareExpiryText(sh.Expiry)})
+		to := "Anyone with the link"
+		if sh.Recipient != "" {
+			to = "Restricted"
+		}
+		rows = append(rows, shareRow{ID: sh.ID, Name: sh.Name, Link: d.shareLink(sh.ID), To: to, Expires: shareExpiryText(sh.Expiry)})
 	}
 	return rows
 }
