@@ -303,6 +303,40 @@ func Upload(ctx context.Context, server string, body []byte, contentType string,
 	return d, nil
 }
 
+// MirrorFetch fetches an inbound-mirror source URL through the SSRF-guarded
+// client and returns the bytes plus the source's Content-Type. netguard always
+// denies cloud-metadata/multicast/unspecified addresses and denies LAN/loopback
+// too under the strict policy (restrict_servers_to_public), so a member can't
+// point /mirror at the host's internal network. The read is bounded by maxBytes
+// (0 → the process-wide fetch ceiling) so a hostile source can't stream forever.
+func MirrorFetch(ctx context.Context, rawURL string, maxBytes int64) ([]byte, string, error) {
+	if maxBytes <= 0 || maxBytes > maxBlobFetch {
+		maxBytes = maxBlobFetch
+	}
+	fctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(fctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	res, err := guardedClient.Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("source returned HTTP %d", res.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, maxBytes+1))
+	if err != nil {
+		return nil, "", err
+	}
+	if int64(len(b)) > maxBytes {
+		return nil, "", fmt.Errorf("source blob exceeds the %d-byte cap", maxBytes)
+	}
+	return b, res.Header.Get("Content-Type"), nil
+}
+
 // Mirror tells a target server to pull a blob it doesn't have from sourceURL
 // (BUD-04 PUT /mirror), authorized by an upload-scoped BUD-11 token carrying the
 // blob's hash. The blob's bytes never pass through hanami, the server fetches

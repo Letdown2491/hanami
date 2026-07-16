@@ -23,7 +23,12 @@ first release. Until then everything lives under **Unreleased**.
   `modernc.org/sqlite`, so the single static binary is preserved; listing and
   per-member usage are indexed queries that scale to many thousands of blobs),
   gated to a trusted npub allowlist, BUD-01/02/04
-  (get / upload / list / delete / mirror) with BUD-11 (kind:24242) auth.
+  (get / upload / list / delete / mirror) with BUD-11 (kind:24242) auth. Inbound
+  `PUT /mirror` is hanami's own handler, not khatru's (whose mirror fetches the
+  client URL unguarded and gates membership only afterward, a pre-gate SSRF): it
+  verifies the auth event, gates to a member first, then fetches through the
+  SSRF-guarded, size-bounded client, verifies the bytes against a committed hash,
+  and stores under the member's quota.
 - **Keyless sign-in**: NIP-07 browser extension (Alby, nos2x, …) with full
   parity to a NIP-46 bunker; the daemon never holds your key. Any whitelisted
   member can sign in; `owner_npub` is the admin.

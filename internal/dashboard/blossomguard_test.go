@@ -31,11 +31,13 @@ func TestBlossomGuard(t *testing.T) {
 		return req
 	}
 
-	// 1. Inbound /mirror is disabled (khatru's handler is a pre-auth SSRF).
+	// 1. Inbound /mirror is owned by hanami, not khatru: an invalid-auth request is
+	// rejected (403) by our handler before any fetch, so the SSRF URL is never hit
+	// (khatru would have fetched it pre-gate). "Nostr x" fails ParseAuth → 403.
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, wire(http.MethodPut, "/mirror", `{"url":"http://169.254.169.254/"}`))
-	if rec.Code != http.StatusMethodNotAllowed {
-		t.Errorf("PUT /mirror = %d, want 405", rec.Code)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("PUT /mirror (bad auth) = %d, want 403 (rejected before any fetch)", rec.Code)
 	}
 
 	// 2. A spoofed-Content-Length upload is rejected before khatru allocates.

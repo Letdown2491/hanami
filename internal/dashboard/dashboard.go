@@ -1677,10 +1677,10 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 //   - An upload size cap enforced BEFORE khatru allocates the client-declared
 //     Content-Length (khatru does `make([]byte, …, size)` pre-auth, so a spoofed
 //     Content-Length would otherwise OOM the server).
-//   - Disables the inbound /mirror endpoint: khatru fetches the given URL with an
-//     unguarded client before the member gate runs, a pre-auth SSRF. hanami's own
-//     mirroring is client-side and unaffected; see the members-phase notes for a
-//     guarded re-enable.
+//   - Owns the inbound /mirror endpoint (BUD-04): khatru's handler fetches the
+//     given URL unguarded and gates membership only afterward (a pre-gate SSRF),
+//     so we route PUT /mirror to MirrorInbound, which verifies auth, gates to a
+//     member first, then does an SSRF-guarded, size-bounded, hash-verified store.
 func (d *Dashboard) blossomGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -1693,8 +1693,16 @@ func (d *Dashboard) blossomGuard(next http.Handler) http.Handler {
 			return
 		}
 		if r.URL.Path == "/mirror" {
-			h.Set("X-Reason", "mirror is disabled on this server")
-			http.Error(w, "mirror is disabled on this server", http.StatusMethodNotAllowed)
+			// hanami owns /mirror (BUD-04): khatru's handler fetches the client URL
+			// unguarded and gates membership only afterward (a pre-gate SSRF), so we
+			// never hand it through. MirrorInbound does auth → member gate → guarded,
+			// bounded fetch → hash-verify → quota'd store, in that safe order.
+			if r.Method == http.MethodPut {
+				d.MirrorInbound(w, r)
+			} else {
+				h.Set("X-Reason", "mirror accepts PUT")
+				http.Error(w, "mirror accepts PUT", http.StatusMethodNotAllowed)
+			}
 			return
 		}
 		isIngest := r.Method == http.MethodPut && (r.URL.Path == "/upload" || r.URL.Path == "/media")
