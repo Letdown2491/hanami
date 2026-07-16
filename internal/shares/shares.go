@@ -12,35 +12,58 @@
 // The stored key is the deliberate cost of on-demand serving: it lets the trusted
 // daemon decrypt a file its owner chose to share. Blossom/relays still only ever
 // hold ciphertext.
+//
+// Backed by SQLite (the same pure-Go modernc driver as the blob index), since
+// shares are user-generated and unbounded, looked up by id on the public /s hot
+// path, listed per owner, and pruned on expiry — indexed-store work, not the
+// small bounded config that lives in the *.json state files.
 package shares
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"os"
-	"path/filepath"
-	"sync"
+	"fmt"
 	"time"
+
+	_ "modernc.org/sqlite" // registers the pure-Go "sqlite" driver
 )
+
+const schema = `
+CREATE TABLE IF NOT EXISTS shares (
+  id        TEXT PRIMARY KEY,
+  owner     TEXT    NOT NULL,
+  sha       TEXT    NOT NULL,
+  enc_key   TEXT    NOT NULL,
+  iv        TEXT    NOT NULL,
+  name      TEXT    NOT NULL DEFAULT '',
+  mime      TEXT    NOT NULL DEFAULT '',
+  servers   TEXT    NOT NULL DEFAULT '[]',
+  recipient TEXT    NOT NULL DEFAULT '',
+  expiry    INTEGER NOT NULL DEFAULT 0,
+  created   INTEGER NOT NULL DEFAULT 0,
+  revoked   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_shares_owner ON shares(owner);
+`
 
 // Share is one share link's record.
 type Share struct {
-	ID      string   `json:"id"`                // unguessable; the bearer capability
-	Owner   string   `json:"owner"`             // pubkey (hex) whose private file this is
-	SHA     string   `json:"sha"`               // ciphertext hash (Blossom address)
-	Key     string   `json:"key"`               // base64 AES-256 key, captured at creation
-	IV      string   `json:"iv"`                // base64 GCM nonce
-	Name    string   `json:"name"`              // plaintext filename, for the recipient
-	Mime    string   `json:"mime"`              // plaintext MIME type
-	Servers []string `json:"servers,omitempty"` // placement hints for the ciphertext
+	ID      string   // unguessable; the bearer capability
+	Owner   string   // pubkey (hex) whose private file this is
+	SHA     string   // ciphertext hash (Blossom address)
+	Key     string   // base64 AES-256 key, captured at creation
+	IV      string   // base64 GCM nonce
+	Name    string   // plaintext filename, for the recipient
+	Mime    string   // plaintext MIME type
+	Servers []string // placement hints for the ciphertext
 	// Recipient, when set (hex pubkey), gates the share: only that npub, after
 	// signing a challenge, may view it. Empty = a bearer link (anyone with it).
-	Recipient string `json:"recipient,omitempty"`
-	Expiry    int64  `json:"expiry,omitempty"` // unix seconds; 0 = never expires
-	Created   int64  `json:"created"`
-	Revoked   bool   `json:"revoked,omitempty"`
+	Recipient string
+	Expiry    int64 // unix seconds; 0 = never expires
+	Created   int64
+	Revoked   bool
 }
 
 // Expired reports whether the share is past its expiry as of now.
@@ -52,34 +75,34 @@ func (s Share) Expired(now time.Time) bool {
 // expired). Recipient gating is checked separately by the caller.
 func (s Share) Active(now time.Time) bool { return !s.Revoked && !s.Expired(now) }
 
-// Store is a persisted set of shares, keyed by id.
+// Store is the SQLite-backed share store.
 type Store struct {
-	mu   sync.RWMutex
-	path string
-	byID map[string]*Share
+	db *sql.DB
 }
 
-// Open loads (or initializes) the share store at path.
+// Open readies the share store at path (":memory:" for an ephemeral one). WAL +
+// a single connection, mirroring the blob index.
 func Open(path string) (*Store, error) {
-	s := &Store{path: path, byID: map[string]*Share{}}
-	b, err := os.ReadFile(path)
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return s, nil
-		}
 		return nil, err
 	}
-	var list []*Share
-	if err := json.Unmarshal(b, &list); err != nil {
-		return nil, err
-	}
-	for _, sh := range list {
-		if sh.ID != "" {
-			s.byID[sh.ID] = sh
+	db.SetMaxOpenConns(1)
+	for _, pragma := range []string{"PRAGMA journal_mode=WAL", "PRAGMA busy_timeout=5000", "PRAGMA synchronous=NORMAL"} {
+		if _, err := db.Exec(pragma); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("shares: %s: %w", pragma, err)
 		}
 	}
-	return s, nil
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("shares: schema: %w", err)
+	}
+	return &Store{db: db}, nil
 }
+
+// Close releases the database.
+func (s *Store) Close() error { return s.db.Close() }
 
 // newID returns an unguessable 128-bit hex id.
 func newID() (string, error) {
@@ -90,81 +113,80 @@ func newID() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
-// Create assigns an id, stores the share, and persists. Created is stamped by the
-// caller (pass time.Now().Unix()) so this stays deterministic for tests.
+// Create assigns an id, inserts the share, and returns it.
 func (s *Store) Create(sh Share) (*Share, error) {
 	id, err := newID()
 	if err != nil {
 		return nil, err
 	}
 	sh.ID = id
-	s.mu.Lock()
-	s.byID[id] = &sh
-	err = s.saveLocked()
-	s.mu.Unlock()
+	servers, _ := json.Marshal(sh.Servers)
+	_, err = s.db.Exec(
+		`INSERT INTO shares(id,owner,sha,enc_key,iv,name,mime,servers,recipient,expiry,created,revoked)
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?,0)`,
+		sh.ID, sh.Owner, sh.SHA, sh.Key, sh.IV, sh.Name, sh.Mime, string(servers), sh.Recipient, sh.Expiry, sh.Created)
 	if err != nil {
 		return nil, err
 	}
 	return &sh, nil
 }
 
-// Get returns a copy of the share with id, if present.
-func (s *Store) Get(id string) (Share, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if sh, ok := s.byID[id]; ok {
-		return *sh, true
+const selectCols = `id,owner,sha,enc_key,iv,name,mime,servers,recipient,expiry,created,revoked`
+
+func scanShare(sc interface{ Scan(...any) error }) (Share, error) {
+	var sh Share
+	var servers string
+	var revoked int
+	if err := sc.Scan(&sh.ID, &sh.Owner, &sh.SHA, &sh.Key, &sh.IV, &sh.Name, &sh.Mime, &servers, &sh.Recipient, &sh.Expiry, &sh.Created, &revoked); err != nil {
+		return sh, err
 	}
-	return Share{}, false
+	_ = json.Unmarshal([]byte(servers), &sh.Servers)
+	sh.Revoked = revoked != 0
+	return sh, nil
+}
+
+// Get returns the share with id, if present.
+func (s *Store) Get(id string) (Share, bool) {
+	sh, err := scanShare(s.db.QueryRow(`SELECT `+selectCols+` FROM shares WHERE id=?`, id))
+	if err != nil {
+		return Share{}, false
+	}
+	return sh, true
 }
 
 // List returns the owner's shares, newest first.
 func (s *Store) List(owner string) []Share {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	rows, err := s.db.Query(`SELECT `+selectCols+` FROM shares WHERE owner=? ORDER BY created DESC`, owner)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
 	var out []Share
-	for _, sh := range s.byID {
-		if sh.Owner == owner {
-			out = append(out, *sh)
+	for rows.Next() {
+		if sh, err := scanShare(rows); err == nil {
+			out = append(out, sh)
 		}
 	}
-	sortByCreatedDesc(out)
 	return out
 }
 
 // Revoke marks the owner's share revoked. Returns false if it isn't theirs or
 // doesn't exist (so a member can't revoke another's share).
 func (s *Store) Revoke(id, owner string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sh, ok := s.byID[id]
-	if !ok || sh.Owner != owner {
+	res, err := s.db.Exec(`UPDATE shares SET revoked=1 WHERE id=? AND owner=?`, id, owner)
+	if err != nil {
 		return false
 	}
-	sh.Revoked = true
-	_ = s.saveLocked()
-	return true
+	n, _ := res.RowsAffected()
+	return n > 0
 }
 
-func (s *Store) saveLocked() error {
-	list := make([]*Share, 0, len(s.byID))
-	for _, sh := range s.byID {
-		list = append(list, sh)
-	}
-	b, err := json.MarshalIndent(list, "", "  ")
+// Prune deletes revoked and expired shares (housekeeping). Returns the count.
+func (s *Store) Prune(now time.Time) int64 {
+	res, err := s.db.Exec(`DELETE FROM shares WHERE revoked=1 OR (expiry>0 AND expiry<=?)`, now.Unix())
 	if err != nil {
-		return err
+		return 0
 	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(s.path, b, 0o600)
-}
-
-func sortByCreatedDesc(sh []Share) {
-	for i := 1; i < len(sh); i++ {
-		for j := i; j > 0 && sh[j].Created > sh[j-1].Created; j-- {
-			sh[j], sh[j-1] = sh[j-1], sh[j]
-		}
-	}
+	n, _ := res.RowsAffected()
+	return n
 }

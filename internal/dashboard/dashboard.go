@@ -179,12 +179,13 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 	d.redTarget.Store(int64(cfg.RedundancyTarget))
 	d.scrubMin.Store(int64(cfg.ScrubIntervalMin))
 	d.loadDurabilityPrefs() // saved overrides win over the config defaults
-	if sh, err := shares.Open(filepath.Join(cfg.DataDir, "shares.json")); err == nil {
+	if sh, err := shares.Open(filepath.Join(cfg.DataDir, "shares.db")); err == nil {
 		d.shares = sh
 	} else {
-		log.Printf("shares: %v (starting with an empty share store)", err)
-		d.shares, _ = shares.Open(filepath.Join(cfg.DataDir, ".shares-empty"))
+		log.Printf("shares: %v (using an in-memory share store)", err)
+		d.shares, _ = shares.Open(":memory:")
 	}
+	d.shares.Prune(time.Now()) // drop revoked/expired rows left from earlier runs
 	// NIP-07 sign-in gets a browser-bridge signer so the daemon can request
 	// signatures/NIP-44 from the extension, full parity with a bunker.
 	d.signHub = browsersign.NewHub()

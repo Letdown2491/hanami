@@ -7,7 +7,7 @@ import (
 )
 
 func TestStoreCRUDAndPersist(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "shares.json")
+	path := filepath.Join(t.TempDir(), "shares.db")
 	s, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
