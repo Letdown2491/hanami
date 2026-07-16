@@ -1,11 +1,47 @@
 # Changelog
 
 All notable changes to hanami are documented here. The format is based on
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims to
-follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it tags a
-first release. Until then everything lives under **Unreleased**.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-07-15
+
+### Added
+- **Folder rename and download-as-zip**: rename a folder as a real path-rename
+  (re-addresses the folder and its whole subtree so path and label stay in sync),
+  and download a folder's public files as one proxied, content-addressed archive.
+- **Video thumbnails**: grid posters for videos, captured client-side (the browser
+  already decodes the video, so no ffmpeg/CGo and the pure-Go static binary
+  stays), then cached locally like an image thumbnail and never uploaded to a
+  Blossom server. Public posters are shared by hash; private videos are captured
+  from the decrypt-served stream and cached per-owner, served only back to that
+  member. A play badge marks video posters, and pdf/doc/archive tiles get a
+  cleaner page-style placeholder.
+- **Guarded inbound `PUT /mirror`** (BUD-04): hanami's own handler, replacing
+  khatru's (whose mirror fetches the client URL unguarded and gates membership
+  only afterward, a pre-gate SSRF). It verifies the auth event, gates to a member
+  first, then fetches through the SSRF-guarded, size-bounded client, verifies the
+  bytes against a committed hash, and stores under the member's quota.
+- **Live-adjustable background scrub**: the owner can change the durability scrub
+  interval, or turn it off, in Settings > Storage without a restart
+  (`scrub_interval_min` now only seeds the default). Plus a warm-on-view scrub
+  that fires the first time you open your library each session, so counts are
+  HEAD-accurate within seconds of a boot or restart instead of waiting for the
+  periodic tick.
+- **Durability read/upload interop**: reads retry once with a BUD-11 token if a
+  server gates them (401/403), and uploads skip a BUD-06 `HEAD /upload` pre-check
+  rejection (413/415) rather than waste the transfer.
+- **About row** (Settings > Advanced): the running version, build revision (when
+  the binary carries a VCS stamp), and this session's signing mode.
+
+### Changed
+- Dark-mode readability + folder/file tiles: brighter muted tone so counts,
+  sidebar icons, labels, and the footer read clearly on the dark ground; a new
+  filled folder icon (soft macOS-style silhouette that fills the tile) and a
+  larger paper-style file placeholder, both drawn from the warm panel palette so
+  they sit in the same ink wash as the sidebar in either theme.
+
+## [0.1.0] - 2026-07-14
 
 ### Added
 - **Multi-member support**: multiple whitelisted npubs can sign in, each with an
@@ -17,18 +53,13 @@ first release. Until then everything lives under **Unreleased**.
 - **Upload concurrency cap** (`max_concurrent_uploads`, default 8): bounds
   simultaneous in-flight blob ingestions so peak memory stays roughly
   `max_concurrent_uploads * max_blob_size` instead of unbounded.
-
 - **Built-in Blossom server** (`khatru/blossom`) over a content-addressed
   filesystem byte store with a SQLite ownership index (pure-Go
   `modernc.org/sqlite`, so the single static binary is preserved; listing and
   per-member usage are indexed queries that scale to many thousands of blobs),
-  gated to a trusted npub allowlist, BUD-01/02/04
-  (get / upload / list / delete / mirror) with BUD-11 (kind:24242) auth. Inbound
-  `PUT /mirror` is hanami's own handler, not khatru's (whose mirror fetches the
-  client URL unguarded and gates membership only afterward, a pre-gate SSRF): it
-  verifies the auth event, gates to a member first, then fetches through the
-  SSRF-guarded, size-bounded client, verifies the bytes against a committed hash,
-  and stores under the member's quota.
+  gated to a trusted npub allowlist, BUD-01/02 (get / upload / list / delete)
+  with BUD-11 (kind:24242) auth. Inbound `/mirror` shipped disabled, pending a
+  safe implementation (khatru's fetches the client URL pre-gate).
 - **Keyless sign-in**: NIP-07 browser extension (Alby, nos2x, …) with full
   parity to a NIP-46 bunker; the daemon never holds your key. Any whitelisted
   member can sign in; `owner_npub` is the admin.
@@ -36,12 +67,9 @@ first release. Until then everything lives under **Unreleased**.
   list, deduped by hash, each showing where it lives, corrected with
   HEAD-verified placement.
 - **Folders** (NIP-51 `bloom-folder:` lists): create, move (re-addresses the whole
-  subtree via NIP-09), rename (a real path-rename that re-addresses the subtree so
-  path and label stay in sync), download-as-zip (a folder's public files as one
-  proxied, content-addressed archive), and delete (recursive, NIP-09), with
-  drill-down navigation and folder-tree pickers, a single-file/batch move picker
-  and a move-folder destination picker, with member counts and an inline "New
-  folder".
+  subtree via NIP-09), and delete (recursive, NIP-09), with drill-down navigation
+  and folder-tree pickers, a single-file/batch move picker and a move-folder
+  destination picker, with member counts and an inline "New folder".
 - **Private files**: encrypted on your device before upload (the server only
   ever stores ciphertext); passphrase- or NIP-44-unlock, decrypt-and-serve with
   Range support for media seeking, healing across servers by hash.
@@ -53,16 +81,11 @@ first release. Until then everything lives under **Unreleased**.
 - **Durability**: a configurable redundancy target backed by a HEAD-verified
   placement overlay treated as the source of truth (BUD-12 marks `/list` optional
   and servers under-report it), kept fresh by a background scrub that runs by
-  default (`scrub_interval_min` seeds the default; the owner can change the
-  interval, or turn it off, live in Settings > Storage without a restart) plus a
-  warm-on-view scrub that fires the first time you open your library each session,
-  so the counts are HEAD-accurate within seconds of a boot or restart instead of
-  waiting for the periodic tick. Reads retry once with a BUD-11 token if a server
-  gates them (401/403), and uploads skip a BUD-06 `HEAD /upload` pre-check
-  rejection (413/415) rather than waste the transfer. Seal-line status is a colour dot + "x of y synced ·
-  verified <ago>"; "All Files" counts the whole library and scopes down per
-  folder/server/kind; sidebar and server-view counts reflect what a server
-  actually holds; and a check-&-repair panel tops up under-replicated files.
+  default (`scrub_interval_min`, negative to disable). Seal-line status is a
+  colour dot + "x of y synced · verified <ago>"; "All Files" counts the whole
+  library and scopes down per folder/server/kind; sidebar and server-view counts
+  reflect what a server actually holds; and a check-&-repair panel tops up
+  under-replicated files.
 - **Set as wallpaper**: use any image as the desktop backdrop behind the floating
   window (per-browser preference; served downscaled and metadata-stripped through
   the proxy, so the browser never hits a remote host).
@@ -70,18 +93,9 @@ first release. Until then everything lives under **Unreleased**.
   plaintext tags) so the sidebar and every server picker show "Primal" / "My NAS"
   instead of bare hostnames; the names follow your npub, empty reverts to the
   hostname.
-- **About row** (Settings > Advanced): the running version, build revision (when
-  the binary carries a VCS stamp), and this session's signing mode.
 - **Inline preview**: images (proxied, resized thumbnails), and text / Markdown
   / code rendered with an owned CommonMark-subset renderer (no goldmark
   dependency); private text preview decrypts on demand.
-- **Video thumbnails**: grid posters for videos, captured client-side (the browser
-  already decodes the video, so no ffmpeg/CGo and the pure-Go static binary
-  stays), then cached locally like an image thumbnail and never uploaded to a
-  Blossom server. Public posters are shared by hash; private videos are captured
-  from the decrypt-served stream and cached per-owner, served only back to that
-  member. A play badge marks video posters, and pdf/doc/archive tiles get a
-  cleaner page-style placeholder.
 - **Context-aware empty states** with an ensō brush mark and the right call to
   action per view (first-run, folder, private, kind, server, search).
 - **Public-deployment hardening**: CSRF (same-origin), anti-DNS-rebinding host
@@ -101,11 +115,6 @@ first release. Until then everything lives under **Unreleased**.
   calm accent instead of competing blocks; semantic reds (danger actions,
   critical/missing durability, the private-file lock) stay saturated because they
   signal risk.
-- Dark-mode readability + folder/file tiles: brighter muted tone so counts,
-  sidebar icons, labels, and the footer read clearly on the dark ground; a new
-  filled folder icon (soft macOS-style silhouette that fills the tile) and a
-  larger paper-style file placeholder, both drawn from the warm panel palette so
-  they sit in the same ink wash as the sidebar in either theme.
 - Every action self-refreshes the grid and the sidebar/seal-line counts in place
   (out-of-band swaps), no full-page reloads.
 - Kinds count globally across all folders and servers, not just the current view.
@@ -156,4 +165,5 @@ first release. Until then everything lives under **Unreleased**.
   official reference vectors, and private-blob / envelope decryption verified
   against WebCrypto golden vectors, so on-wire formats stay byte-compatible.
 
-[Unreleased]: https://github.com/Letdown2491/hanami/commits/main
+[0.2.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.2.0
+[0.1.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.1.0
