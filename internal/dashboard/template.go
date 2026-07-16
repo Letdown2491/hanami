@@ -17,11 +17,11 @@ const styleCSS = `
   --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,sans-serif;
 }
 @media (prefers-color-scheme:dark){:root{
-  --bg:#15140f;--panel:#1e1c16;--panel-2:#26241c;--text:#e9e3d6;--muted:#6e695f;
+  --bg:#15140f;--panel:#1e1c16;--panel-2:#26241c;--text:#e9e3d6;--muted:#9a9282;
   --line:#322e25;--accent:#df6a4f;--good:#8a9a7b;--warn:#d0a03f;
 }}
 :root[data-theme="dark"]{
-  --bg:#15140f;--panel:#1e1c16;--panel-2:#26241c;--text:#e9e3d6;--muted:#6e695f;
+  --bg:#15140f;--panel:#1e1c16;--panel-2:#26241c;--text:#e9e3d6;--muted:#9a9282;
   --line:#322e25;--accent:#df6a4f;--good:#8a9a7b;--warn:#d0a03f;
 }
 /* Explicit light, beats the prefers-color-scheme:dark block so a user on a dark

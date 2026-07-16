@@ -96,6 +96,11 @@ first release. Until then everything lives under **Unreleased**.
   calm accent instead of competing blocks; semantic reds (danger actions,
   critical/missing durability, the private-file lock) stay saturated because they
   signal risk.
+- Dark-mode readability + folder/file tiles: brighter muted tone so counts,
+  sidebar icons, labels, and the footer read clearly on the dark ground; a new
+  filled folder icon (soft macOS-style silhouette that fills the tile) and a
+  larger paper-style file placeholder, both drawn from the warm panel palette so
+  they sit in the same ink wash as the sidebar in either theme.
 - Every action self-refreshes the grid and the sidebar/seal-line counts in place
   (out-of-band swaps), no full-page reloads.
 - Kinds count globally across all folders and servers, not just the current view.

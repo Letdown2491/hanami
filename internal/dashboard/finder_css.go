@@ -142,24 +142,32 @@ a.sb-item:hover{background:var(--panel-2);text-decoration:none}
 .thumb{width:92px;height:92px;display:flex;align-items:center;justify-content:center;margin-bottom:.45rem;position:relative}
 .thumb img{width:100%;height:100%;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
 /* document glyph with a folded corner */
-.glyph{width:62px;height:80px;position:relative;background:var(--bg);border:1px solid var(--line);
-  border-radius:4px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:9px;
-  font-family:var(--mono);font-size:.6rem;font-weight:600;letter-spacing:.02em;color:var(--muted)}
-.glyph::after{content:"";position:absolute;top:-1px;right:-1px;border-width:0 15px 15px 0;border-style:solid;
-  border-color:var(--panel) var(--panel) var(--line) var(--line)}
+/* File placeholder = a paper card. Fill + edge tinted with --text (like the
+   folder) so it reads on either ground instead of blending into the dark bg; a
+   touch lighter than the folder so a file reads as "paper" vs "folder". */
+.glyph{width:70px;height:88px;position:relative;border-radius:5px;
+  background:var(--panel);border:1px solid var(--line);
+  display:flex;align-items:flex-end;justify-content:center;padding-bottom:11px;
+  font-family:var(--mono);font-size:.62rem;font-weight:600;letter-spacing:.02em;color:var(--muted)}
+/* dog-ear: the folded corner reveals the page-back (bg) with a warm edge */
+.glyph::after{content:"";position:absolute;top:-1px;right:-1px;border-width:0 16px 16px 0;border-style:solid;
+  border-color:transparent var(--bg) var(--line) transparent}
 .glyph.k-image{color:var(--good)} .glyph.k-video{color:var(--accent)} .glyph.k-audio{color:var(--good)}
-/* document glyph: faint ruled lines so pdf/doc tiles read as a page, not a blank card */
-.glyph.k-doc::before,.glyph.k-archive::before{content:"";position:absolute;left:11px;right:11px;top:15px;height:30px;
-  background:repeating-linear-gradient(var(--line) 0 2px,transparent 2px 9px);border-radius:1px;opacity:.75}
-.glyph.k-archive::before{background:none;border:1.5px dashed var(--line);height:26px;border-radius:3px}
+/* document glyph: faint warm ruled lines so pdf/doc tiles read as a page, not a blank card */
+.glyph.k-doc::before,.glyph.k-archive::before{content:"";position:absolute;left:13px;right:13px;top:18px;height:34px;
+  background:repeating-linear-gradient(color-mix(in srgb,var(--muted) 55%,transparent) 0 2px,transparent 2px 9px);border-radius:1px;opacity:.85}
+.glyph.k-archive::before{background:none;border:1.5px dashed color-mix(in srgb,var(--muted) 55%,transparent);height:28px;border-radius:3px}
 /* play mark for a video still awaiting (or without) a captured poster */
 .glyph.k-video::before{content:"";position:absolute;top:calc(50% - 6px);left:calc(50% - 4px);
   border-style:solid;border-width:7px 0 7px 12px;border-color:transparent transparent transparent var(--accent);opacity:.85}
 /* folder glyph: body + tab */
-.folder-glyph{width:82px;height:60px;margin-top:9px;position:relative;background:var(--panel-2);
-  border:1px solid var(--line);border-radius:3px 6px 6px 6px}
-.folder-glyph::before{content:"";position:absolute;top:-8px;left:5px;width:30px;height:9px;background:var(--panel-2);
-  border:1px solid var(--line);border-bottom:none;border-radius:5px 6px 0 0}
+/* macOS-style folder (icoFolderCard): back panel + tab behind a front pocket.
+   Both are tinted with --text so the card reads on either ground; the front is a
+   touch more tinted than the back for a hint of depth. */
+.folder-svg{width:100%;height:auto;display:block;stroke-linejoin:round}
+.folder-svg path{stroke-width:1.4}
+.fld-back{fill:var(--panel);stroke:var(--line)}
+.fld-front{fill:var(--panel-2);stroke:var(--line)}
 /* play badge: marks a tile whose poster is a video frame, so it reads as playable
    at a glance and doesn't get mistaken for an image */
 .vbadge{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:26px;height:26px;border-radius:50%;
