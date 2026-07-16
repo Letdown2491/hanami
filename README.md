@@ -39,13 +39,16 @@ touches the daemon), private-by-default, thin, dependency-light, ~zero JS.
 - **Upload / delete / bulk actions**: store on the built-in server and
   replicate to your declared servers via your signer; multi-select for batch
   delete, copy, move, and zip download.
-- **Share links**: mint a link to one of your private files that anyone can view
+- **Share links**: mint a link to a file, or a whole folder, that anyone can view
   in a browser, or restrict it to a specific npub (they sign in with that Nostr
-  key). Server-mediated so it can actually expire or be revoked: hanami records
-  the file's key at creation and the public `/s/<id>` endpoint checks the policy
-  and decrypts-and-serves, so Blossom and relays still only ever see ciphertext.
-  A "Shared links" page lists every link with its audience, expiry, and age, and
-  revokes any of them. Works while your instance is online at a public URL.
+  key). Server-mediated so it can actually expire or be revoked: for a private
+  file hanami records the key at creation and `/s/<id>` decrypts-and-serves (so
+  Blossom and relays still only ever see ciphertext); a public file is proxied
+  as-is; a folder share is a browsable snapshot of its subtree. A "Shared links"
+  page lists every link with its audience, expiry, and age, and revokes any. A
+  Settings → Sharing pane holds the instance controls (public-read toggle, a
+  master switch) and per-folder "don't allow sharing". Works while your instance
+  is online at a public URL.
 - **Durability**: keep every file on at least N locations. Placement is
   HEAD-verified (BUD-12 marks `/list` optional and servers under-report it) and
   trusted as the source of truth, kept fresh by a background scrub that runs by

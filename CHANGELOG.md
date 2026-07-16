@@ -7,6 +7,12 @@ All notable changes to hanami are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **Public files are shareable too**: public files now get "Share…" (server-
+  mediated, Anyone/npub + expiry) alongside "Copy public link". A public share
+  carries no key and is served as-is at `/s/<id>/raw` (no sha leak), so a link
+  holder's access really is gated by expiry/revoke; the dialog is honest that a
+  public blob stays reachable by anyone who already has its hash. Single-file
+  sharing no longer needs a live signer (a public file has no key to capture).
 - **Per-folder share policy**: a folder menu toggle ("Don't allow sharing" /
   "Allow sharing") that marks a folder non-shareable. It rides on the folder
   event's Bloom `share-policy` tag (preserved through rename/move), and inherits

@@ -10,9 +10,56 @@ import (
 	"github.com/nbd-wtf/go-nostr/nip19"
 
 	"hanami/internal/blossom"
+	"hanami/internal/folders"
+	"hanami/internal/library"
+	"hanami/internal/privatelist"
 	"hanami/internal/privblob"
 	"hanami/internal/shares"
 )
+
+// shareTarget is a file resolved for sharing: a private file carries a key (the
+// server decrypts on serve), a public file carries none (served as-is).
+type shareTarget struct {
+	Name    string
+	Mime    string
+	Servers []string
+	Key     string // "" for a public file
+	IV      string
+	Public  bool
+	blocked bool // its folder's share policy forbids sharing
+}
+
+func libItem(lib library.Library, sha string) *library.Item {
+	for i := range lib.Items {
+		if lib.Items[i].SHA256 == sha {
+			return &lib.Items[i]
+		}
+	}
+	return nil
+}
+
+// shareTargetFromSha resolves a sha to a shareable file, private (with its
+// decryption key) or public (no key). ok=false when it's neither a decryptable
+// private file nor a known public blob.
+func (d *Dashboard) shareTargetFromSha(folderList []folders.Folder, priv privatelist.PrivateList, lib library.Library, sha string) (shareTarget, bool) {
+	if e := findPrivateEntry(priv, sha); e != nil {
+		if e.Encryption == nil {
+			return shareTarget{}, false
+		}
+		return shareTarget{
+			Name: e.Name, Mime: e.Type, Servers: e.Servers,
+			Key: e.Encryption.Key, IV: e.Encryption.IV,
+			blocked: pathShareBlocked(folderList, e.FolderPath),
+		}, true
+	}
+	if it := libItem(lib, sha); it != nil {
+		return shareTarget{
+			Name: orShort(folders.BuildNameMap(folderList)[sha], sha), Mime: it.Type, Servers: it.Servers,
+			Public: true, blocked: blockedShaSet(folderList)[sha],
+		}, true
+	}
+	return shareTarget{}, false
+}
 
 // Share links are server-mediated (docs/memory "Model P"): the owner mints a
 // link, hanami records the file's decryption key + a policy (expiry, revoke), and
@@ -119,9 +166,9 @@ type manageSharesData struct {
 	WallpaperSha string
 }
 
-// Share renders the "create a share link" dialog for a private file.
+// Share renders the "create a share link" dialog for a file (private or public).
 func (d *Dashboard) Share(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSigner(w, r, "share files")
+	sess, ok := d.requireSession(w, r)
 	if !ok {
 		return
 	}
@@ -130,15 +177,19 @@ func (d *Dashboard) Share(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sha := strings.ToLower(r.URL.Query().Get("sha"))
-	folderList, priv, _ := d.cachedView(r.Context(), sess)
-	entry := findPrivateEntry(priv, sha)
-	if entry == nil {
-		http.Error(w, "not a private file", http.StatusNotFound)
+	folderList, priv, lib := d.cachedView(r.Context(), sess)
+	tgt, ok := d.shareTargetFromSha(folderList, priv, lib, sha)
+	if !ok {
+		http.Error(w, "that file can't be shared", http.StatusNotFound)
 		return
 	}
-	if pathShareBlocked(folderList, entry.FolderPath) {
+	if tgt.blocked {
 		opError(w, "This file is in a folder set to not be shared.")
 		return
+	}
+	note := "Your server decrypts and serves this file on demand."
+	if tgt.Public {
+		note = "Revoking or expiring stops the link, but a public file stays reachable by anyone who already has its hash."
 	}
 	prefs := readPrefs(r)
 	w.Header().Set("content-type", "text/html; charset=utf-8")
@@ -146,8 +197,8 @@ func (d *Dashboard) Share(w http.ResponseWriter, r *http.Request) {
 		Action:      "/app/share",
 		TargetName:  "sha",
 		TargetValue: sha,
-		Title:       entry.Name,
-		Note:        "Your server decrypts and serves this file on demand.",
+		Title:       tgt.Name,
+		Note:        note,
 		Options:     shareExpiryOptionList(),
 		DefaultMode: prefs.ShareMode,
 		DefaultExp:  prefs.ShareExp,
@@ -155,11 +206,11 @@ func (d *Dashboard) Share(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// CreateShare mints a share link for a private file, capturing its decryption key
-// now (the owner is signed in) so /s/<id> can serve it on demand without the
-// owner online.
+// CreateShare mints a share link for a file. A private file's decryption key is
+// captured now (the owner is signed in) so /s/<id> can decrypt-and-serve without
+// the owner online; a public file carries no key and is served as-is.
 func (d *Dashboard) CreateShare(w http.ResponseWriter, r *http.Request) {
-	sess, ok := d.requireSigner(w, r, "share files")
+	sess, ok := d.requireSession(w, r)
 	if !ok {
 		return
 	}
@@ -178,13 +229,13 @@ func (d *Dashboard) CreateShare(w http.ResponseWriter, r *http.Request) {
 		opError(w, errMsg)
 		return
 	}
-	folderList, priv, _ := d.cachedView(r.Context(), sess)
-	entry := findPrivateEntry(priv, sha)
-	if entry == nil || entry.Encryption == nil {
-		opError(w, "That file can't be shared (not a decryptable private file).")
+	folderList, priv, lib := d.cachedView(r.Context(), sess)
+	tgt, ok := d.shareTargetFromSha(folderList, priv, lib, sha)
+	if !ok {
+		opError(w, "That file can't be shared.")
 		return
 	}
-	if pathShareBlocked(folderList, entry.FolderPath) {
+	if tgt.blocked {
 		opError(w, "This file is in a folder set to not be shared.")
 		return
 	}
@@ -196,11 +247,11 @@ func (d *Dashboard) CreateShare(w http.ResponseWriter, r *http.Request) {
 	sh, err := d.shares.Create(shares.Share{
 		Owner:     sess.Pubkey,
 		SHA:       sha,
-		Key:       entry.Encryption.Key,
-		IV:        entry.Encryption.IV,
-		Name:      entry.Name,
-		Mime:      entry.Type,
-		Servers:   entry.Servers,
+		Key:       tgt.Key,
+		IV:        tgt.IV,
+		Name:      tgt.Name,
+		Mime:      tgt.Mime,
+		Servers:   tgt.Servers,
 		Recipient: recipient,
 		Expiry:    expiry,
 		Created:   now.Unix(),
@@ -411,18 +462,21 @@ func (d *Dashboard) shareRaw(w http.ResponseWriter, r *http.Request, id string) 
 		http.Error(w, "sign in to view this share", http.StatusForbidden)
 		return
 	}
-	ciphertext, err := blossom.FetchBlob(r.Context(), d.store, sh.Servers, sh.SHA)
+	data, err := blossom.FetchBlob(r.Context(), d.store, sh.Servers, sh.SHA)
 	if err != nil {
 		http.Error(w, "file unavailable", http.StatusNotFound)
 		return
 	}
-	plain, err := privblob.DecryptB64(sh.Key, sh.IV, ciphertext)
-	if err != nil {
-		http.Error(w, "could not decrypt the file", http.StatusInternalServerError)
-		return
+	// A private share carries a key (decrypt); a public share has none (serve as-is).
+	if sh.Key != "" {
+		data, err = privblob.DecryptB64(sh.Key, sh.IV, data)
+		if err != nil {
+			http.Error(w, "could not decrypt the file", http.StatusInternalServerError)
+			return
+		}
 	}
 	w.Header().Set("cache-control", "private, no-store")
-	serveBlobSafely(w, r, sh.Name, bytes.NewReader(plain))
+	serveBlobSafely(w, r, sh.Name, bytes.NewReader(data))
 }
 
 // shareMediaKind maps a MIME type to the landing page's preview kind.

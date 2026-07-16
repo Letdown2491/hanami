@@ -216,3 +216,36 @@ func TestSharesPageRowRendering(t *testing.T) {
 		t.Error("a non-recipient pubkey must not pass the avatar gate")
 	}
 }
+
+// A public file can be shared server-mediated too: the share carries no key, so
+// /s/<id>/raw serves the blob as-is (no decryption), and the landing renders.
+func TestPublicFileShareServesAsIs(t *testing.T) {
+	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
+	d, store := testDash(t, sessions)
+
+	body := []byte("hello, public world")
+	sum := sha256.Sum256(body)
+	sha := hex.EncodeToString(sum[:])
+	if err := store.Put(context.Background(),
+		khatrublossom.BlobDescriptor{SHA256: sha, Size: len(body), Uploaded: nostr.Now()}, "owner", "", body); err != nil {
+		t.Fatal(err)
+	}
+	sh, err := d.shares.Create(shares.Share{
+		Owner: "owner", SHA: sha, Name: "hello.txt", Mime: "text/plain", Created: time.Now().Unix(),
+		// no Key/IV: a public share
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(p string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		d.ShareRoute(rec, httptest.NewRequest(http.MethodGet, p, nil))
+		return rec
+	}
+	if rec := get("/s/" + sh.ID + "/raw"); rec.Code != http.StatusOK || rec.Body.String() != string(body) {
+		t.Errorf("public raw = %d %q, want 200 + bytes as-is", rec.Code, rec.Body.String())
+	}
+	if rec := get("/s/" + sh.ID); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "hello.txt") {
+		t.Errorf("public landing = %d, want 200 with the name", rec.Code)
+	}
+}

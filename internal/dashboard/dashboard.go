@@ -1202,6 +1202,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			Name: name, Named: named, Sha: it.SHA256, Short: short(it.SHA256),
 			Kind: itemKind, Ext: ext, Size: humanBytes(it.Size),
 			Open: "/blob?sha=" + it.SHA256, Direct: direct, Thumb: thumb, Capture: capture,
+			CanShare:    canWrite && d.sharingOn() && !blockedShas[it.SHA256],
 			CanCopyLink: !blockedShas[it.SHA256],
 			Local:       it.Local, Servers: len(servers), Copies: copies, Health: hs, CanWrite: canWrite,
 			MoveHref: opHref("/move", it.SHA256, path, backURI), RenameHref: opHref("/rename", it.SHA256, path, backURI),
