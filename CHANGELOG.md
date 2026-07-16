@@ -7,6 +7,12 @@ All notable changes to hanami are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **Per-folder share policy**: a folder menu toggle ("Don't allow sharing" /
+  "Allow sharing") that marks a folder non-shareable. It rides on the folder
+  event's Bloom `share-policy` tag (preserved through rename/move), and inherits
+  down the whole subtree: a non-shareable folder blocks the folder share, the
+  private-file "Share…", and "Copy public link" for every file inside it and its
+  subfolders.
 - **Folder shares**: share a whole folder as one link. At creation hanami
   snapshots the folder's subtree (every public and private file under it,
   capturing private decryption keys while you're signed in) under one

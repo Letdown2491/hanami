@@ -124,3 +124,47 @@ func TestFolderShareServe(t *testing.T) {
 		t.Errorf("revoked file = %d, want 410", rec.Code)
 	}
 }
+
+// folderShareHref respects the per-folder policy: a "none" folder has no Share
+// link even when the viewer can write and the master switch is on.
+func TestFolderSharePolicyGatesHref(t *testing.T) {
+	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
+	d, _ := testDash(t, sessions)
+	shareable := folders.Folder{Path: "Docs", SharePolicy: "all"}
+	blocked := folders.Folder{Path: "Docs", SharePolicy: "none"}
+	if d.folderShareHref(shareable, true) == "" {
+		t.Error("a shareable folder should have a Share link")
+	}
+	if got := d.folderShareHref(blocked, true); got != "" {
+		t.Errorf("a policy=none folder must have no Share link, got %q", got)
+	}
+}
+
+// A non-shareable folder blocks sharing files anywhere in its subtree: the file's
+// own folder and every ancestor is checked, and public members are collected too.
+func TestFolderPolicyInheritsToFiles(t *testing.T) {
+	folderList := []folders.Folder{
+		{Path: "Secret", SharePolicy: "none", SHAs: []string{"pubA"}},
+		{Path: "Secret/sub", SharePolicy: "all", SHAs: []string{"pubB"}},
+		{Path: "Open", SharePolicy: "all", SHAs: []string{"pubC"}},
+	}
+	if !pathShareBlocked(folderList, "Secret") {
+		t.Error("file directly in a none folder should be blocked")
+	}
+	if !pathShareBlocked(folderList, "Secret/sub") {
+		t.Error("file in a subfolder of a none folder should be blocked (inheritance)")
+	}
+	if pathShareBlocked(folderList, "Open") {
+		t.Error("file in a shareable folder should not be blocked")
+	}
+	if pathShareBlocked(folderList, "") {
+		t.Error("a root file should never be blocked")
+	}
+	bs := blockedShaSet(folderList)
+	if !bs["pubA"] || !bs["pubB"] {
+		t.Error("public blobs in the blocked subtree should be in the blocked set")
+	}
+	if bs["pubC"] {
+		t.Error("a public blob in a shareable folder must not be blocked")
+	}
+}

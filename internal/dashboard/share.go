@@ -130,12 +130,16 @@ func (d *Dashboard) Share(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sha := strings.ToLower(r.URL.Query().Get("sha"))
-	_, priv, _ := d.cachedView(r.Context(), sess)
-	if findPrivateEntry(priv, sha) == nil {
+	folderList, priv, _ := d.cachedView(r.Context(), sess)
+	entry := findPrivateEntry(priv, sha)
+	if entry == nil {
 		http.Error(w, "not a private file", http.StatusNotFound)
 		return
 	}
-	entry := findPrivateEntry(priv, sha)
+	if pathShareBlocked(folderList, entry.FolderPath) {
+		opError(w, "This file is in a folder set to not be shared.")
+		return
+	}
 	prefs := readPrefs(r)
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.shareDialog.Execute(w, shareDialogData{
@@ -174,10 +178,14 @@ func (d *Dashboard) CreateShare(w http.ResponseWriter, r *http.Request) {
 		opError(w, errMsg)
 		return
 	}
-	_, priv, _ := d.cachedView(r.Context(), sess)
+	folderList, priv, _ := d.cachedView(r.Context(), sess)
 	entry := findPrivateEntry(priv, sha)
 	if entry == nil || entry.Encryption == nil {
 		opError(w, "That file can't be shared (not a decryptable private file).")
+		return
+	}
+	if pathShareBlocked(folderList, entry.FolderPath) {
+		opError(w, "This file is in a folder set to not be shared.")
 		return
 	}
 	now := time.Now()

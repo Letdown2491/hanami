@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nbd-wtf/go-nostr"
+
 	"hanami/internal/blossom"
 	"hanami/internal/folders"
 	"hanami/internal/library"
@@ -74,13 +76,79 @@ func (d *Dashboard) folderBundle(folderList []folders.Folder, priv privatelist.P
 	return bundle
 }
 
-// folderShareHref is the folder's "Share…" link, or "" when sharing is off or
-// the viewer can't write.
-func (d *Dashboard) folderShareHref(folderPath string, canWrite bool) string {
-	if !canWrite || !d.sharingOn() || folderPath == "" {
+// pathShareBlocked reports whether sharing is blocked for a file whose folder is
+// folderPath: true if that folder or any ancestor has share-policy "none". The
+// policy is inherited down the whole subtree, so blocking a folder blocks its
+// descendants too. Root files (folderPath "") are never blocked.
+func pathShareBlocked(folderList []folders.Folder, folderPath string) bool {
+	for p := folderPath; p != ""; p = parentPath(p) {
+		if f := folders.FolderAt(folderList, p); f != nil && !f.Shareable() {
+			return true
+		}
+	}
+	return false
+}
+
+// blockedShaSet is the set of public blob hashes that live in a share-blocked
+// folder (or its subtree), precomputed once per render for the item builder.
+func blockedShaSet(folderList []folders.Folder) map[string]bool {
+	blocked := map[string]bool{}
+	for _, f := range folderList {
+		if f.Path == "" || !pathShareBlocked(folderList, f.Path) {
+			continue
+		}
+		for _, sha := range f.SHAs {
+			blocked[sha] = true
+		}
+	}
+	return blocked
+}
+
+// folderShareHref is the folder's "Share…" link, or "" when sharing is off, the
+// viewer can't write, or the folder's own policy blocks sharing.
+func (d *Dashboard) folderShareHref(f folders.Folder, canWrite bool) string {
+	if !canWrite || !d.sharingOn() || f.Path == "" || !f.Shareable() {
 		return ""
 	}
-	return "/folder/share?path=" + url.QueryEscape(folderPath)
+	return "/folder/share?path=" + url.QueryEscape(f.Path)
+}
+
+// SetFolderSharePolicy flips a folder's per-folder share policy ("all" | "none")
+// by republishing its list event with an updated share-policy tag. The tag is a
+// Bloom-native convention preserved through rename/move, so the choice sticks.
+func (d *Dashboard) SetFolderSharePolicy(w http.ResponseWriter, r *http.Request) {
+	sess, ok := d.requireSigner(w, r, "change folder sharing")
+	if !ok {
+		return
+	}
+	id := r.PostFormValue("id")
+	policy := r.PostFormValue("policy")
+	if policy != "all" && policy != "none" {
+		http.Error(w, "bad policy", http.StatusBadRequest)
+		return
+	}
+	if !strings.HasPrefix(id, folders.FolderPrefix) {
+		http.Error(w, "bad folder id", http.StatusBadRequest)
+		return
+	}
+	ctx := r.Context()
+	folderList, _, _ := d.cachedView(ctx, sess)
+	src := folderByID(folderList, id)
+	if src == nil {
+		redirectHelm(w, backOf(r)) // already gone
+		return
+	}
+	ev, ok := src.EditEvent(func(tags *nostr.Tags) { folders.SetSharePolicy(tags, policy) })
+	if !ok {
+		redirectHelm(w, backOf(r))
+		return
+	}
+	if err := d.publish(ctx, sess, ev); err != nil {
+		opError(w, "Couldn't update the folder: "+err.Error())
+		return
+	}
+	d.invalidateCacheFor(sess.Pubkey)
+	redirectHelm(w, backOf(r))
 }
 
 // folderDisplayName is the folder's label (its last path segment as a fallback).
@@ -111,6 +179,10 @@ func (d *Dashboard) ShareFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	folderList, priv, lib := d.cachedView(r.Context(), sess)
+	if f := folders.FolderAt(folderList, folderPath); f != nil && !f.Shareable() {
+		opError(w, "This folder is set to not be shared.")
+		return
+	}
 	bundle := d.folderBundle(folderList, priv, lib, folderPath)
 	if len(bundle) == 0 {
 		opError(w, "This folder has no files to share yet.")
@@ -157,6 +229,10 @@ func (d *Dashboard) CreateFolderShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	folderList, priv, lib := d.cachedView(r.Context(), sess)
+	if f := folders.FolderAt(folderList, folderPath); f != nil && !f.Shareable() {
+		opError(w, "This folder is set to not be shared.")
+		return
+	}
 	bundle := d.folderBundle(folderList, priv, lib, folderPath)
 	if len(bundle) == 0 {
 		opError(w, "This folder has no files to share yet.")

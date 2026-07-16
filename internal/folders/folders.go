@@ -36,12 +36,13 @@ type FolderFile struct {
 
 // Folder is one parsed folder list.
 type Folder struct {
-	Path       string // "" for the root folder
-	Identifier string // the raw d-tag, e.g. "bloom-folder:Music"
-	Name       string
-	SHAs       []string
-	Files      []FolderFile
-	Visibility string // "public" | "private"
+	Path        string // "" for the root folder
+	Identifier  string // the raw d-tag, e.g. "bloom-folder:Music"
+	Name        string
+	SHAs        []string
+	Files       []FolderFile
+	Visibility  string // "public" | "private"
+	SharePolicy string // "all" (default, shareable) | "none" (not shareable)
 	// Raw is the source event, kept so edits (rename/move) republish a modified
 	// copy of the *original* tags, preserving folder/share-policy and any other
 	// tags the parser doesn't model. nil for synthesised folders.
@@ -139,16 +140,32 @@ func ParseFolder(ev *nostr.Event) *Folder {
 		}
 	}
 
+	sharePolicy := "all"
+	for _, t := range ev.Tags {
+		if len(t) >= 3 && t[0] == "bloom" && t[1] == "share-policy" {
+			if v := strings.ToLower(strings.TrimSpace(t[2])); v != "" {
+				sharePolicy = v
+			}
+			break
+		}
+	}
+
 	return &Folder{
-		Path:       path,
-		Identifier: id,
-		Name:       name,
-		SHAs:       shas,
-		Files:      files,
-		Visibility: visibility,
-		Raw:        ev,
+		Path:        path,
+		Identifier:  id,
+		Name:        name,
+		SHAs:        shas,
+		Files:       files,
+		Visibility:  visibility,
+		SharePolicy: sharePolicy,
+		Raw:         ev,
 	}
 }
+
+// Shareable reports whether this folder may be turned into a share link. Only an
+// explicit "none" policy blocks it; anything else (including the "all" default or
+// an unknown Bloom value) is shareable.
+func (f Folder) Shareable() bool { return f.SharePolicy != "none" }
 
 // BuildNameMap unions every folder's file-name hints into sha256 -> filename.
 func BuildNameMap(fs []Folder) map[string]string {

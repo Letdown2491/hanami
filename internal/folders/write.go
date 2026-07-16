@@ -129,6 +129,18 @@ func setTag(tags *nostr.Tags, key, val string) {
 	*tags = append(*tags, nostr.Tag{key, val})
 }
 
+// SetSharePolicy sets the folder's ["bloom","share-policy",policy] tag, replacing
+// any existing one. "none" blocks share links; "all" is the default.
+func SetSharePolicy(tags *nostr.Tags, policy string) {
+	for i, t := range *tags {
+		if len(t) >= 2 && t[0] == "bloom" && t[1] == "share-policy" {
+			(*tags)[i] = nostr.Tag{"bloom", "share-policy", policy}
+			return
+		}
+	}
+	*tags = append(*tags, nostr.Tag{"bloom", "share-policy", policy})
+}
+
 // EditEvent returns a copy of the folder's source event with edit applied to a
 // cloned tag set, ready to re-sign and publish. Because it starts from the
 // original tags, every tag the parser doesn't model (folder, share-policy, …)

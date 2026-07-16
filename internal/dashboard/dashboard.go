@@ -528,7 +528,8 @@ type fileItem struct {
 	Capture          string // for a poster-less video: the blob URL to capture a frame from
 	Direct           string // public direct URL (absolute; for the "copy public link" action)
 	Private          bool
-	CanShare         bool // private + writable + sharing enabled: show "Share…"
+	CanShare         bool // private + writable + sharing enabled + folder allows: show "Share…"
+	CanCopyLink      bool // public + its folder allows sharing: show "Copy public link"
 	Local            bool
 	Servers          int
 	Copies           int    // live copies: declared servers + built-in store
@@ -543,7 +544,9 @@ type fileItem struct {
 	MoveFolderHref   string // /folder/move?path=<this folder>… ; folders only
 	RenameFolderHref string // /folder/rename?path=<this folder>… ; folders only
 	DownloadZipHref  string // /app/folder-zip?path=<this folder> ; folders with public files only
-	ShareFolderHref  string // /folder/share?path=<this folder> ; folders, when sharing is on
+	ShareFolderHref  string // /folder/share?path=<this folder> ; folders, sharing on + policy allows
+	Shareable        bool   // folder's own share policy allows links (for the menu toggle label)
+	CanPolicy        bool   // show the per-folder share-policy toggle (writable + sharing on)
 	Back             string // current view URL, for folder delete's redirect
 
 	bytes    int64 // raw size, for sorting
@@ -1086,6 +1089,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	// Which files belong in the current view (shared with the durability modal so
 	// the footer and the panel always agree on scope).
 	pubItems, privEntries := d.scopeItems(sess.Pubkey, folderList, lib, priv, livePlacement, server, path, kind)
+	blockedShas := blockedShaSet(folderList)    // public blobs in a non-shareable folder subtree
 	names := d.serverNamesOf(r.Context(), sess) // user's server display names (kind:30078)
 	serverCrumb := ""
 	if server != "" {
@@ -1121,7 +1125,9 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 				MoveFolderHref:   opHref("/folder/move", "", f.Path, backURI),
 				RenameFolderHref: opHref("/folder/rename", "", f.Path, backURI),
 				DownloadZipHref:  folderZipHref(f),
-				ShareFolderHref:  d.folderShareHref(f.Path, canWrite),
+				ShareFolderHref:  d.folderShareHref(f, canWrite),
+				Shareable:        f.Shareable(),
+				CanPolicy:        canWrite && d.sharingOn(),
 				Back:             backURI,
 			})
 		}
@@ -1196,7 +1202,8 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			Name: name, Named: named, Sha: it.SHA256, Short: short(it.SHA256),
 			Kind: itemKind, Ext: ext, Size: humanBytes(it.Size),
 			Open: "/blob?sha=" + it.SHA256, Direct: direct, Thumb: thumb, Capture: capture,
-			Local: it.Local, Servers: len(servers), Copies: copies, Health: hs, CanWrite: canWrite,
+			CanCopyLink: !blockedShas[it.SHA256],
+			Local:       it.Local, Servers: len(servers), Copies: copies, Health: hs, CanWrite: canWrite,
 			MoveHref: opHref("/move", it.SHA256, path, backURI), RenameHref: opHref("/rename", it.SHA256, path, backURI),
 			IsWallpaper: it.SHA256 == prefs.Wallpaper, Back: backURI,
 			bytes: it.Size, uploaded: it.Uploaded,
@@ -1249,7 +1256,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			// Deleting a private file rewrites the encrypted list, so it needs a
 			// signer (not just membership).
 			CanWrite: sess.CanUpload(),
-			CanShare: sess.CanUpload() && d.sharingOn(),
+			CanShare: sess.CanUpload() && d.sharingOn() && !pathShareBlocked(folderList, e.FolderPath),
 			bytes:    size,
 			uploaded: uploaded,
 		})
@@ -1686,6 +1693,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/share", d.authed(d.Share))
 	mux.HandleFunc("/folder/share", d.authed(d.ShareFolder))
 	mux.HandleFunc("/app/folder-share", d.authed(d.CreateFolderShare))
+	mux.HandleFunc("/app/folder-share-policy", d.authed(d.SetFolderSharePolicy))
 	mux.HandleFunc("/app/share", d.authed(d.CreateShare))
 	mux.HandleFunc("/app/share-revoke", d.authed(d.RevokeShare))
 	mux.HandleFunc("/shares", d.authed(d.ManageShares))
