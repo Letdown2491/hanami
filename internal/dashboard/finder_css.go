@@ -400,21 +400,29 @@ label.xfer-row:hover{background:var(--panel-2)}
 .sbtn-copy{font:inherit;font-size:.8rem;font-weight:600;padding:.42rem .9rem;border:1px solid var(--accent-line);border-radius:8px;
   flex:0 0 auto;background:var(--accent-soft);color:var(--accent);cursor:pointer;white-space:nowrap}
 .sbtn-copy:hover{background:var(--accent-soft-hi);border-color:var(--accent)}
-/* share: manager list */
-.share-list{display:flex;flex-direction:column;gap:.45rem;max-height:56dvh;overflow-y:auto;margin-top:.2rem}
-.share-item{display:flex;align-items:center;gap:.7rem;padding:.6rem .7rem;border:1px solid var(--line);border-radius:10px}
-.share-item-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:.2rem}
-.share-item-name{font-size:.9rem;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.share-item-meta{font-family:var(--mono);font-size:.72rem;color:var(--muted);display:flex;align-items:center;gap:.35rem}
-.share-chip{padding:.06rem .45rem;border-radius:20px;background:var(--panel-2);color:var(--muted);font-size:.66rem;letter-spacing:.03em;text-transform:uppercase}
-.share-chip.gated{background:var(--accent-soft);color:var(--accent)}
-.share-dot{opacity:.5}
-.share-item-acts{flex:0 0 auto;display:flex;align-items:center;gap:.35rem}
-.share-empty{display:flex;flex-direction:column;gap:.3rem;color:var(--muted);text-align:center;padding:1.8rem .5rem;font-size:.9rem}
-.share-empty-sub{font-size:.8rem;opacity:.85}
 .sbtn-del{font:inherit;font-size:.8rem;padding:.42rem .85rem;border:1px solid var(--line);border-radius:8px;flex:0 0 auto;
   background:none;color:var(--accent);cursor:pointer}
 .sbtn-del:hover{background:var(--accent);color:#fff;border-color:var(--accent)}
+/* Shared-links PAGE (/shares): a focused column of two-line records, one per
+   link. The .pane.shares-pane override wins over settings' wider .pane by
+   specificity (two classes), keeping rows tight instead of stretched. */
+.pane.shares-pane{max-width:720px}
+.share-list2{display:flex;flex-direction:column;padding:0}
+.share-r{display:flex;align-items:center;gap:1rem;padding:.8rem 1.05rem;border-top:1px solid var(--line)}
+.share-r:first-child{border-top:none}
+.share-r-main{flex:1 1 auto;min-width:0}
+.share-r-name{font-size:.94rem;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.share-r-meta{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;margin-top:.25rem;font-family:var(--mono);font-size:.73rem;color:var(--muted)}
+.share-aud{display:inline-flex;align-items:center;gap:.3rem;color:var(--muted)}
+.share-aud.gated{color:var(--accent)}
+.aud-i{width:12px;height:12px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.share-r-sep{opacity:.4}
+.share-soon{color:var(--warn)}
+.share-r-created{opacity:.85}
+.share-r-acts{flex:0 0 auto;display:flex;align-items:center;gap:.45rem}
+.share-empty-page{display:flex;flex-direction:column;align-items:center;gap:.55rem;padding:3rem 1rem 3.4rem;text-align:center}
+.share-empty-page .empty-mark{opacity:.5}
+.share-empty-page .empty-sub{max-width:34ch}
 /* move-to-folder picker: a folder tree with member counts + inline new folder */
 .mv2-scope{font-family:var(--mono);font-size:.7rem;color:var(--muted);margin:.15rem 0 .6rem}
 .mv2-list{display:flex;flex-direction:column;gap:.1rem;max-height:44vh;overflow:auto;margin:0 -.35rem;padding:0 .35rem;

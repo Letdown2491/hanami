@@ -60,24 +60,36 @@ var sharesPageHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBl
   </div>
   <div class="split">
     <main class="main">
-      <div class="pane">
+      <div class="pane shares-pane">
         <h2 class="pane-title">Shared links</h2>
-        <div class="pane-sub">Links you've created to share private files. Each decrypts and serves through this server, so revoking one (or letting it expire) cuts off access.</div>
+        <div class="pane-sub">{{if .Shares}}{{.Count}} active link{{if ne .Count 1}}s{{end}}. {{end}}Each one decrypts and serves through this server, so revoking it or letting it expire cuts off access.</div>
         {{if .Shares}}
-        <div class="scard">
-          {{range .Shares}}<div class="srow">
-            <div class="srow-main">
-              <div class="srow-label">{{.Name}}</div>
-              <div class="srow-desc"><span class="share-chip{{if .Gated}} gated{{end}}">{{.To}}</span> · {{.Expires}}</div>
+        <div class="scard share-list2">
+          {{range .Shares}}<div class="share-r">
+            <div class="share-r-main">
+              <div class="share-r-name">{{.Name}}</div>
+              <div class="share-r-meta">
+                <span class="share-aud{{if .Gated}} gated{{end}}">{{if .Gated}}<svg class="aud-i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.4" r="2.6"/><path d="M2.7 13.4a5.3 5.3 0 0 1 10.6 0"/></svg>{{else}}<svg class="aud-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.4 9.6 9.6 6.4"/><path d="M7.1 4.6 8.3 3.4a2.6 2.6 0 0 1 3.7 3.7l-1.2 1.2"/><path d="M8.9 11.4 7.7 12.6a2.6 2.6 0 0 1-3.7-3.7l1.2-1.2"/></svg>{{end}}{{.Audience}}</span>
+                <span class="share-r-sep">·</span>
+                <span class="{{if .Soon}}share-soon{{end}}">{{.Expires}}</span>
+                <span class="share-r-sep">·</span>
+                <span class="share-r-created">created {{.Created}}</span>
+              </div>
             </div>
-            <div class="srow-ctl">
+            <div class="share-r-acts">
               <button type="button" class="sbtn-copy" data-copy="#sl-{{.ID}}">Copy link</button>
               <form method="post" action="/app/share-revoke" h-post><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="/shares"><button class="sbtn-del" type="submit">Revoke</button></form>
-              <input id="sl-{{.ID}}" class="sr-only" type="text" value="{{.Link}}" readonly tabindex="-1" aria-hidden="true">
             </div>
+            <input id="sl-{{.ID}}" class="sr-only" type="text" value="{{.Link}}" readonly tabindex="-1" aria-hidden="true">
           </div>{{end}}
         </div>
-        {{else}}<div class="scard"><div class="share-empty">No active share links.<span class="share-empty-sub">Open a private file and choose Share to make one.</span></div></div>{{end}}
+        {{else}}
+        <div class="share-empty-page">
+          <span class="empty-mark" aria-hidden="true">{{icoEnso}}</span>
+          <div class="big">No shared links yet</div>
+          <p class="empty-sub">Open a private file and choose <b>Share</b> to create a link. You'll see and revoke your links here.</p>
+        </div>
+        {{end}}
       </div>
     </main>
   </div>

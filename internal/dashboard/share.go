@@ -81,16 +81,19 @@ type shareCreatedData struct {
 }
 
 type shareRow struct {
-	ID      string
-	Name    string
-	Link    string
-	To      string
-	Gated   bool
-	Expires string
+	ID       string
+	Name     string
+	Link     string
+	Audience string // "Anyone with the link", or the recipient's short npub
+	Gated    bool
+	Expires  string
+	Soon     bool   // expiring within the hour (shown in amber)
+	Created  string // "2h ago"
 }
 
 type manageSharesData struct {
 	Shares       []shareRow
+	Count        int
 	Theme        string
 	WallpaperSha string
 }
@@ -190,9 +193,11 @@ func (d *Dashboard) ManageShares(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	rows := d.activeShareRows(sess.Pubkey)
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.sharesPage.Execute(w, manageSharesData{
-		Shares:       d.activeShareRows(sess.Pubkey),
+		Shares:       rows,
+		Count:        len(rows),
 		Theme:        themeAttr(r),
 		WallpaperSha: readPrefs(r).Wallpaper,
 	})
@@ -216,11 +221,30 @@ func (d *Dashboard) activeShareRows(owner string) []shareRow {
 		if !sh.Active(now) {
 			continue
 		}
-		to, gated := "Anyone", false
+		// Audience: a bearer link reads "Anyone with the link"; a gated link names
+		// the recipient (their short npub) so you can tell two links apart.
+		audience, gated := "Anyone with the link", false
 		if sh.Recipient != "" {
-			to, gated = "Restricted", true
+			gated = true
+			audience = sh.Recipient
+			if np, err := nip19.EncodePublicKey(sh.Recipient); err == nil {
+				audience = shortNpub(np)
+			}
 		}
-		rows = append(rows, shareRow{ID: sh.ID, Name: sh.Name, Link: d.shareLink(sh.ID), To: to, Gated: gated, Expires: shareExpiryText(sh.Expiry)})
+		created := "just now"
+		if sh.Created > 0 {
+			created = humanAgo(time.Since(time.Unix(sh.Created, 0)))
+		}
+		rows = append(rows, shareRow{
+			ID:       sh.ID,
+			Name:     sh.Name,
+			Link:     d.shareLink(sh.ID),
+			Audience: audience,
+			Gated:    gated,
+			Expires:  shareExpiryText(sh.Expiry),
+			Soon:     sh.Expiry > 0 && time.Until(time.Unix(sh.Expiry, 0)) < time.Hour,
+			Created:  created,
+		})
 	}
 	return rows
 }
