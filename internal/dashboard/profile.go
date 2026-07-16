@@ -58,3 +58,32 @@ func (d *Dashboard) fetchProfile(pk string, relays []string) {
 	delete(d.profFetch, pk)
 	d.profileMu.Unlock()
 }
+
+// profileForPubkey is profileFor for an arbitrary pubkey we have no session for
+// (a share recipient): it resolves that pubkey's own NIP-65 relays and reads
+// their kind:0 there. Same cache + non-blocking-fetch contract as profileFor, so
+// the first render may show a fallback until the background fetch lands.
+func (d *Dashboard) profileForPubkey(pk string) discovery.Profile {
+	if pk == "" || d.pool == nil {
+		return discovery.Profile{}
+	}
+	d.profileMu.Lock()
+	e := d.profiles[pk]
+	stale := !e.ok || time.Since(e.at) >= profileWindow(e)
+	if stale && !d.profFetch[pk] {
+		d.profFetch[pk] = true
+		go d.fetchProfileVia65(pk)
+	}
+	d.profileMu.Unlock()
+	return e.prof
+}
+
+func (d *Dashboard) fetchProfileVia65(pk string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	prof := discovery.ResolveProfile(ctx, d.pool, pk)
+	d.profileMu.Lock()
+	d.profiles[pk] = profEntry{prof: prof, at: time.Now(), ok: true}
+	delete(d.profFetch, pk)
+	d.profileMu.Unlock()
+}

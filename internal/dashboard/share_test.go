@@ -145,3 +145,74 @@ func TestShareServing(t *testing.T) {
 		t.Errorf("revoked landing = %d, want 410", rec.Code)
 	}
 }
+
+// The Shared links page renders a per-file kind glyph on every row and, for a
+// gated share, an avatar image pointed at /avatar?pk=<recipient> plus the
+// recipient's name (a short npub until the profile fetch lands). The /avatar
+// endpoint only resolves pubkeys that are a recipient of the caller's shares.
+func TestSharesPageRowRendering(t *testing.T) {
+	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
+	d, _ := testDash(t, sessions)
+
+	recipSK := nostr.GeneratePrivateKey()
+	recipPK, _ := nostr.GetPublicKey(recipSK)
+	if _, err := d.shares.Create(shares.Share{
+		Owner: "owner", SHA: "aa", Key: "k", IV: "i", Name: "notes.pdf", Mime: "application/pdf",
+		Recipient: recipPK, Created: time.Now().Unix(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.shares.Create(shares.Share{
+		Owner: "owner", SHA: "bb", Key: "k", IV: "i", Name: "clip.mp4", Mime: "video/mp4",
+		Created: time.Now().Unix(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rows := d.activeShareRows("owner")
+	if len(rows) != 2 {
+		t.Fatalf("want 2 rows, got %d", len(rows))
+	}
+	var gated *shareRow
+	for i := range rows {
+		if rows[i].Gated {
+			gated = &rows[i]
+		}
+	}
+	if gated == nil {
+		t.Fatal("expected one gated row")
+	}
+	if gated.RecipientPK != recipPK {
+		t.Errorf("gated RecipientPK = %q, want %q", gated.RecipientPK, recipPK)
+	}
+	if gated.Kind != "doc" {
+		t.Errorf("pdf Kind = %q, want doc", gated.Kind)
+	}
+
+	// With no relay pool, the recipient profile never resolves, so the page is
+	// "pending" and carries the one-shot self-refresher. A bearer-only page isn't.
+	if !d.recipientsPending("owner") {
+		t.Error("a gated share with an unresolved recipient profile should be pending")
+	}
+	var buf bytes.Buffer
+	if err := d.sharesPage.Execute(&buf, manageSharesData{Shares: rows, Count: len(rows), Pending: d.recipientsPending("owner")}); err != nil {
+		t.Fatal(err)
+	}
+	html := buf.String()
+	for _, want := range []string{"share-ic k-doc", "share-ic k-video", "share-av", "/avatar?pk=" + recipPK, "load delay:2s"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("shares page missing %q", want)
+		}
+	}
+
+	// /avatar?pk= gate: the recipient resolves (identicon, since no pool/picture),
+	// a stranger's pubkey is rejected the same way but must never be proxied.
+	if !d.isShareRecipient("owner", recipPK) {
+		t.Error("recipient of an active share should pass the avatar gate")
+	}
+	strangerSK := nostr.GeneratePrivateKey()
+	strangerPK, _ := nostr.GetPublicKey(strangerSK)
+	if d.isShareRecipient("owner", strangerPK) {
+		t.Error("a non-recipient pubkey must not pass the avatar gate")
+	}
+}

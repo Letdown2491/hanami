@@ -409,8 +409,13 @@ label.xfer-row:hover{background:var(--panel-2)}
 .pane.pane-wide{max-width:none}
 .share-tbl{margin-top:.4rem}
 .share-tbl td{padding:.6rem}
-.share-c-name{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:22rem}
-.share-aud{display:inline-flex;align-items:center;gap:.35rem;max-width:100%;font-family:var(--mono);font-size:.78rem;color:var(--muted);vertical-align:middle}
+.share-c-name{max-width:24rem}
+.share-ic{width:20px;height:24px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.share-ic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}
+.share-ic.k-image,.share-ic.k-audio{color:var(--good)}
+.share-ic.k-video{color:var(--accent)}
+.share-av{width:20px;height:20px;flex:0 0 auto;border-radius:50%;object-fit:cover;background:var(--panel-2)}
+.share-aud{display:inline-flex;align-items:center;gap:.4rem;max-width:100%;font-family:var(--mono);font-size:.78rem;color:var(--muted);vertical-align:middle}
 .share-aud.gated{color:var(--accent)}
 .share-aud-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .aud-i{width:13px;height:13px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}

@@ -68,8 +68,8 @@ var sharesPageHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBl
           <thead><tr><th>File</th><th>Who can access</th><th>Expires</th><th>Created</th><th class="act"></th></tr></thead>
           <tbody>
           {{range .Shares}}<tr>
-            <td class="share-c-name">{{.Name}}</td>
-            <td><span class="share-aud{{if .Gated}} gated{{end}}">{{if .Gated}}<svg class="aud-i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.4" r="2.6"/><path d="M2.7 13.4a5.3 5.3 0 0 1 10.6 0"/></svg>{{else}}<svg class="aud-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.4 9.6 9.6 6.4"/><path d="M7.1 4.6 8.3 3.4a2.6 2.6 0 0 1 3.7 3.7l-1.2 1.2"/><path d="M8.9 11.4 7.7 12.6a2.6 2.6 0 0 1-3.7-3.7l1.2-1.2"/></svg>{{end}}<span class="share-aud-t">{{.Audience}}</span></span></td>
+            <td class="share-c-name"><span class="nm"><span class="share-ic k-{{.Kind}}">{{if eq .Kind "image"}}<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.6" cy="6.4" r="1.1"/><path d="M2.6 11.4 6 8.6l2.4 2 2.2-1.7 2.8 2.6"/></svg>{{else if eq .Kind "video"}}<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3.5" width="12" height="9" rx="1.6"/><path d="M6.6 6.1v3.8l3.2-1.9z"/></svg>{{else if eq .Kind "audio"}}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 10.2V3.8l6-1.3v6.4"/><circle cx="4.5" cy="10.6" r="1.5"/><circle cx="10.5" cy="8.9" r="1.5"/></svg>{{else}}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.6h5l3 3v9.8H4z"/><path d="M9 1.6v3h3"/><path d="M6 8.4h4M6 10.6h4"/></svg>{{end}}</span><span class="nm-t">{{.Name}}</span></span></td>
+            <td><span class="share-aud{{if .Gated}} gated{{end}}">{{if .Gated}}<img class="share-av" src="/avatar?pk={{.RecipientPK}}" width="20" height="20" alt="" loading="lazy">{{else}}<svg class="aud-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.4 9.6 9.6 6.4"/><path d="M7.1 4.6 8.3 3.4a2.6 2.6 0 0 1 3.7 3.7l-1.2 1.2"/><path d="M8.9 11.4 7.7 12.6a2.6 2.6 0 0 1-3.7-3.7l1.2-1.2"/></svg>{{end}}<span class="share-aud-t">{{.Audience}}</span></span></td>
             <td class="share-c-exp{{if .Soon}} share-soon{{end}}">{{.Expires}}</td>
             <td class="share-c-created">{{.Created}}</td>
             <td class="act"><div class="share-r-acts">
@@ -88,6 +88,7 @@ var sharesPageHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBl
         </div>
         {{end}}
       </div>
+      {{if .Pending}}<span h-get="/shares" h-trigger="load delay:2s" h-target=".split" h-swap="outer" h-select=".split" style="display:none" aria-hidden="true"></span>{{end}}
     </main>
   </div>
 </div>

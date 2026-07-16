@@ -34,12 +34,29 @@ func (d *Dashboard) Avatar(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	pic := d.profileFor(sess).Picture
+	// ?pk=<hex> serves a share recipient's avatar (for the Shared links page).
+	// Gated to pubkeys that are actually a recipient of one of the caller's
+	// shares, so hanami never becomes an open avatar proxy for arbitrary keys.
+	target, pic, resolved := sess.Pubkey, d.profileFor(sess).Picture, d.profileResolved(sess.Pubkey)
+	if pk := r.URL.Query().Get("pk"); pk != "" && pk != sess.Pubkey {
+		if !d.isShareRecipient(sess.Pubkey, pk) {
+			d.serveIdenticon(w, pk, identiconCacheStable)
+			return
+		}
+		target, pic, resolved = pk, d.profileForPubkey(pk).Picture, d.profileResolved(pk)
+	}
 	if !isHTTPURL(pic) {
-		d.serveIdenticon(w, sess.Pubkey)
+		// While a profile is still resolving, the identicon is a placeholder: serve
+		// it with no-store so the browser re-requests once the real picture lands,
+		// instead of pinning the placeholder for an hour.
+		cache := identiconCacheStable
+		if !resolved {
+			cache = "no-store"
+		}
+		d.serveIdenticon(w, target, cache)
 		return
 	}
-	cp := d.avatarPath(sess.Pubkey, shortHash(pic))
+	cp := d.avatarPath(target, shortHash(pic))
 	w.Header().Set("cache-control", "private, max-age=86400")
 
 	if servedFromCache(w, r, cp, "avatar.png") {
@@ -47,12 +64,12 @@ func (d *Dashboard) Avatar(w http.ResponseWriter, r *http.Request) {
 	}
 	img, err := fetchImage(r.Context(), pic)
 	if err != nil {
-		d.serveIdenticon(w, sess.Pubkey)
+		d.serveIdenticon(w, target, identiconCacheRetry)
 		return
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, resizeToFit(img, avatarMax)); err != nil {
-		d.serveIdenticon(w, sess.Pubkey)
+		d.serveIdenticon(w, target, identiconCacheRetry)
 		return
 	}
 	cacheAndServe(w, r, cp, "avatar.png", buf.Bytes())
@@ -88,10 +105,21 @@ func fetchImage(ctx context.Context, url string) (image.Image, error) {
 	return decodeImageCapped(data) // header-checked to avoid a decompression bomb
 }
 
-func (d *Dashboard) serveIdenticon(w http.ResponseWriter, pk string) {
+const (
+	identiconCacheStable = "private, max-age=3600" // stable identity, no picture set
+	identiconCacheRetry  = "private, max-age=300"  // a picture exists but the fetch failed; retry soon
+)
+
+func (d *Dashboard) serveIdenticon(w http.ResponseWriter, pk, cache string) {
 	w.Header().Set("content-type", "image/svg+xml")
-	w.Header().Set("cache-control", "private, max-age=3600")
+	w.Header().Set("cache-control", cache)
 	_, _ = io.WriteString(w, identiconSVG(pk))
+}
+
+func (d *Dashboard) profileResolved(pk string) bool {
+	d.profileMu.Lock()
+	defer d.profileMu.Unlock()
+	return d.profiles[pk].ok
 }
 
 // identiconSVG renders a deterministic 5×5 mirrored blockie from the pubkey,

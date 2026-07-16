@@ -81,19 +81,23 @@ type shareCreatedData struct {
 }
 
 type shareRow struct {
-	ID       string
-	Name     string
-	Link     string
-	Audience string // "Anyone with the link", or the recipient's short npub
-	Gated    bool
-	Expires  string
-	Soon     bool   // expiring within the hour (shown in amber)
-	Created  string // "2h ago"
+	ID          string
+	Name        string
+	Link        string
+	Kind        string // file kind for the row glyph (image/video/doc/…)
+	Ext         string // extension label inside the glyph
+	Audience    string // "Anyone with the link", or the recipient's profile name / short npub
+	Gated       bool
+	RecipientPK string // hex pubkey of a gated recipient (for /avatar?pk=)
+	Expires     string
+	Soon        bool   // expiring within the hour (shown in amber)
+	Created     string // "2h ago"
 }
 
 type manageSharesData struct {
 	Shares       []shareRow
 	Count        int
+	Pending      bool // a recipient's profile is still resolving; page self-refreshes
 	Theme        string
 	WallpaperSha string
 }
@@ -148,6 +152,9 @@ func (d *Dashboard) CreateShare(w http.ResponseWriter, r *http.Request) {
 		}
 		recipient, _ = val.(string)
 		to = "Only " + shortNpub(npub)
+		// Warm the recipient's profile now (via their NIP-65 relays) so their name
+		// and avatar are usually resolved by the time the owner opens Shared links.
+		d.profileForPubkey(recipient)
 	}
 	_, priv, _ := d.cachedView(r.Context(), sess)
 	entry := findPrivateEntry(priv, sha)
@@ -198,6 +205,7 @@ func (d *Dashboard) ManageShares(w http.ResponseWriter, r *http.Request) {
 	_ = d.sharesPage.Execute(w, manageSharesData{
 		Shares:       rows,
 		Count:        len(rows),
+		Pending:      d.recipientsPending(sess.Pubkey),
 		Theme:        themeAttr(r),
 		WallpaperSha: readPrefs(r).Wallpaper,
 	})
@@ -222,31 +230,73 @@ func (d *Dashboard) activeShareRows(owner string) []shareRow {
 			continue
 		}
 		// Audience: a bearer link reads "Anyone with the link"; a gated link names
-		// the recipient (their short npub) so you can tell two links apart.
-		audience, gated := "Anyone with the link", false
+		// the recipient. Prefer their kind:0 profile name (fetched via their own
+		// NIP-65 relays), falling back to a short npub until that fetch lands.
+		audience, gated, recipient := "Anyone with the link", false, ""
 		if sh.Recipient != "" {
-			gated = true
-			audience = sh.Recipient
+			gated, recipient = true, sh.Recipient
 			if np, err := nip19.EncodePublicKey(sh.Recipient); err == nil {
 				audience = shortNpub(np)
+			}
+			if name := strings.TrimSpace(d.profileForPubkey(sh.Recipient).Name); name != "" {
+				audience = name
 			}
 		}
 		created := "just now"
 		if sh.Created > 0 {
 			created = humanAgo(time.Since(time.Unix(sh.Created, 0)))
 		}
+		kind, ext := kindAndExt(sh.Mime, sh.Name)
 		rows = append(rows, shareRow{
-			ID:       sh.ID,
-			Name:     sh.Name,
-			Link:     d.shareLink(sh.ID),
-			Audience: audience,
-			Gated:    gated,
-			Expires:  shareExpiryText(sh.Expiry),
-			Soon:     sh.Expiry > 0 && time.Until(time.Unix(sh.Expiry, 0)) < time.Hour,
-			Created:  created,
+			ID:          sh.ID,
+			Name:        sh.Name,
+			Link:        d.shareLink(sh.ID),
+			Kind:        kind,
+			Ext:         ext,
+			Audience:    audience,
+			Gated:       gated,
+			RecipientPK: recipient,
+			Expires:     shareExpiryText(sh.Expiry),
+			Soon:        sh.Expiry > 0 && time.Until(time.Unix(sh.Expiry, 0)) < time.Hour,
+			Created:     created,
 		})
 	}
 	return rows
+}
+
+// recipientsPending reports whether any active gated share has a recipient whose
+// kind:0 profile hasn't finished resolving yet, so the Shared links page can
+// self-refresh once (and stop) instead of making the owner reload for the name
+// and avatar to appear.
+func (d *Dashboard) recipientsPending(owner string) bool {
+	now := time.Now()
+	d.profileMu.Lock()
+	defer d.profileMu.Unlock()
+	for _, sh := range d.shares.List(owner) {
+		if sh.Recipient == "" || !sh.Active(now) {
+			continue
+		}
+		if !d.profiles[sh.Recipient].ok {
+			return true
+		}
+	}
+	return false
+}
+
+// isShareRecipient reports whether pk is the recipient of one of owner's active
+// shares. Gates /avatar?pk= so it only resolves avatars the owner already shared
+// to, never arbitrary keys.
+func (d *Dashboard) isShareRecipient(owner, pk string) bool {
+	if pk == "" {
+		return false
+	}
+	now := time.Now()
+	for _, sh := range d.shares.List(owner) {
+		if sh.Recipient == pk && sh.Active(now) {
+			return true
+		}
+	}
+	return false
 }
 
 func (d *Dashboard) shareLink(id string) string {

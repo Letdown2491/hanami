@@ -106,6 +106,26 @@ type Profile struct {
 	NIP05   string
 }
 
+// ResolveProfile discovers a pubkey's own NIP-65 relays (falling back to the
+// bootstrap set) and reads their kind:0 metadata from there, so someone else's
+// profile never depends on a hardcoded indexer. We prefer their write relays
+// (where they publish), a bare "r" tag counts as both read and write.
+func ResolveProfile(ctx context.Context, pool *nostr.SimplePool, pubkey string) Profile {
+	relays := BootstrapRelays
+	if ev := single(ctx, pool, BootstrapRelays, kindRelayList, pubkey); ev != nil {
+		var declared []string
+		for _, t := range ev.Tags {
+			if len(t) >= 2 && t[0] == "r" && t[1] != "" && (len(t) < 3 || t[2] == "write") {
+				declared = append(declared, t[1])
+			}
+		}
+		if declared = dedupe(declared); len(declared) > 0 {
+			relays = declared
+		}
+	}
+	return FetchProfile(ctx, pool, relays, pubkey)
+}
+
 // FetchProfile reads the user's kind-0 metadata.
 func FetchProfile(ctx context.Context, pool *nostr.SimplePool, relays []string, pubkey string) Profile {
 	ev := single(ctx, pool, relays, kindProfile, pubkey)
