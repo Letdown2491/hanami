@@ -403,22 +403,17 @@ label.xfer-row:hover{background:var(--panel-2)}
 .sbtn-del{font:inherit;font-size:.8rem;padding:.42rem .85rem;border:1px solid var(--line);border-radius:8px;flex:0 0 auto;
   background:none;color:var(--accent);cursor:pointer}
 .sbtn-del:hover{background:var(--accent);color:#fff;border-color:var(--accent)}
-/* Shared-links PAGE (/shares): a full-width list where each link's facts spread
-   across columns (file · access · expires · created · actions) so the row uses
-   the width instead of clustering left with the buttons pinned far right. */
-.share-list2{display:flex;flex-direction:column;padding:0}
-.share-head,.share-r{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(0,1.7fr) minmax(0,1fr) minmax(0,1fr) auto;
-  align-items:center;gap:1.1rem;padding:.7rem 1.1rem}
-.share-head{font-size:.7rem;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);opacity:.7;
-  border-bottom:1px solid var(--line);padding-top:.6rem;padding-bottom:.6rem}
-.share-r{border-top:1px solid var(--line)}
-.share-head+.share-r{border-top:none}
-.share-c-name{font-size:.94rem;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.share-aud{display:flex;align-items:center;gap:.35rem;min-width:0;font-family:var(--mono);font-size:.76rem;color:var(--muted)}
+/* Shared-links PAGE (/shares): reuses the library list-view <table class="list">
+   so header + rows share one set of auto-aligned, full-width columns
+   (File · Who can access · Expires · Created · actions). */
+.share-tbl{margin-top:.4rem}
+.share-tbl td{padding:.6rem}
+.share-c-name{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:22rem}
+.share-aud{display:inline-flex;align-items:center;gap:.35rem;max-width:100%;font-family:var(--mono);font-size:.78rem;color:var(--muted);vertical-align:middle}
 .share-aud.gated{color:var(--accent)}
 .share-aud-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .aud-i{width:13px;height:13px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
-.share-c-exp,.share-c-created{font-family:var(--mono);font-size:.76rem;color:var(--muted);white-space:nowrap}
+.share-c-exp,.share-c-created{font-family:var(--mono);font-size:.78rem;color:var(--muted);white-space:nowrap}
 .share-c-created{opacity:.8}
 .share-soon{color:var(--warn)}
 .share-r-acts{display:flex;align-items:center;gap:.45rem;justify-content:flex-end}
