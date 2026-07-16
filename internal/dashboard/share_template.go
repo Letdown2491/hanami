@@ -13,9 +13,11 @@ const shareDialogHTML = `
   <form class="modal-form" action="/app/share" method="post" h-post h-target="#modal" h-swap="inner">
     <input type="hidden" name="sha" value="{{.Sha}}">
     <input type="hidden" name="back" value="{{.Back}}">
+    <label class="modal-lbl" for="sh-npub">Restrict to a person <span class="modal-opt">(optional)</span></label>
+    <input id="sh-npub" class="modal-input" type="text" name="npub" placeholder="npub1… — leave blank for anyone with the link" autocomplete="off" spellcheck="false">
     <label class="modal-lbl" for="sh-exp">Link expires</label>
     <select id="sh-exp" class="modal-input" name="expiry">{{range .Options}}<option value="{{.Value}}"{{if eq .Value "7d"}} selected{{end}}>{{.Label}}</option>{{end}}</select>
-    <div class="modal-note">Anyone with the link can view this file until it expires. Your server decrypts and serves it, so the link stops working the moment it expires or you revoke it, and only while your server is online. (Sharing to a specific npub is coming next.)</div>
+    <div class="modal-note">Your server decrypts and serves the file, so the link stops working the moment it expires or you revoke it, and only while your server is online. With an npub, the recipient signs in with that Nostr key to view; otherwise anyone with the link can.</div>
     <div class="modal-actions">
       <a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Cancel</a>
       <button class="btn-go" type="submit">Create link</button>
@@ -28,7 +30,7 @@ const shareCreatedHTML = `
 <div class="modal-card modal-sm" role="dialog" aria-modal="true">
   <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
   <h2 class="modal-title">Share link ready</h2>
-  <div class="modal-note"><b>{{.Name}}</b> · {{.Expires}}</div>
+  <div class="modal-note"><b>{{.Name}}</b> · {{.To}} · {{.Expires}}</div>
   <input class="modal-input" type="text" value="{{.Link}}" readonly aria-label="Share link" spellcheck="false">
   <div class="modal-note">Click the link to select it, then copy. Manage or revoke it later from your account menu → Shared links.</div>
   <div class="modal-actions">
@@ -66,6 +68,7 @@ const shareExtraCSS = `
 .share-gone{text-align:center;gap:.6rem}
 .share-gone h1{font-family:var(--serif);font-weight:600;font-size:1.5rem;margin:0}
 .share-gone p{color:var(--muted);margin:0}
+.share-err{color:var(--accent);font-size:.85rem;margin:0}
 `
 
 var shareViewHTML = htmlHead(styleCSS+shareExtraCSS) + `
@@ -90,4 +93,25 @@ var shareGoneHTML = htmlHead(styleCSS+shareExtraCSS) + `
   <h1>This link isn't available</h1>
   <p>It may have expired, been revoked, or never existed.</p>
 </div></div>
+</body></html>`
+
+// shareAuthHTML is the sign-in page for an npub-gated share: the recipient proves
+// they control the target npub with their NIP-07 extension (the same hextjs dance
+// as member sign-in, but bound to /s/<id>/verify and issuing only a share grant).
+var shareAuthHTML = htmlHead(styleCSS+shareExtraCSS) + `
+<div class="share-page"><div class="share-card share-gone">
+  <div class="share-mark">hanami<span class="seal">▪</span></div>
+  <h1>Private share</h1>
+  <p>This file was shared with a specific person. Sign in with your Nostr key to view it.</p>
+  <div class="needs-ext">
+    <form action="/s/{{.ID}}/challenge" method="post" h-post>
+      <button class="nip07btn" type="submit">Sign in with Nostr</button>
+    </form>
+    <div class="signin-status nip07-status" aria-live="polite"><span class="spin"></span>Waiting for your extension…</div>
+  </div>
+  <p class="share-fine">Requires a NIP-07 browser extension (Alby, nos2x, …).</p>
+  {{if .Err}}<p class="share-err">That key isn't the one this file was shared with.</p>{{end}}
+</div></div>
+<script src="/helm.js" defer></script>
+<script type="module" src="/hext.js"></script>
 </body></html>`

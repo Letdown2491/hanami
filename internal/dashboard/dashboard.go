@@ -104,6 +104,7 @@ type Dashboard struct {
 	manageShares      *template.Template
 	shareView         *template.Template
 	shareGone         *template.Template
+	shareAuth         *template.Template
 
 	mu             sync.Mutex
 	cache          map[string]hydrateEntry // pubkey -> folders/private
@@ -131,6 +132,9 @@ type Dashboard struct {
 
 	signHub *browsersign.Hub // bridges NIP-07 browser signing to the Signer interface
 	shares  *shares.Store    // persisted share links (server-mediated, expiring/revocable)
+
+	shareGrantMu sync.Mutex            // guards shareGrants
+	shareGrants  map[string]shareGrant // ephemeral recipient auth for npub-gated shares (not member sessions)
 }
 
 // New builds a Dashboard. pool may be nil (folders/private fetch degrade to
@@ -163,6 +167,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		manageShares:      template.Must(template.New("shares").Parse(manageSharesHTML)),
 		shareView:         template.Must(template.New("shareview").Parse(shareViewHTML)),
 		shareGone:         template.Must(template.New("sharegone").Parse(shareGoneHTML)),
+		shareAuth:         template.Must(template.New("shareauth").Parse(shareAuthHTML)),
 		cache:             map[string]hydrateEntry{},
 		deletedFolders:    map[string]bool{},
 		repairSeen:        map[string]bool{},
@@ -174,6 +179,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		fileCache:         map[string]privatelist.PrivateEntry{},
 		legacyCache:       map[string]legacyCacheEntry{},
 		scrubWake:         make(chan struct{}, 1),
+		shareGrants:       map[string]shareGrant{},
 	}
 	d.hydrate = d.poolHydrate
 	d.redTarget.Store(int64(cfg.RedundancyTarget))

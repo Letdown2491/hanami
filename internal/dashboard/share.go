@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nbd-wtf/go-nostr/nip19"
+
 	"hanami/internal/blossom"
 	"hanami/internal/privblob"
 	"hanami/internal/shares"
@@ -65,6 +67,7 @@ type shareCreatedData struct {
 	Link    string
 	Name    string
 	Expires string
+	To      string
 	ID      string
 	Back    string
 }
@@ -116,6 +119,19 @@ func (d *Dashboard) CreateShare(w http.ResponseWriter, r *http.Request) {
 		opError(w, "Pick an expiry for the link.")
 		return
 	}
+	// An optional recipient npub gates the share to that person; blank = a bearer
+	// link anyone can open.
+	npub := strings.TrimSpace(r.PostFormValue("npub"))
+	recipient, to := "", "Anyone with the link"
+	if npub != "" {
+		prefix, val, err := nip19.Decode(npub)
+		if err != nil || prefix != "npub" {
+			opError(w, "That doesn't look like a valid npub.")
+			return
+		}
+		recipient, _ = val.(string)
+		to = "Only " + shortNpub(npub)
+	}
 	_, priv, _ := d.cachedView(r.Context(), sess)
 	entry := findPrivateEntry(priv, sha)
 	if entry == nil || entry.Encryption == nil {
@@ -128,15 +144,16 @@ func (d *Dashboard) CreateShare(w http.ResponseWriter, r *http.Request) {
 		expiry = now.Add(dur).Unix()
 	}
 	sh, err := d.shares.Create(shares.Share{
-		Owner:   sess.Pubkey,
-		SHA:     sha,
-		Key:     entry.Encryption.Key,
-		IV:      entry.Encryption.IV,
-		Name:    entry.Name,
-		Mime:    entry.Type,
-		Servers: entry.Servers,
-		Expiry:  expiry,
-		Created: now.Unix(),
+		Owner:     sess.Pubkey,
+		SHA:       sha,
+		Key:       entry.Encryption.Key,
+		IV:        entry.Encryption.IV,
+		Name:      entry.Name,
+		Mime:      entry.Type,
+		Servers:   entry.Servers,
+		Recipient: recipient,
+		Expiry:    expiry,
+		Created:   now.Unix(),
 	})
 	if err != nil {
 		opError(w, "Couldn't create the share: "+err.Error())
@@ -147,6 +164,7 @@ func (d *Dashboard) CreateShare(w http.ResponseWriter, r *http.Request) {
 		Link:    d.shareLink(sh.ID),
 		Name:    sh.Name,
 		Expires: shareExpiryText(sh.Expiry),
+		To:      to,
 		ID:      sh.ID,
 		Back:    backOf(r),
 	})
@@ -193,8 +211,16 @@ func (d *Dashboard) shareLink(id string) string {
 // /s/<id>/raw (the decrypted bytes). No session, the link's id is the capability.
 func (d *Dashboard) ShareRoute(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/s/")
-	if id, isRaw := strings.CutSuffix(rest, "/raw"); isRaw {
+	if id, ok := strings.CutSuffix(rest, "/raw"); ok {
 		d.shareRaw(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(rest, "/challenge"); ok {
+		d.shareChallenge(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(rest, "/verify"); ok {
+		d.shareVerify(w, r, id)
 		return
 	}
 	d.shareLanding(w, r, strings.TrimSuffix(rest, "/"))
@@ -208,6 +234,12 @@ func (d *Dashboard) shareLanding(w http.ResponseWriter, r *http.Request, id stri
 		_ = d.shareGone.Execute(w, struct{ Theme string }{themeAttr(r)})
 		return
 	}
+	// An npub-gated share shows a sign-in page until the visitor proves they're
+	// the recipient.
+	if !d.shareViewerOK(r, sh.Recipient) {
+		_ = d.shareAuth.Execute(w, struct{ ID, Theme, Err string }{ID: id, Theme: themeAttr(r), Err: r.URL.Query().Get("e")})
+		return
+	}
 	_ = d.shareView.Execute(w, struct {
 		Name, Raw, Kind, Expires, Theme string
 	}{Name: sh.Name, Raw: "/s/" + id + "/raw", Kind: shareMediaKind(sh.Mime), Expires: shareExpiryText(sh.Expiry), Theme: themeAttr(r)})
@@ -217,6 +249,10 @@ func (d *Dashboard) shareRaw(w http.ResponseWriter, r *http.Request, id string) 
 	sh, ok := d.shares.Get(id)
 	if !ok || !sh.Active(time.Now()) {
 		http.Error(w, "link expired or not found", http.StatusGone)
+		return
+	}
+	if !d.shareViewerOK(r, sh.Recipient) {
+		http.Error(w, "sign in to view this share", http.StatusForbidden)
 		return
 	}
 	ciphertext, err := blossom.FetchBlob(r.Context(), d.store, sh.Servers, sh.SHA)

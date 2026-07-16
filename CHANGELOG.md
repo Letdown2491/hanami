@@ -7,14 +7,17 @@ All notable changes to hanami are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
-- **Share links (private files)**: mint a link that lets anyone with it view one
-  of your private files, until it expires or you revoke it. Server-mediated by
-  design, a link that carried the key could never expire, so hanami records the
-  file's decryption key at creation and the public `/s/<id>` endpoint checks the
-  policy and decrypts-and-serves. Recipients need only a browser (no account, no
-  nostr); the link works while your instance is online at a public URL. "Share…"
-  on a private file's menu picks an expiry; "Shared links" in the account menu
-  lists and revokes them. (Sharing to a specific npub is the next increment.)
+- **Share links (private files)**: mint a link that lets someone view one of your
+  private files, until it expires or you revoke it. Server-mediated by design, a
+  link that carried the key could never expire, so hanami records the file's
+  decryption key at creation and the public `/s/<id>` endpoint checks the policy
+  and decrypts-and-serves. Two modes: **anyone with the link** (a bearer link,
+  the recipient needs only a browser) or **restricted to a specific npub** (the
+  recipient signs in with that Nostr key, the same NIP-98 dance as member sign-in
+  but issuing only a share grant, never a member session). The link works while
+  your instance is online at a public URL. "Share…" on a private file's menu
+  picks the recipient + expiry; "Shared links" in the account menu lists and
+  revokes them.
 
 ## [0.2.0] - 2026-07-15
 
