@@ -73,6 +73,7 @@ type hydrateEntry struct {
 	pubMeta      map[string]privatelist.FileMeta // sha -> public kind:30065 metadata
 	serverNames  map[string]string               // server URL -> display name (kind:30078)
 	serverCounts map[string]int                  // server URL(trimmed) -> overlay-corrected blob count
+	kindCounts   map[string]int                  // display-kind -> whole-library count (lazily memoized; nil until first render)
 	at           time.Time
 	passKeyLen   int // invalidate when a passphrase unlock changes the key
 }
@@ -366,6 +367,28 @@ func (d *Dashboard) serverCountsOf(ctx context.Context, sess *session.Session) m
 		return c.serverCounts
 	}
 	return nil
+}
+
+// cachedKindCounts returns the memoized whole-library kinds tally for pk, or nil
+// if this cache entry hasn't computed it yet (or there's no entry).
+func (d *Dashboard) cachedKindCounts(pk string) map[string]int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c, ok := d.cache[pk]; ok {
+		return c.kindCounts
+	}
+	return nil
+}
+
+// storeKindCounts memoizes the kinds tally on pk's current cache entry, so later
+// renders (until the next cachedView rebuild) skip the full-library scan.
+func (d *Dashboard) storeKindCounts(pk string, kc map[string]int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c, ok := d.cache[pk]; ok {
+		c.kindCounts = kc
+		d.cache[pk] = c
+	}
 }
 
 // serverLabel is a server's display name if the user set one, else its hostname.
@@ -1089,7 +1112,8 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	// Which files belong in the current view (shared with the durability modal so
 	// the footer and the panel always agree on scope).
 	pubItems, privEntries := d.scopeItems(sess.Pubkey, folderList, lib, priv, livePlacement, server, path, kind)
-	blockedShas := blockedShaSet(folderList)    // public blobs in a non-shareable folder subtree
+	fp := newFolderPolicy(folderList)           // O(1) share-policy lookups, built once per render
+	blockedShas := fp.blockedShas()             // public blobs in a non-shareable folder subtree
 	names := d.serverNamesOf(r.Context(), sess) // user's server display names (kind:30078)
 	serverCrumb := ""
 	if server != "" {
@@ -1125,7 +1149,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 				MoveFolderHref:   opHref("/folder/move", "", f.Path, backURI),
 				RenameFolderHref: opHref("/folder/rename", "", f.Path, backURI),
 				DownloadZipHref:  folderZipHref(f),
-				ShareFolderHref:  d.folderShareHref(f, canWrite),
+				ShareFolderHref:  d.folderShareHref(fp, f, canWrite),
 				Shareable:        f.Shareable(),
 				CanPolicy:        canWrite && d.sharingOn(),
 				Back:             backURI,
@@ -1157,17 +1181,24 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 
 	// Global Kinds tally: every public blob (minus the private ciphertexts, which
 	// count as their decrypted kind) plus every private file, regardless of the
-	// current view.
-	for i := range lib.Items {
-		if privateShas[lib.Items[i].SHA256] {
-			continue
+	// current view. The result is whole-library and cache-scoped (it only changes
+	// when cachedView rebuilds), so memoize it on the cache entry rather than
+	// rescanning the entire library on every render.
+	if memo := d.cachedKindCounts(sess.Pubkey); memo != nil {
+		kindCounts = memo
+	} else {
+		for i := range lib.Items {
+			if privateShas[lib.Items[i].SHA256] {
+				continue
+			}
+			k, _ := kindAndExt(effType(lib.Items[i].Type, typeBySha[lib.Items[i].SHA256]), nameBySha[lib.Items[i].SHA256])
+			kindCounts[k]++
 		}
-		k, _ := kindAndExt(effType(lib.Items[i].Type, typeBySha[lib.Items[i].SHA256]), nameBySha[lib.Items[i].SHA256])
-		kindCounts[k]++
-	}
-	for _, e := range priv.Entries {
-		k, _ := kindAndExt(e.Type, e.Name)
-		kindCounts[k]++
+		for _, e := range priv.Entries {
+			k, _ := kindAndExt(e.Type, e.Name)
+			kindCounts[k]++
+		}
+		d.storeKindCounts(sess.Pubkey, kindCounts)
 	}
 
 	fileItems := make([]fileItem, 0)
@@ -1257,7 +1288,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			// Deleting a private file rewrites the encrypted list, so it needs a
 			// signer (not just membership).
 			CanWrite: sess.CanUpload(),
-			CanShare: sess.CanUpload() && d.sharingOn() && !pathShareBlocked(folderList, e.FolderPath),
+			CanShare: sess.CanUpload() && d.sharingOn() && !fp.blockedPath(e.FolderPath),
 			bytes:    size,
 			uploaded: uploaded,
 		})

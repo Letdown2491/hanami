@@ -48,6 +48,26 @@ All notable changes to hanami are documented here. The format is based on
   + avatar, resolved via their own NIP-65 relays, no hardcoded indexer) instead of
   a raw npub, with a per-file-type glyph on each row.
 
+### Fixed
+- **Folder share honored per-folder policy inheritance in one direction only**
+  (found in review). Sharing a parent folder bundled files (and captured
+  decryption keys) from a descendant subfolder marked "don't allow sharing," and a
+  subfolder of a blocked folder still offered "Share…". Both the folder-share
+  gates and the bundle capture now use the ancestor-aware inheritance check, so a
+  blocked folder truly blocks its whole subtree.
+- **Toggling the sharing master switch could freeze `allow_public_reads`** into a
+  sticky override in `instance.json`, silently shadowing a later `config.toml`
+  edit. The public-read value is now persisted only once it's been explicitly
+  changed in the UI.
+- The share npub-challenge/verify endpoints now also honor the sharing master
+  switch (defense-in-depth; the data paths already did).
+
+### Performance
+- Share-policy lookups on the library render are now O(1) via a per-render folder
+  path-index instead of rescanning the folder list per file/folder (matters at
+  large folder counts), and the whole-library "Kinds" tally is memoized on the
+  view cache instead of recomputed on every render.
+
 ## [0.2.0] - 2026-07-15
 
 ### Added

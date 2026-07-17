@@ -62,11 +62,11 @@ func (d *Dashboard) shareTargetFromSha(folderList []folders.Folder, priv private
 }
 
 // Share links are server-mediated (docs/memory "Model P"): the owner mints a
-// link, hanami records the file's decryption key + a policy (expiry, revoke), and
-// the public /s/<id> endpoint checks the policy and decrypts-and-serves. That is
-// what lets a link expire or be revoked — a key handed to the recipient never
-// could. Increment 1 here is bearer links (anyone with the link, until expiry);
-// npub-gating is a follow-on.
+// link and the public /s/<id> endpoint checks its policy (expiry, revoke, an
+// optional recipient npub) before serving. For a private file hanami also records
+// the decryption key at creation and decrypts-and-serves; a public file is served
+// as-is. Server mediation is what lets a link expire or be revoked — a key handed
+// straight to the recipient never could.
 
 // shareExpiryOptions are the selectable link lifetimes (0 = never).
 var shareExpiryOptions = []struct {
@@ -148,8 +148,7 @@ type shareRow struct {
 	ID          string
 	Name        string
 	Link        string
-	Kind        string // file kind for the row glyph (image/video/doc/…)
-	Ext         string // extension label inside the glyph
+	Kind        string // file kind for the row glyph (image/video/doc/folder)
 	Audience    string // "Anyone with the link", or the recipient's profile name / short npub
 	Gated       bool
 	RecipientPK string // hex pubkey of a gated recipient (for /avatar?pk=)
@@ -240,10 +239,6 @@ func (d *Dashboard) CreateShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now()
-	var expiry int64
-	if dur > 0 {
-		expiry = now.Add(dur).Unix()
-	}
 	sh, err := d.shares.Create(shares.Share{
 		Owner:     sess.Pubkey,
 		SHA:       sha,
@@ -253,7 +248,7 @@ func (d *Dashboard) CreateShare(w http.ResponseWriter, r *http.Request) {
 		Mime:      tgt.Mime,
 		Servers:   tgt.Servers,
 		Recipient: recipient,
-		Expiry:    expiry,
+		Expiry:    expiryUnix(now, dur),
 		Created:   now.Unix(),
 	})
 	if err != nil {
@@ -323,16 +318,15 @@ func (d *Dashboard) activeShareRows(owner string) []shareRow {
 		if sh.Created > 0 {
 			created = humanAgo(time.Since(time.Unix(sh.Created, 0)))
 		}
-		kind, ext := kindAndExt(sh.Mime, sh.Name)
+		kind, _ := kindAndExt(sh.Mime, sh.Name)
 		if sh.IsFolder() {
-			kind, ext = "folder", ""
+			kind = "folder"
 		}
 		rows = append(rows, shareRow{
 			ID:          sh.ID,
 			Name:        sh.Name,
 			Link:        d.shareLink(sh.ID),
 			Kind:        kind,
-			Ext:         ext,
 			Audience:    audience,
 			Gated:       gated,
 			RecipientPK: recipient,
@@ -429,10 +423,49 @@ func (d *Dashboard) ShareRoute(w http.ResponseWriter, r *http.Request) {
 	d.shareLanding(w, r, strings.TrimSuffix(rest, "/"))
 }
 
-func (d *Dashboard) shareLanding(w http.ResponseWriter, r *http.Request, id string) {
-	w.Header().Set("content-type", "text/html; charset=utf-8")
+// liveShare fetches a share and confirms it can currently be served: it exists,
+// isn't revoked or expired, and the sharing master switch is on. The recipient
+// (npub) gate is checked separately by the caller.
+func (d *Dashboard) liveShare(id string) (shares.Share, bool) {
 	sh, ok := d.shares.Get(id)
 	if !ok || !sh.Active(time.Now()) || !d.sharingOn() {
+		return shares.Share{}, false
+	}
+	return sh, true
+}
+
+// serveShareBytes fetches a share's blob (decrypting when key != "", i.e. a
+// private file) and serves it no-store. Shared by the single-file and per-
+// folder-file surfaces.
+func (d *Dashboard) serveShareBytes(w http.ResponseWriter, r *http.Request, servers []string, sha, key, iv, name string) {
+	data, err := blossom.FetchBlob(r.Context(), d.store, servers, sha)
+	if err != nil {
+		http.Error(w, "file unavailable", http.StatusNotFound)
+		return
+	}
+	if key != "" {
+		data, err = privblob.DecryptB64(key, iv, data)
+		if err != nil {
+			http.Error(w, "could not decrypt the file", http.StatusInternalServerError)
+			return
+		}
+	}
+	w.Header().Set("cache-control", "private, no-store")
+	serveBlobSafely(w, r, name, bytes.NewReader(data))
+}
+
+// expiryUnix converts a lifetime to an absolute unix expiry (0 = never).
+func expiryUnix(now time.Time, dur time.Duration) int64 {
+	if dur <= 0 {
+		return 0
+	}
+	return now.Add(dur).Unix()
+}
+
+func (d *Dashboard) shareLanding(w http.ResponseWriter, r *http.Request, id string) {
+	w.Header().Set("content-type", "text/html; charset=utf-8")
+	sh, ok := d.liveShare(id)
+	if !ok {
 		w.WriteHeader(http.StatusGone)
 		_ = d.shareGone.Execute(w, struct{ Theme string }{themeAttr(r)})
 		return
@@ -453,8 +486,8 @@ func (d *Dashboard) shareLanding(w http.ResponseWriter, r *http.Request, id stri
 }
 
 func (d *Dashboard) shareRaw(w http.ResponseWriter, r *http.Request, id string) {
-	sh, ok := d.shares.Get(id)
-	if !ok || !sh.Active(time.Now()) || !d.sharingOn() {
+	sh, ok := d.liveShare(id)
+	if !ok {
 		http.Error(w, "link expired or not found", http.StatusGone)
 		return
 	}
@@ -462,21 +495,7 @@ func (d *Dashboard) shareRaw(w http.ResponseWriter, r *http.Request, id string) 
 		http.Error(w, "sign in to view this share", http.StatusForbidden)
 		return
 	}
-	data, err := blossom.FetchBlob(r.Context(), d.store, sh.Servers, sh.SHA)
-	if err != nil {
-		http.Error(w, "file unavailable", http.StatusNotFound)
-		return
-	}
-	// A private share carries a key (decrypt); a public share has none (serve as-is).
-	if sh.Key != "" {
-		data, err = privblob.DecryptB64(sh.Key, sh.IV, data)
-		if err != nil {
-			http.Error(w, "could not decrypt the file", http.StatusInternalServerError)
-			return
-		}
-	}
-	w.Header().Set("cache-control", "private, no-store")
-	serveBlobSafely(w, r, sh.Name, bytes.NewReader(data))
+	d.serveShareBytes(w, r, sh.Servers, sh.SHA, sh.Key, sh.IV, sh.Name)
 }
 
 // shareMediaKind maps a MIME type to the landing page's preview kind.

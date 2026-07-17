@@ -41,8 +41,16 @@ func (d *Dashboard) loadInstancePrefs() {
 }
 
 func (d *Dashboard) persistInstance() {
-	pr, sh := d.cfg.AllowPublicReadsNow(), d.shareOn.Load()
-	b, _ := json.Marshal(instancePrefs{AllowPublicReads: &pr, SharingEnabled: &sh})
+	var prefs instancePrefs
+	// Persist public-reads only once it's been explicitly overridden, so toggling
+	// the (unrelated) sharing switch can't freeze the config.toml default into a
+	// sticky override that later shadows an operator's config edit.
+	if v, ok := d.cfg.PublicReadOverride(); ok {
+		prefs.AllowPublicReads = &v
+	}
+	sh := d.shareOn.Load()
+	prefs.SharingEnabled = &sh
+	b, _ := json.Marshal(prefs)
 	p := d.instancePrefsPath()
 	tmp := p + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {

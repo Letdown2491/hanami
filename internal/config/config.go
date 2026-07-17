@@ -101,6 +101,20 @@ func (c *Config) AllowPublicReadsNow() bool {
 // persists it so the choice survives a restart.
 func (c *Config) SetAllowPublicReads(v bool) { c.publicRead.Store(&v) }
 
+// PublicReadOverride returns the runtime override of allow_public_reads and
+// whether one has actually been set (vs. falling back to the config-file field).
+// The dashboard persists the value only when set, so toggling an unrelated
+// setting can't silently freeze the config default into a sticky override.
+func (c *Config) PublicReadOverride() (bool, bool) {
+	if c == nil {
+		return false, false
+	}
+	if p := c.publicRead.Load(); p != nil {
+		return *p, true
+	}
+	return false, false
+}
+
 // IsMember reports whether a pubkey (hex) is whitelisted. Nil-safe so a Config
 // literal built without Load (tests) reads as "no members".
 func (c *Config) IsMember(pubkey string) bool { return c.members != nil && c.members.IsMember(pubkey) }

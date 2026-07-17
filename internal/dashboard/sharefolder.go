@@ -1,7 +1,6 @@
 package dashboard
 
 import (
-	"bytes"
 	"net/http"
 	"net/url"
 	"path"
@@ -11,11 +10,9 @@ import (
 
 	"github.com/nbd-wtf/go-nostr"
 
-	"hanami/internal/blossom"
 	"hanami/internal/folders"
 	"hanami/internal/library"
 	"hanami/internal/privatelist"
-	"hanami/internal/privblob"
 	"hanami/internal/shares"
 )
 
@@ -32,6 +29,7 @@ func (d *Dashboard) folderBundle(folderList []folders.Folder, priv privatelist.P
 	if folderPath == "" {
 		return nil
 	}
+	fp := newFolderPolicy(folderList)
 	var bundle []shares.ShareFile
 	seen := map[string]bool{}
 	names := folders.BuildNameMap(folderList)
@@ -43,8 +41,14 @@ func (d *Dashboard) folderBundle(folderList []folders.Folder, priv privatelist.P
 	for _, e := range priv.Entries {
 		privShas[e.SHA256] = true
 	}
-	// Public files across the whole subtree.
+	// Public files across the whole subtree, skipping any descendant folder whose
+	// own (or an ancestor's) policy forbids sharing: the "don't allow sharing"
+	// flag is inherited down, so a parent share must not smuggle out a blocked
+	// child's files.
 	for _, f := range folders.Subtree(folderList, folderPath) {
+		if fp.blockedPath(f.Path) {
+			continue
+		}
 		for _, sha := range f.SHAs {
 			if seen[sha] || privShas[sha] { // skip a private ciphertext masquerading as a member
 				continue
@@ -59,12 +63,15 @@ func (d *Dashboard) folderBundle(folderList []folders.Folder, priv privatelist.P
 			})
 		}
 	}
-	// Private files whose folder membership is inside the subtree.
+	// Private files whose folder membership is inside the subtree (and not blocked).
 	for _, e := range priv.Entries {
 		if e.Encryption == nil || seen[e.SHA256] {
 			continue
 		}
 		if e.FolderPath != folderPath && !strings.HasPrefix(e.FolderPath, folderPath+"/") {
+			continue
+		}
+		if fp.blockedPath(e.FolderPath) {
 			continue
 		}
 		seen[e.SHA256] = true
@@ -76,38 +83,70 @@ func (d *Dashboard) folderBundle(folderList []folders.Folder, priv privatelist.P
 	return bundle
 }
 
-// pathShareBlocked reports whether sharing is blocked for a file whose folder is
-// folderPath: true if that folder or any ancestor has share-policy "none". The
-// policy is inherited down the whole subtree, so blocking a folder blocks its
-// descendants too. Root files (folderPath "") are never blocked.
-func pathShareBlocked(folderList []folders.Folder, folderPath string) bool {
-	for p := folderPath; p != ""; p = parentPath(p) {
-		if f := folders.FolderAt(folderList, p); f != nil && !f.Shareable() {
-			return true
-		}
-	}
-	return false
+// folderPolicy answers share-policy questions with an O(1) path index and
+// memoized ancestor inheritance, so the render path (and bundle capture) never
+// rescan the folder list. Build one per render/operation and reuse it.
+type folderPolicy struct {
+	byPath  map[string]folders.Folder
+	blocked map[string]bool // memoized folderPath -> blocked
 }
 
-// blockedShaSet is the set of public blob hashes that live in a share-blocked
-// folder (or its subtree), precomputed once per render for the item builder.
-func blockedShaSet(folderList []folders.Folder) map[string]bool {
-	blocked := map[string]bool{}
+func newFolderPolicy(folderList []folders.Folder) *folderPolicy {
+	byPath := make(map[string]folders.Folder, len(folderList))
 	for _, f := range folderList {
-		if f.Path == "" || !pathShareBlocked(folderList, f.Path) {
+		byPath[f.Path] = f
+	}
+	return &folderPolicy{byPath: byPath, blocked: map[string]bool{}}
+}
+
+// blockedPath reports whether folderPath, or any ancestor, has share-policy
+// "none" (inheritance down the subtree). Root files (folderPath "") are never
+// blocked. Memoized, so repeated calls across a render are O(1) amortized.
+func (fp *folderPolicy) blockedPath(folderPath string) bool {
+	if v, ok := fp.blocked[folderPath]; ok {
+		return v
+	}
+	b := false
+	for p := folderPath; p != ""; p = parentPath(p) {
+		if f, ok := fp.byPath[p]; ok && !f.Shareable() {
+			b = true
+			break
+		}
+	}
+	fp.blocked[folderPath] = b
+	return b
+}
+
+// blockedShas is the set of public blob hashes living in a blocked folder
+// subtree, for the item builder's copy-link / share affordances.
+func (fp *folderPolicy) blockedShas() map[string]bool {
+	out := map[string]bool{}
+	for _, f := range fp.byPath {
+		if f.Path == "" || !fp.blockedPath(f.Path) {
 			continue
 		}
 		for _, sha := range f.SHAs {
-			blocked[sha] = true
+			out[sha] = true
 		}
 	}
-	return blocked
+	return out
+}
+
+// pathShareBlocked / blockedShaSet are one-shot wrappers for the rare per-click
+// share paths that don't already hold a folderPolicy.
+func pathShareBlocked(folderList []folders.Folder, folderPath string) bool {
+	return newFolderPolicy(folderList).blockedPath(folderPath)
+}
+
+func blockedShaSet(folderList []folders.Folder) map[string]bool {
+	return newFolderPolicy(folderList).blockedShas()
 }
 
 // folderShareHref is the folder's "Share…" link, or "" when sharing is off, the
-// viewer can't write, or the folder's own policy blocks sharing.
-func (d *Dashboard) folderShareHref(f folders.Folder, canWrite bool) string {
-	if !canWrite || !d.sharingOn() || f.Path == "" || !f.Shareable() {
+// viewer can't write, or the folder's policy (its own or an ancestor's) blocks
+// sharing. Takes the render's shared policy so it stays O(1) per folder.
+func (d *Dashboard) folderShareHref(fp *folderPolicy, f folders.Folder, canWrite bool) string {
+	if !canWrite || !d.sharingOn() || f.Path == "" || fp.blockedPath(f.Path) {
 		return ""
 	}
 	return "/folder/share?path=" + url.QueryEscape(f.Path)
@@ -179,7 +218,7 @@ func (d *Dashboard) ShareFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	folderList, priv, lib := d.cachedView(r.Context(), sess)
-	if f := folders.FolderAt(folderList, folderPath); f != nil && !f.Shareable() {
+	if pathShareBlocked(folderList, folderPath) {
 		opError(w, "This folder is set to not be shared.")
 		return
 	}
@@ -229,7 +268,7 @@ func (d *Dashboard) CreateFolderShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	folderList, priv, lib := d.cachedView(r.Context(), sess)
-	if f := folders.FolderAt(folderList, folderPath); f != nil && !f.Shareable() {
+	if pathShareBlocked(folderList, folderPath) {
 		opError(w, "This folder is set to not be shared.")
 		return
 	}
@@ -240,15 +279,11 @@ func (d *Dashboard) CreateFolderShare(w http.ResponseWriter, r *http.Request) {
 	}
 	name := folderDisplayName(folderList, folderPath)
 	now := time.Now()
-	var expiry int64
-	if dur > 0 {
-		expiry = now.Add(dur).Unix()
-	}
 	sh, err := d.shares.Create(shares.Share{
 		Owner:     sess.Pubkey,
 		Name:      name,
 		Recipient: recipient,
-		Expiry:    expiry,
+		Expiry:    expiryUnix(now, dur),
 		Created:   now.Unix(),
 		Files:     bundle,
 	})
@@ -270,7 +305,6 @@ func (d *Dashboard) CreateFolderShare(w http.ResponseWriter, r *http.Request) {
 type folderShareRow struct {
 	Name string
 	Kind string
-	Ext  string
 	Raw  string // /s/<id>/f/<sha>/raw
 }
 
@@ -286,8 +320,8 @@ type folderShareViewData struct {
 func (d *Dashboard) shareFolderLanding(w http.ResponseWriter, r *http.Request, id string, sh shares.Share) {
 	rows := make([]folderShareRow, 0, len(sh.Files))
 	for _, f := range sh.Files {
-		kind, ext := kindAndExt(f.Mime, f.Name)
-		rows = append(rows, folderShareRow{Name: f.Name, Kind: kind, Ext: ext, Raw: "/s/" + id + "/f/" + f.SHA + "/raw"})
+		kind, _ := kindAndExt(f.Mime, f.Name)
+		rows = append(rows, folderShareRow{Name: f.Name, Kind: kind, Raw: "/s/" + id + "/f/" + f.SHA + "/raw"})
 	}
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.shareFolderView.Execute(w, folderShareViewData{
@@ -302,8 +336,8 @@ func (d *Dashboard) shareFolderLanding(w http.ResponseWriter, r *http.Request, i
 // shareFile serves one file from a folder share: decrypt-and-serve for private
 // files, proxy-and-serve for public ones. Same policy gate as the whole share.
 func (d *Dashboard) shareFile(w http.ResponseWriter, r *http.Request, id, sha string) {
-	sh, ok := d.shares.Get(id)
-	if !ok || !sh.Active(time.Now()) || !d.sharingOn() {
+	sh, ok := d.liveShare(id)
+	if !ok {
 		http.Error(w, "link expired or not found", http.StatusGone)
 		return
 	}
@@ -322,20 +356,7 @@ func (d *Dashboard) shareFile(w http.ResponseWriter, r *http.Request, id, sha st
 		http.Error(w, "not part of this share", http.StatusNotFound)
 		return
 	}
-	data, err := blossom.FetchBlob(r.Context(), d.store, f.Servers, f.SHA)
-	if err != nil {
-		http.Error(w, "file unavailable", http.StatusNotFound)
-		return
-	}
-	if !f.Public {
-		data, err = privblob.DecryptB64(f.Key, f.IV, data)
-		if err != nil {
-			http.Error(w, "could not decrypt the file", http.StatusInternalServerError)
-			return
-		}
-	}
-	w.Header().Set("cache-control", "private, no-store")
-	serveBlobSafely(w, r, f.Name, bytes.NewReader(data))
+	d.serveShareBytes(w, r, f.Servers, f.SHA, f.Key, f.IV, f.Name)
 }
 
 func pluralFiles(n int) string {

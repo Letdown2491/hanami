@@ -132,10 +132,10 @@ func TestFolderSharePolicyGatesHref(t *testing.T) {
 	d, _ := testDash(t, sessions)
 	shareable := folders.Folder{Path: "Docs", SharePolicy: "all"}
 	blocked := folders.Folder{Path: "Docs", SharePolicy: "none"}
-	if d.folderShareHref(shareable, true) == "" {
+	if d.folderShareHref(newFolderPolicy([]folders.Folder{shareable}), shareable, true) == "" {
 		t.Error("a shareable folder should have a Share link")
 	}
-	if got := d.folderShareHref(blocked, true); got != "" {
+	if got := d.folderShareHref(newFolderPolicy([]folders.Folder{blocked}), blocked, true); got != "" {
 		t.Errorf("a policy=none folder must have no Share link, got %q", got)
 	}
 }
@@ -166,5 +166,45 @@ func TestFolderPolicyInheritsToFiles(t *testing.T) {
 	}
 	if bs["pubC"] {
 		t.Error("a public blob in a shareable folder must not be blocked")
+	}
+}
+
+// A folder share must not smuggle out files from a descendant folder marked
+// "don't allow sharing" (down-inheritance), and a subfolder of a blocked folder
+// is itself blocked (up-inheritance).
+func TestFolderBundleRespectsBlockedDescendants(t *testing.T) {
+	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
+	d, _ := testDash(t, sessions)
+
+	enc := &privatelist.Encryption{Key: "k", IV: "iv"}
+	folderList := []folders.Folder{
+		{Path: "Photos", SharePolicy: "all", SHAs: []string{"pubA"}},
+		{Path: "Photos/Secret", SharePolicy: "none", SHAs: []string{"pubB"}},
+	}
+	lib := library.Library{Items: []library.Item{
+		{SHA256: "pubA", Type: "image/png"}, {SHA256: "pubB", Type: "image/png"},
+	}}
+	priv := privatelist.PrivateList{Entries: []privatelist.PrivateEntry{
+		{SHA256: "prvA", Name: "a", FolderPath: "Photos", Encryption: enc},
+		{SHA256: "prvB", Name: "b", FolderPath: "Photos/Secret", Encryption: enc},
+	}}
+
+	got := map[string]bool{}
+	for _, f := range d.folderBundle(folderList, priv, lib, "Photos") {
+		got[f.SHA] = true
+	}
+	if !got["pubA"] || !got["prvA"] {
+		t.Error("sharing Photos should include its own public + private files")
+	}
+	if got["pubB"] || got["prvB"] {
+		t.Error("sharing Photos must NOT include files from the blocked Photos/Secret subfolder")
+	}
+	// Up-inheritance: the blocked folder and any descendant of it are blocked.
+	if !pathShareBlocked(folderList, "Photos/Secret") {
+		t.Error("the none folder itself should be blocked")
+	}
+	deep := append(folderList, folders.Folder{Path: "Photos/Secret/Trip", SharePolicy: "all"})
+	if !pathShareBlocked(deep, "Photos/Secret/Trip") {
+		t.Error("a subfolder of a blocked folder should inherit the block")
 	}
 }

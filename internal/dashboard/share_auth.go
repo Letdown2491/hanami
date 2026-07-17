@@ -86,6 +86,10 @@ func (d *Dashboard) shareChallenge(w http.ResponseWriter, r *http.Request, id st
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if !d.sharingOn() {
+		http.Error(w, "link expired or not found", http.StatusGone)
+		return
+	}
 	u := requestScheme(r) + "://" + r.Host + "/s/" + id + "/verify"
 	tmpl := map[string]any{
 		"kind":       nip98Kind,
@@ -109,7 +113,7 @@ func (d *Dashboard) shareVerify(w http.ResponseWriter, r *http.Request, id strin
 		return
 	}
 	sh, ok := d.shares.Get(id)
-	if !ok || !sh.Active(time.Now()) || sh.Recipient == "" {
+	if !ok || !sh.Active(time.Now()) || !d.sharingOn() || sh.Recipient == "" {
 		redirectHelm(w, "/s/"+id)
 		return
 	}

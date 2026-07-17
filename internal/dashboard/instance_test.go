@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,5 +61,30 @@ func TestSharingSwitchGatesExistingLinks(t *testing.T) {
 	}
 	if code := route("/s/" + sh.ID + "/raw"); code != http.StatusGone {
 		t.Errorf("raw while sharing off = %d, want 410", code)
+	}
+}
+
+// Toggling only the sharing switch must not persist an allow_public_reads
+// override, so a later config.toml edit to that field is still respected.
+func TestSharingToggleDoesNotFreezePublicReads(t *testing.T) {
+	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
+	d, _ := testDash(t, sessions) // cfg.AllowPublicReads=true (field), no runtime override
+
+	d.setSharingEnabled(false) // toggle an UNRELATED setting
+
+	b, err := os.ReadFile(d.instancePrefsPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "allow_public_reads") {
+		t.Errorf("toggling sharing must not write a public-reads override; instance.json = %s", b)
+	}
+
+	// Simulate an operator editing config.toml to false and restarting: with no
+	// sticky override, the new config value must win.
+	d.cfg.AllowPublicReads = false
+	d.loadInstancePrefs()
+	if d.cfg.AllowPublicReadsNow() {
+		t.Error("a config edit to allow_public_reads=false should be respected (no sticky override)")
 	}
 }
