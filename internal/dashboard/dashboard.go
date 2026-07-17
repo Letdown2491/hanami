@@ -249,7 +249,8 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 func (d *Dashboard) cachedView(_ context.Context, sess *session.Session) ([]folders.Folder, privatelist.PrivateList, library.Library) {
 	d.mu.Lock()
 	c, have := d.cache[sess.Pubkey]
-	fresh := have && time.Since(c.at) < cacheTTL && c.passKeyLen == len(sess.PassKey)
+	usable := have && c.passKeyLen == len(sess.PassKey) // a wrong-passkey cache must not be served stale
+	fresh := usable && time.Since(c.at) < cacheTTL
 	d.mu.Unlock()
 	if fresh {
 		return c.folders, c.priv, c.lib
@@ -262,8 +263,8 @@ func (d *Dashboard) cachedView(_ context.Context, sess *session.Session) ([]fold
 	// waits, briefly, for a first paint — else it renders empty and fills in on the
 	// next load once the background hydrate has cached a result.
 	call, started := d.startHydrate(sess)
-	if have {
-		return c.folders, c.priv, c.lib // serve stale; the background hydrate refreshes it
+	if usable {
+		return c.folders, c.priv, c.lib // stale but same key: serve instantly, refresh behind it
 	}
 	if !started {
 		return nil, privatelist.PrivateList{}, library.Library{} // another render is already hydrating
@@ -768,6 +769,32 @@ func kindAndExt(mime, name string) (kind, ext string) {
 		ext = map[string]string{"image": "IMG", "video": "VID", "audio": "AUD", "doc": "DOC", "archive": "BIN", "file": "···"}[kind]
 	}
 	return kind, ext
+}
+
+// mimeExt maps the web-renderable MIME types to a canonical lowercase extension,
+// so a copied public link ends in the extension Nostr clients key their inline
+// preview off (they decide by URL extension, not Content-Type).
+var mimeExt = map[string]string{
+	"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp",
+	"image/avif": ".avif", "image/svg+xml": ".svg", "image/bmp": ".bmp", "image/tiff": ".tiff",
+	"video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov", "video/ogg": ".ogv",
+	"audio/mpeg": ".mp3", "audio/ogg": ".ogg", "audio/wav": ".wav", "audio/aac": ".aac", "audio/flac": ".flac",
+	"application/pdf": ".pdf",
+}
+
+// blobExt returns the lowercase URL extension for a public blob link (".png"),
+// preferring the file's own name extension, then its MIME type. Empty when neither
+// is known — the link then stays a bare hash. Blossom ignores the extension for
+// lookup (BUD-01), so this is purely a hint that makes the link preview in clients.
+func blobExt(mime, name string) string {
+	if e := strings.ToLower(path.Ext(name)); len(e) >= 2 && len(e) <= 6 {
+		return e
+	}
+	m := strings.ToLower(strings.TrimSpace(mime))
+	if i := strings.IndexByte(m, ';'); i >= 0 { // drop "; charset=..."
+		m = strings.TrimSpace(m[:i])
+	}
+	return mimeExt[m]
 }
 
 func hostOf(raw string) string {
@@ -1314,10 +1341,13 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		servers := d.verified.correctedServers(sess.Pubkey, it.SHA256, it.Servers)
 		// Absolute public URL: prefer a server that actually holds the blob, else
 		// this instance. Always absolute so "copy public link" yields a usable URL.
-		direct := strings.TrimRight(d.cfg.ServiceURL, "/") + "/" + it.SHA256
+		base := strings.TrimRight(d.cfg.ServiceURL, "/")
 		if !it.Local && len(servers) > 0 {
-			direct = strings.TrimRight(servers[0], "/") + "/" + it.SHA256
+			base = strings.TrimRight(servers[0], "/")
 		}
+		// Append a canonical extension so the copied link previews in Nostr clients
+		// (they decide by URL extension; the server ignores it and serves by hash).
+		direct := base + "/" + it.SHA256 + blobExt(effType(it.Type, typeBySha[it.SHA256]), name)
 		thumb, capture := "", ""
 		switch {
 		case itemKind == "image" && showThumbs:

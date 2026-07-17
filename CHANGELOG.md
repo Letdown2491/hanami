@@ -83,6 +83,11 @@ All notable changes to hanami are documented here. The format is based on
   our own endpoint and a double-counted location in the durability counts.
 - Vendored an updated `hext.js` that honors the `H-Redirect` / `H-Location` /
   `H-Refresh` navigation headers on the sign-in continuation.
+- **"Copy public link" now includes the file extension** (`/<sha256>.png`).
+  Nostr clients decide whether to inline-render a URL by its extension, not its
+  `Content-Type`, so a bare-hash link showed as a plain link instead of the image.
+  The extension is derived from the file's name or MIME type; Blossom ignores it
+  for lookup (BUD-01), so the blob served is unchanged.
 
 ### Performance
 - Share-policy lookups on the library render are now O(1) via a per-render folder
