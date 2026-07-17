@@ -12,6 +12,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	_ "net/http/pprof" // localhost-only debug server below (goroutine dumps); not on the app mux
 	"os"
 	"path/filepath"
 	"time"
@@ -121,6 +122,11 @@ func main() {
 	} else {
 		log.Printf("durability: background scrub disabled (enable in Settings; target %d copies)", dash.RedundancyTarget())
 	}
+
+	// Localhost-only debug server for goroutine/heap dumps (curl 127.0.0.1:6060/
+	// debug/pprof/goroutine?debug=2). Bound to loopback and NOT on the app mux, so
+	// it is never reachable through Caddy. Temporary diagnostic aid.
+	go func() { log.Println("pprof debug:", http.ListenAndServe("127.0.0.1:6060", nil)) }()
 
 	log.Printf("hanami → http://%s  (dashboard + blossom · members: %d, public reads: %v)",
 		cfg.ListenAddr, cfg.MemberCount(), cfg.AllowPublicReads)

@@ -66,6 +66,32 @@ type Hydrator func(ctx context.Context, relays []string, pubkey string, decrypt 
 // browsing doesn't re-hit relays on every page.
 const cacheTTL = 30 * time.Second
 
+// renderTimeout caps how long a FIRST-ever view render waits for its background
+// hydrate before giving up and painting empty. go-nostr's pool query does NOT
+// honor ctx cancellation for a stalled relay (its wg.Wait blocks until the relay's
+// goroutine exits, which a silent-but-connected relay never does), so a ctx
+// deadline can't bound it — the hydrate runs in the background and this only bounds
+// the wait. Healthy relays finish in ~1-2s.
+const renderTimeout = 8 * time.Second
+
+// hydrateTimeout is the background hydrate's own ceiling. The pool query may still
+// overrun it (see above), but it bounds everything else and lets the goroutine be
+// reclaimed rather than living forever.
+const hydrateTimeout = 60 * time.Second
+
+// hydrateView is a completed hydration's user-facing result.
+type hydrateView struct {
+	folders []folders.Folder
+	priv    privatelist.PrivateList
+	lib     library.Library
+}
+
+// hydrateCall is one in-flight background hydrate; done closes when res is set.
+type hydrateCall struct {
+	done chan struct{}
+	res  hydrateView
+}
+
 type hydrateEntry struct {
 	folders      []folders.Folder
 	priv         privatelist.PrivateList
@@ -112,6 +138,9 @@ type Dashboard struct {
 
 	mu             sync.Mutex
 	cache          map[string]hydrateEntry // pubkey -> folders/private
+
+	hydrateMu       sync.Mutex              // guards hydrateInflight
+	hydrateInflight map[string]*hydrateCall // pubkey -> in-flight background hydrate (single-flight)
 	deletedFolders map[string]bool         // folder address -> deleted this session (NIP-09 suppression)
 
 	scrubMu    sync.Mutex
@@ -175,6 +204,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		shareGone:         template.Must(template.New("sharegone").Parse(shareGoneHTML)),
 		shareAuth:         template.Must(template.New("shareauth").Parse(shareAuthHTML)),
 		cache:             map[string]hydrateEntry{},
+		hydrateInflight:   map[string]*hydrateCall{},
 		deletedFolders:    map[string]bool{},
 		repairSeen:        map[string]bool{},
 		scrubByPK:         map[string]*scrubRun{},
@@ -216,28 +246,78 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 // passphrase key changed. Caching matters especially with a bunker: each remote
 // /list needs a NIP-46-signed token, so re-listing every render would be slow.
 // Wraps the (injectable) hydrate so tests exercise the cache too.
-func (d *Dashboard) cachedView(ctx context.Context, sess *session.Session) ([]folders.Folder, privatelist.PrivateList, library.Library) {
+func (d *Dashboard) cachedView(_ context.Context, sess *session.Session) ([]folders.Folder, privatelist.PrivateList, library.Library) {
 	d.mu.Lock()
-	if c, ok := d.cache[sess.Pubkey]; ok && time.Since(c.at) < cacheTTL && c.passKeyLen == len(sess.PassKey) {
-		d.mu.Unlock()
+	c, have := d.cache[sess.Pubkey]
+	fresh := have && time.Since(c.at) < cacheTTL && c.passKeyLen == len(sess.PassKey)
+	d.mu.Unlock()
+	if fresh {
 		return c.folders, c.priv, c.lib
 	}
-	d.mu.Unlock()
+
+	// Stale-while-revalidate. A synchronous hydrate can block ~2 min on a stalled
+	// relay (go-nostr's pool query ignores ctx cancellation), so we never wait on it
+	// in the request: kick off (or join) a single background hydrate and serve the
+	// last-good view instantly. Only a first-ever render (no prior view at all)
+	// waits, briefly, for a first paint — else it renders empty and fills in on the
+	// next load once the background hydrate has cached a result.
+	call, started := d.startHydrate(sess)
+	if have {
+		return c.folders, c.priv, c.lib // serve stale; the background hydrate refreshes it
+	}
+	if !started {
+		return nil, privatelist.PrivateList{}, library.Library{} // another render is already hydrating
+	}
+	select {
+	case <-call.done:
+		return call.res.folders, call.res.priv, call.res.lib
+	case <-time.After(renderTimeout):
+		return nil, privatelist.PrivateList{}, library.Library{}
+	}
+}
+
+// startHydrate returns the in-flight background hydrate for the session, starting
+// one if none is running. The bool is true only for the caller that started it.
+// Single-flight so concurrent renders (and the scrub) share one hydrate instead of
+// each piling another stuck query onto a stalled relay.
+func (d *Dashboard) startHydrate(sess *session.Session) (*hydrateCall, bool) {
+	d.hydrateMu.Lock()
+	if call, ok := d.hydrateInflight[sess.Pubkey]; ok {
+		d.hydrateMu.Unlock()
+		return call, false
+	}
+	call := &hydrateCall{done: make(chan struct{})}
+	d.hydrateInflight[sess.Pubkey] = call
+	d.hydrateMu.Unlock()
+
+	go func() {
+		call.res = d.doHydrate(sess)
+		d.hydrateMu.Lock()
+		delete(d.hydrateInflight, sess.Pubkey)
+		d.hydrateMu.Unlock()
+		close(call.done)
+	}()
+	return call, true
+}
+
+// doHydrate performs the networked hydration and caches it. It runs off the request
+// goroutine (see cachedView), so it uses its own background context; the pool query
+// may overrun it, which is fine — the caller has already returned.
+func (d *Dashboard) doHydrate(sess *session.Session) hydrateView {
+	ctx, cancel := context.WithTimeout(context.Background(), hydrateTimeout)
+	defer cancel()
 
 	var decrypt privatelist.DecryptFunc
 	if sess.Signer != nil {
 		sgn := sess.Signer
 		decrypt = func(peer, ct string) (string, error) { return sgn.NIP44Decrypt(ctx, peer, ct) }
 	}
-	// A NIP-07 (browser-signer) session can't sign during the very render that
-	// boots the signing loop, so both the private-list decrypt AND the per-server
-	// /list tokens fail on the first paint. Capture that before hydrating so we
-	// know not to cache the incomplete view.
+	// A NIP-07 (browser-signer) session can't sign during the very render that boots
+	// the signing loop, so the private-list decrypt and /list tokens fail on first
+	// paint; capture that so we don't cache the incomplete view.
 	signerReady := d.signerReady(sess)
 	fs, pl := d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt, sess.PassKey)
-	lib := library.Load(ctx, d.store, sess.Servers, sess.Pubkey, sess.Signer)
-	// Public metadata and server names are independent relay reads; fetch them
-	// concurrently so the added names lookup overlaps rather than serializing.
+	lib := library.Load(ctx, d.store, d.remoteServers(sess.Servers), sess.Pubkey, sess.Signer)
 	var pubMeta map[string]privatelist.FileMeta
 	var names map[string]string
 	var metaWG sync.WaitGroup
@@ -249,12 +329,12 @@ func (d *Dashboard) cachedView(ctx context.Context, sess *session.Session) ([]fo
 
 	d.mu.Lock()
 	if !signerReady {
-		delete(d.cache, sess.Pubkey) // rebuilt by the auto-unlock re-fetch once polling
+		delete(d.cache, sess.Pubkey)
 	} else {
 		d.cache[sess.Pubkey] = hydrateEntry{folders: fs, priv: pl, lib: lib, pubMeta: pubMeta, serverNames: names, serverCounts: serverCounts, at: time.Now(), passKeyLen: len(sess.PassKey)}
 	}
 	d.mu.Unlock()
-	return fs, pl, lib
+	return hydrateView{folders: fs, priv: pl, lib: lib}
 }
 
 // signerReady reports whether the session can sign right now: always true for a
@@ -732,6 +812,27 @@ func uploadOptsFor(d *Dashboard, sess *session.Session, r *http.Request) []uploa
 }
 
 // uploadOpts lists the upload destinations, the built-in store (members only)
+// remoteServers returns the session's servers with the instance's own service_url
+// removed. hanami serves that URL itself, so it belongs to the built-in "This
+// server" (the local store), not the remote /list set. Folding it in avoids a
+// duplicate sidebar row (and its phantom "offline" twin, since a /list to
+// ourselves has no signer and fails), a redundant /list request to our own
+// endpoint, and double-counting the local store as a separate storage location.
+func (d *Dashboard) remoteServers(servers []string) []string {
+	self := normalizeServer(d.cfg.ServiceURL)
+	if self == "" {
+		return servers
+	}
+	out := make([]string, 0, len(servers))
+	for _, s := range servers {
+		if normalizeServer(s) == self {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
 // plus each declared server, pre-checked from the remembered preference, or all
 // checked when there's no preference yet.
 func (d *Dashboard) uploadOpts(sess *session.Session, pref map[string]bool, hasPref bool, names map[string]string) []uploadOpt {
@@ -740,7 +841,7 @@ func (d *Dashboard) uploadOpts(sess *session.Session, pref map[string]bool, hasP
 	if d.cfg.IsMember(sess.Pubkey) {
 		opts = append(opts, uploadOpt{Value: localTarget, Label: "This server", Checked: checked(localTarget)})
 	}
-	for _, srv := range sess.Servers {
+	for _, srv := range d.remoteServers(sess.Servers) {
 		opts = append(opts, uploadOpt{Value: srv, Label: serverLabel(names, srv), Checked: checked(srv)})
 	}
 	return opts
@@ -1756,7 +1857,26 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 		}
 		blossom.ServeHTTP(w, r)
 	})
-	return securityHeaders(d.hostGuard(csrfGuard(gzipMiddleware(mux))))
+	return accessLog(securityHeaders(d.hostGuard(csrfGuard(gzipMiddleware(mux)))))
+}
+
+// accessLog times every request and logs the slow ones, so a "loading forever"
+// on prod can be pinned to hanami (a slow render logs here) vs. the client/proxy
+// (nothing logs — hanami answered fast). The long-poll endpoints are skipped
+// since they block on purpose. Temporary diagnostic.
+func accessLog(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		next.ServeHTTP(w, r)
+		dur := time.Since(start)
+		switch r.URL.Path {
+		case "/app/sign-poll", "/seal-poll":
+			return // intentionally long-lived
+		}
+		if dur > 400*time.Millisecond {
+			log.Printf("slow-request: %s %s took %s", r.Method, r.URL.Path, dur.Round(time.Millisecond))
+		}
+	})
 }
 
 // blossomGuard wraps the built-in Blossom surface (the content-addressed

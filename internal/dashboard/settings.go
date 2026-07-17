@@ -222,7 +222,7 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 	// Durability: whole-library counts, corrected by HEAD-verified placement (so a
 	// scrub's findings show here too, not just the /list estimate).
 	health := d.libraryHealth(r.Context(), sess)
-	locations := len(sess.Servers)
+	locations := len(d.remoteServers(sess.Servers))
 	if d.cfg.IsMember(sess.Pubkey) {
 		locations++ // the built-in store counts as a location
 	}

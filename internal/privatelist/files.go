@@ -26,6 +26,12 @@ func FetchFileEvents(ctx context.Context, pool *nostr.SimplePool, relays []strin
 	if pool == nil || len(relays) == 0 {
 		return nil
 	}
+	// Bound the read like FetchEvent/FetchRaw do: a NIP-65 relay that connects but
+	// never sends EOSE would otherwise hang FetchMany (and the whole render, since
+	// this runs on every load) indefinitely. On timeout we return whatever the
+	// responsive relays already delivered.
+	ctx, cancel := context.WithTimeout(ctx, replaceableTimeout)
+	defer cancel()
 	var files, deletions []*nostr.Event
 	for ie := range pool.FetchMany(ctx, relays, nostr.Filter{
 		Kinds:   []int{FileKind, 5},
