@@ -27,8 +27,7 @@ const (
 // BootstrapRelays are used only to discover the user's own NIP-65 relay list;
 // once found, all further reads go to the user's chosen relays.
 var BootstrapRelays = []string{
-	"wss://relay.damus.io",
-	"wss://relay.nostr.band",
+	"wss://relay.primal.net",
 	"wss://purplepag.es",
 	"wss://nos.lol",
 }

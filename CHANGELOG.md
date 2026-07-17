@@ -61,6 +61,12 @@ All notable changes to hanami are documented here. The format is based on
   changed in the UI.
 - The share npub-challenge/verify endpoints now also honor the sharing master
   switch (defense-in-depth; the data paths already did).
+- **Dead bootstrap relays could stall sign-in and remote `/list`** (found in
+  production). The NIP-65 discovery bootstrap set dropped `relay.nostr.band`
+  (offline) and swapped `relay.damus.io` (returning 503s) for `relay.primal.net`,
+  leaving `relay.primal.net`, `purplepag.es`, and `nos.lol`. A relay outage had
+  been surfacing as slow loads, remote media servers showing 0 files, and bunker
+  sign-in hanging.
 
 ### Performance
 - Share-policy lookups on the library render are now O(1) via a per-render folder
