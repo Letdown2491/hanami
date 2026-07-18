@@ -4,6 +4,51 @@ All notable changes to hanami are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-07-17
+
+### Added
+- **Federation peers (private backup tier)**: a new Settings → Peers pane for
+  federating with your own other instances, kept private and out of your public
+  kind:10063 server list. A peer is described by its **URL** (where this instance
+  backs up to) and/or its **node key** (whose backups this instance accepts), so a
+  relationship can be outbound, inbound, or both. Peers are a backup tier only,
+  never browse locations. They can be seeded from `[[peers]]` in `config.toml`
+  (pinned) or added in the UI (an "Add a peer" dialog, rename/remove inline).
+- **Autonomous backup replication**: each instance generates a persistent **node
+  key** (`instance_key` in the data dir) and, in the background, streams a copy of
+  its blobs to every peer it has a URL for, with no signed-in user and no signer
+  prompts. It preserves peer isolation by streaming the bytes itself rather than
+  handing a peer any public-server URL (so a peer never learns your public servers,
+  and it stays NAT-friendly). HEAD-before-push so it's idempotent, bounded per
+  pass, and self-reschedules until a large backup catches up. Private files
+  replicate as ciphertext.
+- **Peer-key authorization**: a peer's node key authorizes its inbound backups on
+  its own, so the member whitelist stays humans-only. Give a peer your node key
+  (shown in the Peers pane) and it accepts your backups; add its key and you accept
+  its. The Blossom upload/mirror gate now accepts a member **or** an authorized
+  peer key.
+- **Live backup status**: the sidebar's Peers section and the Peers pane show each
+  peer's backup progress (`N/N`, a percentage that climbs during an initial
+  backup, and a reachability dot), refreshed in place without a page reload.
+- **Peer storage quotas**: cap how much an authorized peer may back up here.
+  `peer_quota` (config) sets a global default in bytes (0 = unlimited), and a
+  per-peer `quota` overrides it. Both are editable in Settings → Peers, via an
+  add/edit peer dialog that also handles the URL, node key, and name.
+
+### Changed
+- **Sidebar rework**: the sections (Folders, Kinds, Servers, Peers) are now
+  collapsible, with the fold state remembered per browser. Content filters
+  (Folders, Kinds) sit above storage locations (Servers, Peers); section headers
+  are row-weight and carry a count. Counts abbreviate at scale (`1.2k`, `1.2M`) so
+  a large library never overflows the column. Peers are surfaced as their own
+  section showing backup status, distinct from the browsable server list.
+
+### Fixed
+- **A restored NIP-07 sign-in came back mislabeled as a bunker session** (and, when
+  a startup race went the wrong way, with no working signer). Session restore now
+  runs after the browser-signer factory is installed, so a persisted NIP-07 session
+  rebuilds its browser-bridge signer and is identified correctly.
+
 ## [0.3.0] - 2026-07-16
 
 ### Added

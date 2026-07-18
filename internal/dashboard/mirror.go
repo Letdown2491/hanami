@@ -37,8 +37,8 @@ func (d *Dashboard) MirrorInbound(w http.ResponseWriter, r *http.Request) {
 	}
 	// Member gate FIRST, before any outbound fetch, so a stranger with any valid
 	// signed event can't drive the server's fetch.
-	if !d.cfg.IsMember(auth.PubKey) {
-		mirrorError(w, "not a member of this server", http.StatusForbidden)
+	if !d.cfg.IsMember(auth.PubKey) && !d.cfg.IsAuthorizedPeer(auth.PubKey) {
+		mirrorError(w, "not a member or authorized peer of this server", http.StatusForbidden)
 		return
 	}
 

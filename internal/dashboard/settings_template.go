@@ -90,6 +90,24 @@ const settingsCSS = `
 .srv-name .sinput-name{width:9em;padding:.28rem .5rem}
 .row-acts{display:flex;gap:.1rem;flex:0 0 auto}
 .row-acts form{margin:0}
+/* peers pane: name in front, host muted; each row shows live backup status; a
+   pinned (config) peer shows a "config" badge instead of a Remove button. */
+.pname{color:var(--text)}
+.phost{color:var(--muted)}
+.pstatus{display:flex;align-items:center;gap:.35rem;flex:0 0 auto;margin-right:.4rem}
+.pstatus .dot{width:7px;height:7px;border-radius:2px;background:var(--muted);opacity:.4;flex:0 0 auto}
+.pstatus .dot.up{background:var(--good);opacity:1}
+.pstatus .dot.warn{background:var(--warn);opacity:1}
+.ptag{font-family:var(--mono);font-size:.6rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:.08rem .32rem}
+.peer-form{display:flex;flex-direction:column;gap:.95rem;margin-top:.4rem}
+.pf-label{display:flex;flex-direction:column;gap:.35rem;font-size:.85rem;color:var(--text)}
+.pf-label .sinput{width:100%}
+.pf-inline{display:flex;align-items:center;gap:.5rem}
+.pf-inline .sinput-num{width:7rem;flex:0 0 auto}
+.pf-unit{color:var(--muted);font-size:.82rem}
+.pf-hint{font-size:.75rem;color:var(--muted);line-height:1.4}
+.keyrow{display:flex;align-items:center;gap:.6rem;padding:.7rem 1.05rem}
+.keyval{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:.8rem;color:var(--text)}
 .ra-btn{width:24px;height:24px;padding:0;border:none;background:none;border-radius:6px;color:var(--muted);cursor:pointer;
   font-size:.9rem;line-height:1;display:inline-flex;align-items:center;justify-content:center;transition:background .12s,color .12s}
 .ra-btn:hover:not(:disabled){background:var(--panel-2);color:var(--text)}
@@ -122,6 +140,7 @@ const (
 	icAdvanced = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2.5 5h11M2.5 11h11"/><circle cx="6" cy="5" r="1.7" fill="var(--panel)"/><circle cx="10" cy="11" r="1.7" fill="var(--panel)"/></svg>`
 	icMembers  = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5.5" r="2.2"/><path d="M1.8 12.6a4.3 4.3 0 0 1 8.4 0"/><path d="M10.6 3.7a2.2 2.2 0 0 1 0 4.1M11 12.6a4.3 4.3 0 0 0-1.1-2.8"/></svg>`
 	icSharing  = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.2" cy="8" r="1.9"/><circle cx="11.4" cy="4.2" r="1.9"/><circle cx="11.4" cy="11.8" r="1.9"/><path d="M5.9 7.1 9.7 5.1M5.9 8.9l3.8 2"/></svg>`
+	icPeers    = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.4" width="4.6" height="4.6" rx="1"/><rect x="9.2" y="9" width="4.6" height="4.6" rx="1"/><path d="M6.8 4.7h3a1.4 1.4 0 0 1 1.4 1.4V9"/></svg>`
 )
 
 var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBlock + `
@@ -146,6 +165,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
       <a class="sb-item {{if eq .Pane "sharing"}}on{{end}}" href="/settings?p=sharing"><span class="gi">` + icSharing + `</span>Sharing</a>
       <a class="sb-item {{if eq .Pane "relays"}}on{{end}}" href="/settings?p=relays"><span class="gi">` + icRelays + `</span>Relays</a>
       {{if .IsAdmin}}<a class="sb-item {{if eq .Pane "members"}}on{{end}}" href="/settings?p=members"><span class="gi">` + icMembers + `</span>Members</a>{{end}}
+      {{if .IsAdmin}}<a class="sb-item {{if eq .Pane "peers"}}on{{end}}" href="/settings?p=peers"><span class="gi">` + icPeers + `</span>Peers</a>{{end}}
       <a class="sb-item {{if eq .Pane "advanced"}}on{{end}}" href="/settings?p=advanced"><span class="gi">` + icAdvanced + `</span>Advanced</a>
     </aside>
 
@@ -318,6 +338,20 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
           <form class="add-row" method="post" action="/settings/members-add" h-boost="false"><input class="sinput" name="npub" placeholder="npub1… to whitelist" autocomplete="off" spellcheck="false"><button class="sbtn" type="submit">Add member</button></form>
         </div>
 
+      {{else if eq .Pane "peers"}}
+        <h2 class="pane-title">Peers</h2>
+        <div class="pane-sub">Other instances you federate with, kept private and separate from your public server list. A peer's <b>URL</b> is where this instance backs up to; its <b>node key</b> is the identity whose backups this instance accepts. Peers are a backup tier only, not browse locations.</div>
+        {{if eq .Err "publish"}}<div class="sbanner">Couldn't save that peer. Give a valid http(s) URL and/or a valid npub1… node key.</div>{{end}}
+        <div class="scard">
+          <div class="scard-h">This instance's node key <span class="aside">give this to a peer so it accepts your backups</span></div>
+          <div class="keyrow"><code id="peerkey" class="keyval">{{.InstanceNpub}}</code><button class="sbtn" type="button" data-copy="#peerkey">Copy</button></div>
+        </div>
+        <div class="scard">
+          <div class="scard-h">Peers <span class="n">{{len .PeerRows}}</span></div>
+          {{if .PeerRows}}<ul class="elist">{{range .PeerRows}}<li><span class="elabel">{{if .Name}}<span class="pname">{{.Name}}</span> {{end}}<span class="phost">{{if .HasURL}}{{.Host}}{{else}}inbound only{{end}}</span></span><span class="pstatus">{{if .HasURL}}{{if .Pending}}<span class="aside">pending…</span>{{else}}<span class="dot {{if .Synced}}up{{else if .OK}}warn{{end}}"></span><span class="aside">{{if .OK}}{{.PresentLabel}}/{{.TotalLabel}} backed up{{else}}unreachable{{end}}</span>{{end}}{{end}}{{if .HasKey}}<span class="ptag" title="Accepts backups signed by {{.Npub}}">accepts ↓</span>{{end}}</span><span class="row-acts">{{if .Pinned}}<span class="ptag" title="Set in this server's config file; edit it there">config</span>{{else}}<button class="sbtn" type="button" h-get="/peer-modal?key={{.Key | urlquery}}" h-target="#modal" h-swap="inner">Edit</button><form method="post" action="/settings/peers" h-boost="false" h-confirm="Remove this peer? Its backup copies are left in place."><input type="hidden" name="action" value="remove"><input type="hidden" name="key" value="{{.Key}}"><button class="sbtn" type="submit">Remove</button></form>{{end}}</span></li>{{end}}</ul>{{else}}<p class="sempty">No peers yet. Add one below.</p>{{end}}
+          <div class="add-row"><button class="sbtn" type="button" h-get="/peer-modal" h-target="#modal" h-swap="inner">＋ Add peer</button></div>
+        </div>
+
       {{else if eq .Pane "advanced"}}
         <h2 class="pane-title">Advanced</h2>
         <div class="pane-sub">Server configuration, read from config.toml. Edit the file and restart to change these.</div>
@@ -342,4 +376,23 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
 <div id="modal"></div>
 ` + helmFoot + `
 {{define "onoff"}}<div class="seg"><form method="post" action="{{.Action}}" h-boost="false"><input type="hidden" name="{{.Name}}" value="1"><button type="submit" class="{{if .On}}on{{end}}">On</button></form><form method="post" action="{{.Action}}" h-boost="false"><input type="hidden" name="{{.Name}}" value="0"><button type="submit" class="{{if not .On}}on{{end}}">Off</button></form></div>{{end}}
-{{define "reorder"}}<form method="post" action="{{.Action}}" h-boost="false"><input type="hidden" name="action" value="up"><input type="hidden" name="url" value="{{.URL}}"><button type="submit" class="ra-btn" title="Move up"{{if .First}} disabled{{end}}>↑</button></form><form method="post" action="{{.Action}}" h-boost="false"><input type="hidden" name="action" value="down"><input type="hidden" name="url" value="{{.URL}}"><button type="submit" class="ra-btn" title="Move down"{{if .Last}} disabled{{end}}>↓</button></form><form method="post" action="{{.Action}}" h-boost="false"><input type="hidden" name="action" value="remove"><input type="hidden" name="url" value="{{.URL}}"><button type="submit" class="ra-btn ra-del" title="Remove">×</button></form>{{end}}`
+{{define "reorder"}}<form method="post" action="{{.Action}}" h-boost="false"><input type="hidden" name="action" value="up"><input type="hidden" name="url" value="{{.URL}}"><button type="submit" class="ra-btn" title="Move up"{{if .First}} disabled{{end}}>↑</button></form><form method="post" action="{{.Action}}" h-boost="false"><input type="hidden" name="action" value="down"><input type="hidden" name="url" value="{{.URL}}"><button type="submit" class="ra-btn" title="Move down"{{if .Last}} disabled{{end}}>↓</button></form><form method="post" action="{{.Action}}" h-boost="false"><input type="hidden" name="action" value="remove"><input type="hidden" name="url" value="{{.URL}}"><button type="submit" class="ra-btn ra-del" title="Remove">×</button></form>{{end}}
+
+{{define "peer-modal"}}<a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
+<div class="modal-card modal-sm" role="dialog" aria-modal="true">
+  <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
+  <h2 class="modal-title">{{if .Edit}}Edit peer{{else}}Add a peer{{end}}</h2>
+  {{if .Edit}}<div class="modal-note">{{if .Host}}{{.Host}}{{end}}{{if and .Host .Npub}} · {{end}}{{if .Npub}}accepts its backups{{end}}</div>{{else}}<div class="modal-note">A peer needs a URL, a node key, or both.</div>{{end}}
+  <form method="post" action="/settings/peers" h-boost="false" class="peer-form">
+    <input type="hidden" name="action" value="{{if .Edit}}edit{{else}}add{{end}}">
+    {{if .Edit}}<input type="hidden" name="key" value="{{.Key}}">
+    <label class="pf-label">Name<input class="sinput" name="name" value="{{.Name}}" placeholder="{{if .Host}}{{.Host}}{{else}}name{{end}}" maxlength="60" autocomplete="off" autofocus></label>
+    {{else}}
+    <label class="pf-label">Back up to<input class="sinput" name="url" placeholder="https://my-other-instance.example" autocomplete="off" spellcheck="false" autofocus><span class="pf-hint">This instance streams a copy of its blobs to this address.</span></label>
+    <label class="pf-label">Accept backups from<input class="sinput" name="npub" placeholder="npub1…" autocomplete="off" spellcheck="false"><span class="pf-hint">The other instance's node key, so it's allowed to back up here.</span></label>
+    <label class="pf-label">Name<input class="sinput" name="name" placeholder="e.g. Backup box (optional)" maxlength="60" autocomplete="off"></label>
+    {{end}}
+    <label class="pf-label">Storage cap<span class="pf-inline"><input class="sinput sinput-num" type="number" min="0" step="0.5" name="gib" value="{{.QuotaGiB}}" placeholder="unlimited" autocomplete="off"><span class="pf-unit">GiB</span></span><span class="pf-hint">The most this peer may back up here. Blank = the server default.</span></label>
+    <div class="modal-actions"><a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Cancel</a><button class="sbtn" type="submit">{{if .Edit}}Save{{else}}Add peer{{end}}</button></div>
+  </form>
+</div>{{end}}`

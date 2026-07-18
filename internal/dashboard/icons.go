@@ -6,6 +6,8 @@ import "html/template"
 // action bar reads as line-art (currentColor, 1.4px strokes) rather than emoji:
 // quieter, and consistent across platforms. Pure markup, no client JS.
 var iconFuncs = template.FuncMap{
+	// abbrev compacts a count for the fixed-width sidebar (1234567 -> "1.2M").
+	"abbrev": abbrevCount,
 	"icoEye": func() template.HTML {
 		return svg(`<path d="M1 8s2.6-4.5 7-4.5S15 8 15 8s-2.6 4.5-7 4.5S1 8 1 8Z"/><circle cx="8" cy="8" r="1.9"/>`)
 	},

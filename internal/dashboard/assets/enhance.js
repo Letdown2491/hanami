@@ -51,6 +51,26 @@
     }
   });
 
+  // Sidebar section fold/unfold. Delegated on document so it survives the
+  // sidebar being re-rendered on navigation. The class toggle is instant; we
+  // mirror the collapsed set into the (non-HttpOnly) hanami_sb cookie so the
+  // server reapplies the same fold on the next render.
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('.sb-toggle');
+    if (!t) return;
+    e.preventDefault();
+    var g = t.closest('.sb-grp');
+    if (!g) return;
+    g.classList.toggle('collapsed');
+    var keys = [];
+    document.querySelectorAll('.sb-grp.collapsed').forEach(function (x) {
+      var k = x.getAttribute('data-sec');
+      if (k) keys.push(k);
+    });
+    document.cookie =
+      'hanami_sb=' + keys.join(',') + ';path=/;max-age=31536000;samesite=lax';
+  });
+
   document.addEventListener('change', function (e) {
     var t = e.target;
     if (!t || !t.matches) return;

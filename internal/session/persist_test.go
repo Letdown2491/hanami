@@ -82,6 +82,44 @@ func TestNIP07SessionPersistsAndRestores(t *testing.T) {
 	}
 }
 
+type fakeBrowserSigner struct{ pk string }
+
+func (f fakeBrowserSigner) PublicKey() string                           { return f.pk }
+func (fakeBrowserSigner) SignEvent(context.Context, *nostr.Event) error { return nil }
+func (fakeBrowserSigner) NIP44Encrypt(context.Context, string, string) (string, error) {
+	return "", nil
+}
+func (fakeBrowserSigner) NIP44Decrypt(context.Context, string, string) (string, error) {
+	return "", nil
+}
+
+// When the browser-signer factory is installed BEFORE Restore (as dashboard.New
+// does before main kicks off restore), a restored NIP-07 session rebuilds a real
+// signer, so it isn't mislabeled as bunker / left unable to sign. Regression for
+// the startup-ordering bug where restore ran before the factory was installed.
+func TestNIP07RestoreUsesBrowserSignerFactory(t *testing.T) {
+	fs := session.NewFileStore(filepath.Join(t.TempDir(), "session.json"))
+	discover := func(context.Context, string) ([]string, []string) { return nil, nil }
+	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
+	factory := func(pubkey string) session.SignerAny { return fakeBrowserSigner{pk: pubkey} }
+
+	m1 := session.NewManager(discover).WithPersistence(fs).WithBrowserSigner(factory)
+	tok := m1.ConnectNIP07(context.Background(), pk)
+
+	// Restart WITH the factory already installed (the fixed ordering).
+	m2 := session.NewManager(discover).WithPersistence(fs).WithBrowserSigner(factory)
+	if err := m2.Restore(context.Background(), nil); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	s := m2.Session(tok)
+	if s == nil || s.Signer == nil {
+		t.Fatalf("restored nip07 session must rebuild a signer from the factory; got %+v", s)
+	}
+	if !s.CanUpload() {
+		t.Error("with the browser-signer factory installed, a restored nip07 session should have a live signer")
+	}
+}
+
 // A legacy read-only npub session is dropped on restore (no longer supported).
 func TestLegacyNpubSessionCleared(t *testing.T) {
 	fs := session.NewFileStore(filepath.Join(t.TempDir(), "session.json"))

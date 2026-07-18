@@ -8,6 +8,7 @@ import (
 
 	"github.com/nbd-wtf/go-nostr"
 
+	"hanami/internal/peers"
 	"hanami/internal/servernames"
 )
 
@@ -153,4 +154,85 @@ func (d *Dashboard) EditRelays(w http.ResponseWriter, r *http.Request) {
 	}
 	d.sessions.SetRelays(sess.Token, next)
 	http.Redirect(w, r, "/settings?p=relays", http.StatusSeeOther)
+}
+
+// EditPeers applies an add/remove/name/backup change to the federation peer
+// list. Peers are an instance-level resource (a private backup/browse tier kept
+// out of kind:10063), so this is owner-only and persists locally, never to nostr.
+func (d *Dashboard) EditPeers(w http.ResponseWriter, r *http.Request) {
+	sess := d.sessions.ForRequest(r)
+	if sess == nil || !d.cfg.IsOwner(sess.Pubkey) {
+		http.Redirect(w, r, "/settings?p=peers", http.StatusSeeOther)
+		return
+	}
+	store := d.cfg.PeerStore()
+	if store == nil {
+		http.Redirect(w, r, "/settings?p=peers&e=publish", http.StatusSeeOther)
+		return
+	}
+	switch r.PostFormValue("action") {
+	case "add":
+		// A peer is another instance: its URL (we back up to it) and/or its node
+		// npub (we accept its backups). At least one must be valid.
+		if k, _ := store.Add(peers.Peer{
+			URL:   r.PostFormValue("url"),
+			Npub:  r.PostFormValue("npub"),
+			Name:  strings.TrimSpace(r.PostFormValue("name")),
+			Quota: gibBytes(r.PostFormValue("gib")),
+		}); k == "" {
+			http.Redirect(w, r, "/settings?p=peers&e=publish", http.StatusSeeOther)
+			return
+		}
+		d.touchPeerStat()       // reflect the new (pending) peer in the live poll at once
+		d.kickPeerReplication() // start backing up to the new peer + refresh its status now
+	case "edit":
+		key := r.PostFormValue("key")
+		_ = store.SetName(key, strings.TrimSpace(r.PostFormValue("name")))
+		_ = store.SetQuota(key, gibBytes(r.PostFormValue("gib")))
+		d.touchPeerStat() // reflect the new label in the live sidebar poll
+	case "remove":
+		key := r.PostFormValue("key")
+		_ = store.Remove(key)
+		d.deletePeerStatus(key) // evict cached status + bump the poll version so it drops live
+	}
+	http.Redirect(w, r, "/settings?p=peers", http.StatusSeeOther)
+}
+
+// peerModalData drives the add/edit peer dialog.
+type peerModalData struct {
+	Edit     bool
+	Key      string
+	URL      string
+	Npub     string
+	Name     string
+	Host     string
+	QuotaGiB string
+}
+
+// ServePeerModal renders the "add a peer" dialog, or the "edit peer" dialog when
+// ?key=<peer key> names an existing UI peer (owner-only).
+func (d *Dashboard) ServePeerModal(w http.ResponseWriter, r *http.Request) {
+	sess := d.sessions.ForRequest(r)
+	if sess == nil || !d.cfg.IsOwner(sess.Pubkey) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	data := peerModalData{}
+	if key := r.URL.Query().Get("key"); key != "" {
+		for _, p := range d.peerList() {
+			if p.Key() == key && !p.Pinned {
+				data = peerModalData{
+					Edit: true, Key: p.Key(), URL: p.URL, Npub: p.Npub,
+					Name: p.Name, Host: hostOf(p.URL), QuotaGiB: gibString(p.Quota),
+				}
+				break
+			}
+		}
+		if !data.Edit { // unknown or pinned key: nothing to edit
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
+	w.Header().Set("content-type", "text/html; charset=utf-8")
+	_ = d.settings.ExecuteTemplate(w, "peer-modal", data)
 }

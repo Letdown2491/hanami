@@ -3,6 +3,7 @@ package dashboard
 import (
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 // uiPrefs are the browsing defaults, view mode, sort field, direction, kept in
@@ -22,6 +23,31 @@ type uiPrefs struct {
 }
 
 const prefsCookie = "hanami_prefs"
+
+// sidebarCookie holds the comma-separated sidebar section keys the user has
+// collapsed. Unlike prefsCookie it is NOT HttpOnly: enhance.js rewrites it on
+// each fold/unfold so the choice is instant and survives the sidebar's re-render
+// on navigation (the server reapplies it via readSidebarCollapsed on render).
+const sidebarCookie = "hanami_sb"
+
+// sidebarSections is the closed set of foldable sidebar groups; anything else in
+// the cookie is ignored so a stale/hand-edited value can't inject template keys.
+var sidebarSections = map[string]bool{"folders": true, "kinds": true, "servers": true, "peers": true}
+
+// readSidebarCollapsed resolves which sidebar sections are folded.
+func readSidebarCollapsed(r *http.Request) map[string]bool {
+	out := map[string]bool{}
+	c, err := r.Cookie(sidebarCookie)
+	if err != nil {
+		return out
+	}
+	for _, k := range strings.Split(c.Value, ",") {
+		if k = strings.TrimSpace(k); sidebarSections[k] {
+			out[k] = true
+		}
+	}
+	return out
+}
 
 // sortMeta drives the sort control + validation, in menu order.
 var sortMeta = []struct{ Key, Label string }{

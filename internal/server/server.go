@@ -36,8 +36,8 @@ func New(cfg *config.Config, store *blobstore.Store) (*khatru.Relay, *blossom.Bl
 		if auth == nil {
 			return true, "authorization required: sign a Blossom (kind 24242) event", 401
 		}
-		if !cfg.IsMember(auth.PubKey) {
-			return true, "not a member of this hanami instance", 403
+		if !cfg.IsMember(auth.PubKey) && !cfg.IsAuthorizedPeer(auth.PubKey) {
+			return true, "not a member or authorized peer of this hanami instance", 403
 		}
 		return false, "", 0
 	}
@@ -47,12 +47,18 @@ func New(cfg *config.Config, store *blobstore.Store) (*khatru.Relay, *blossom.Bl
 			if reject, msg, code := memberGate(auth); reject {
 				return reject, msg, code
 			}
-			// Per-member storage quota. This hook runs before khatru reads and hashes
-			// the body, so the real sha isn't known yet and the auth event's "x" tag is
+			// Storage quota. This hook runs before khatru reads and hashes the body,
+			// so the real sha isn't known yet and the auth event's "x" tag is
 			// client-declared and unverified. We therefore grant NO dedup credit here
 			// (passing "" sha): trusting "x" would let a member declare an owned sha and
-			// upload unlimited new bytes past their quota. 0 quota = unlimited.
-			if store.OverQuota(auth.PubKey, "", int64(size), cfg.MemberQuota(auth.PubKey)) {
+			// upload unlimited new bytes past their quota. 0 quota = unlimited. Members
+			// use their per-member quota; an authorized peer (not a member) uses the
+			// per-peer / global peer-backup cap.
+			quota := cfg.MemberQuota(auth.PubKey)
+			if !cfg.IsMember(auth.PubKey) {
+				quota = cfg.PeerQuotaFor(auth.PubKey)
+			}
+			if store.OverQuota(auth.PubKey, "", int64(size), quota) {
 				return true, "storage quota exceeded", 413
 			}
 			return false, "", 0

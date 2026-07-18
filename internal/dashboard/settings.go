@@ -34,6 +34,62 @@ func serverRows(items []string, names map[string]string) []listRow {
 	return rows
 }
 
+// peerRow is one backup-peer row in the Settings > Peers pane, with the
+// replication driver's last-known backup status.
+type peerRow struct {
+	Key          string // stable identity for edit/remove (URL or npub)
+	Name         string
+	Host         string
+	Npub         string
+	HasURL       bool   // backs up to this peer (outbound)
+	HasKey       bool   // accepts this peer's backups (inbound)
+	Pinned       bool   // config-seeded: shown but not UI-removable
+	PresentLabel string // abbreviated for display (1.2M)
+	TotalLabel   string
+	Synced       bool // reachable and fully backed up
+	OK           bool // reachable on the last pass
+	Pending      bool // no pass reported yet (outbound peers only)
+}
+
+// gibString renders a byte quota as a GiB number for a form input ("" = unlimited).
+func gibString(bytes int64) string {
+	if bytes <= 0 {
+		return ""
+	}
+	return strconv.FormatFloat(float64(bytes)/(1<<30), 'g', -1, 64)
+}
+
+// gibBytes parses a GiB form value into bytes (0/blank/negative = unlimited).
+func gibBytes(form string) int64 {
+	gib, _ := strconv.ParseFloat(strings.TrimSpace(form), 64)
+	if gib < 0 {
+		gib = 0
+	}
+	return int64(gib * (1 << 30))
+}
+
+func (d *Dashboard) peerRows() []peerRow {
+	list := d.peerList()
+	rows := make([]peerRow, len(list))
+	for i, p := range list {
+		r := peerRow{
+			Key: p.Key(), Name: p.Name, Host: hostOf(p.URL),
+			Npub: p.Npub, HasURL: p.URL != "", HasKey: p.Npub != "", Pinned: p.Pinned,
+		}
+		if p.URL != "" { // backup status applies only to outbound targets
+			if st, ok := d.getPeerStatus(p.URL); ok {
+				r.OK = st.Reachable
+				r.PresentLabel, r.TotalLabel = abbrevCount(st.Present), abbrevCount(st.Total)
+				r.Synced = st.synced()
+			} else {
+				r.Pending = true
+			}
+		}
+		rows[i] = r
+	}
+	return rows
+}
+
 type settingsData struct {
 	Npub         string
 	Mode         string
@@ -41,6 +97,8 @@ type settingsData struct {
 	IsAdmin      bool // the session is the owner; gates instance-wide controls
 	RelayRows    []listRow
 	ServerRows   []listRow
+	PeerRows     []peerRow
+	InstanceNpub string // node key, shown so the operator can whitelist it on a backup peer
 	Err          string // "publish" → a failure banner
 	BuiltinURL   string
 	BuiltinWarn  bool // service_url looks local/unroutable to other clients
@@ -235,9 +293,9 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 	switch pane {
 	case "layout", "uploads", "storage", "relays", "advanced", "sharing":
 		// valid
-	case "members":
+	case "members", "peers":
 		if !isAdmin {
-			pane = "general" // members admin is owner-only
+			pane = "general" // members + peers admin is owner-only
 		}
 	default:
 		pane = "general"
@@ -252,6 +310,8 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 		IsAdmin:      isAdmin,
 		RelayRows:    listRows(sess.Relays),
 		ServerRows:   serverRows(sess.Servers, d.serverNamesOf(r.Context(), sess)),
+		PeerRows:     d.peerRows(),
+		InstanceNpub: d.cfg.InstanceNpub(),
 		Err:          r.URL.Query().Get("e"),
 		BuiltinURL:   d.cfg.ServiceURL,
 		BuiltinWarn:  strings.Contains(d.cfg.ServiceURL, "127.0.0.1") || strings.Contains(d.cfg.ServiceURL, "localhost") || strings.Contains(d.cfg.ServiceURL, "0.0.0.0"),

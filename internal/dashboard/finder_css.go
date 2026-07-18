@@ -102,6 +102,28 @@ summary.tb-btn::-webkit-details-marker{display:none}
 .sb-sec{font-family:var(--mono);font-size:.64rem;text-transform:uppercase;letter-spacing:.09em;
   color:var(--muted);margin:1.1rem .5rem .3rem}
 .sb-sec:first-child{margin-top:.1rem}
+/* Foldable sidebar group. The header is a row-weight button (caret + label +
+   count) that reads like a top-level tree node, matching the item rows below it;
+   the collapsed class hides the group's items. Fold state lives in the hanami_sb
+   cookie so it survives the sidebar re-render on navigation (readSidebarCollapsed). */
+.sb-toggle{display:flex;align-items:center;gap:.45rem;width:100%;margin:.55rem 0 .1rem;padding:.3rem .55rem;
+  background:none;border:0;border-radius:7px;cursor:pointer;text-align:left;font-family:inherit;font-size:.9rem;color:var(--text)}
+.sb-toggle:hover{background:var(--panel-2)}
+.sb-caret{flex:0 0 auto;width:0;height:0;border-left:5px solid currentColor;border-top:4px solid transparent;
+  border-bottom:4px solid transparent;opacity:.5;transition:transform .12s ease}
+.sb-grp:not(.collapsed) .sb-caret{transform:rotate(90deg)}
+.sb-toggle .sb-n{margin-left:auto;font-family:var(--mono);font-size:.7rem;color:var(--muted)}
+.sb-grp.collapsed .sb-grp-items{display:none}
+/* when the live poll empties the Peers group (last peer removed), the wrapper is
+   left in place by the out-of-band inner swap; hide it so no stray margin shows */
+/* the Peers group keeps a hidden poller even at zero peers (so add-first/remove-
+   last update live), so hide the wrapper whenever it has no actual peer content */
+#sb-peers:not(:has(.sb-toggle)){display:none}
+/* indent items under their header so each group reads as a tree */
+.sb-grp-items .sb-item{padding-left:1.05rem}
+/* a peer is a private federated location, not a public server: a square status
+   dot tells it apart from the round server dot at a glance */
+.sb-peer .dot{border-radius:2px}
 .sb-item{display:flex;align-items:center;gap:.5rem;padding:.3rem .55rem;border-radius:7px;font-size:.9rem;color:var(--text)}
 a.sb-item:hover{background:var(--panel-2);text-decoration:none}
 /* Selected = a soft cinnabar wash + cinnabar label/icon (the seal whispers);
@@ -118,6 +140,7 @@ a.sb-item:hover{background:var(--panel-2);text-decoration:none}
 
 .dot{width:7px;height:7px;border-radius:50%;background:var(--muted);opacity:.35;flex:0 0 auto}
 .dot.up{background:var(--good);opacity:1}
+.dot.warn{background:var(--warn);opacity:1}
 
 /* main scroll area */
 .main{flex:1;overflow-y:auto;padding:1.3rem 1.4rem 3rem}

@@ -36,6 +36,7 @@ import (
 	"hanami/internal/folders"
 	"hanami/internal/library"
 	"hanami/internal/nostrfetch"
+	"hanami/internal/peers"
 	"hanami/internal/privatelist"
 	"hanami/internal/servernames"
 	"hanami/internal/session"
@@ -136,12 +137,12 @@ type Dashboard struct {
 	shareGone         *template.Template
 	shareAuth         *template.Template
 
-	mu             sync.Mutex
-	cache          map[string]hydrateEntry // pubkey -> folders/private
+	mu    sync.Mutex
+	cache map[string]hydrateEntry // pubkey -> folders/private
 
 	hydrateMu       sync.Mutex              // guards hydrateInflight
 	hydrateInflight map[string]*hydrateCall // pubkey -> in-flight background hydrate (single-flight)
-	deletedFolders map[string]bool         // folder address -> deleted this session (NIP-09 suppression)
+	deletedFolders  map[string]bool         // folder address -> deleted this session (NIP-09 suppression)
 
 	scrubMu    sync.Mutex
 	scrubByPK  map[string]*scrubRun // per-member durability scrub (a member sees only their own)
@@ -152,6 +153,11 @@ type Dashboard struct {
 	profFetch map[string]bool      // single-flight guard for profile fetches
 
 	verified *verifiedPlacement // HEAD-verified placement overlay for /list counts
+
+	peerStatMu  sync.Mutex            // guards peerStat + peerStatVer
+	peerStat    map[string]peerBackup // peer URL -> last-known backup status (from the replication driver)
+	peerStatVer int                   // bumped on every status change, for the cheap /peers-poll change-check
+	peerWake    chan struct{}         // nudge the replication driver to run a pass now (buffered, coalescing)
 
 	fileCache   map[string]privatelist.PrivateEntry // eventID -> decoded kind:30064 entry (NIP-44 decrypt cache)
 	legacyCache map[string]legacyCacheEntry         // pubkey -> last-decrypted legacy list + event (for edits)
@@ -215,6 +221,8 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		fileCache:         map[string]privatelist.PrivateEntry{},
 		legacyCache:       map[string]legacyCacheEntry{},
 		scrubWake:         make(chan struct{}, 1),
+		peerStat:          map[string]peerBackup{},
+		peerWake:          make(chan struct{}, 1),
 		shareGrants:       map[string]shareGrant{},
 	}
 	d.hydrate = d.poolHydrate
@@ -318,7 +326,7 @@ func (d *Dashboard) doHydrate(sess *session.Session) hydrateView {
 	// paint; capture that so we don't cache the incomplete view.
 	signerReady := d.signerReady(sess)
 	fs, pl := d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt, sess.PassKey)
-	lib := library.Load(ctx, d.store, d.remoteServers(sess.Servers), sess.Pubkey, sess.Signer)
+	lib := library.Load(ctx, d.store, d.libraryServers(sess), sess.Pubkey, sess.Signer)
 	var pubMeta map[string]privatelist.FileMeta
 	var names map[string]string
 	var metaWG sync.WaitGroup
@@ -617,6 +625,22 @@ type navServer struct {
 	Count  int
 }
 
+// navPeer is one backup peer in the sidebar: a status row (backed-up count +
+// reachability), not a browse filter. Numbers come from the replication driver's
+// last pass, so a peer with no pass yet reads as Pending.
+type navPeer struct {
+	Label   string
+	Host    string
+	Href    string // links to Settings > Peers (manage), peers aren't browse targets
+	Present int    // local blobs confirmed on the peer
+	Total   int    // local blobs to back up
+	Pct     int    // Present/Total percentage, shown only when Behind
+	Synced  bool   // reachable and Present >= Total (green dot, no number)
+	Behind  bool   // reachable but not fully backed up (amber dot + Pct)
+	OK      bool   // reachable on the last pass
+	Pending bool   // the driver hasn't reported on this peer yet
+}
+
 // fileItem is one thing in the current folder: a subfolder or a blob (public or
 // private). One shape drives both the icon grid and the list view.
 type fileItem struct {
@@ -697,6 +721,9 @@ type libraryData struct {
 	Crumbs         []crumb
 	Folders        []navFolder
 	Servers        []navServer
+	Peers          []navPeer       // private backup peers (out of kind:10063); own sidebar section, backup status not browse
+	PeersPollHref  string          // /peers-poll?v=… : live backup-status refresh for the Peers section
+	Collapsed      map[string]bool // sidebar section keys the user has folded (folders|kinds|servers|peers)
 	Items          []fileItem
 	FileCount      int
 	PrivateCount   int
@@ -857,6 +884,71 @@ func (d *Dashboard) remoteServers(servers []string) []string {
 		}
 		out = append(out, s)
 	}
+	return out
+}
+
+// peerList returns the configured/persisted federation peers (empty if none).
+func (d *Dashboard) peerList() []peers.Peer {
+	if d.cfg.PeerStore() == nil {
+		return nil
+	}
+	return d.cfg.PeerStore().List()
+}
+
+// navPeers builds the sidebar's backup-peer rows from the peer list and the
+// replication driver's last-known status. Cheap: no network, just the cached
+// per-peer counts.
+func (d *Dashboard) navPeers() []navPeer {
+	list := d.peerList()
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]navPeer, 0, len(list))
+	for _, p := range list {
+		if p.URL == "" {
+			continue // inbound-only peer: an authorization, not a backup target to show status for
+		}
+		np := navPeer{Label: peerLabel(p), Host: hostOf(p.URL), Href: "/settings?p=peers"}
+		if st, ok := d.getPeerStatus(p.URL); ok {
+			np.Present, np.Total, np.OK = st.Present, st.Total, st.Reachable
+			np.Synced = st.synced()
+			np.Behind = st.Reachable && !np.Synced
+			np.Pct = st.pct()
+		} else {
+			np.Pending = true
+		}
+		out = append(out, np)
+	}
+	return out
+}
+
+// peerLabel is a peer's display name, falling back to its host.
+func peerLabel(p peers.Peer) string {
+	if p.Name != "" {
+		return p.Name
+	}
+	return hostOf(p.URL)
+}
+
+// libraryServers is the full set to /list for a render: the public kind:10063
+// servers (minus this instance) plus the federation peers, deduped. Peers are
+// listed so their blobs and placement show, but stay a separate sidebar section.
+func (d *Dashboard) libraryServers(sess *session.Session) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(u string) {
+		n := normalizeServer(u)
+		if n == "" || seen[n] {
+			return
+		}
+		seen[n] = true
+		out = append(out, u)
+	}
+	for _, s := range d.remoteServers(sess.Servers) {
+		add(s)
+	}
+	// Peers are a pure backup tier, never browse locations, so they are NOT in the
+	// library server set. Their backup status is surfaced separately (navPeers).
 	return out
 }
 
@@ -1599,6 +1691,15 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		avatarVer = shortHash(prof.Picture)
 	}
 	npub, _ := nip19.EncodePublicKey(sess.Pubkey)
+	// Federation peers are owner-managed; the private backup topology (peer names,
+	// hosts, backup %) is shown only to the owner, never to other members.
+	isOwner := d.cfg.IsOwner(sess.Pubkey)
+	var navPeersList []navPeer
+	peersPollHref := ""
+	if isOwner {
+		navPeersList = d.navPeers()
+		peersPollHref = fmt.Sprintf("/peers-poll?v=%d", d.peerStatVersion())
+	}
 	data := libraryData{
 		Npub:           shortNpub(npub),
 		NpubFull:       npub,
@@ -1639,6 +1740,9 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		Crumbs:         crumbs,
 		Folders:        navFolders,
 		Servers:        navServers,
+		Collapsed:      readSidebarCollapsed(r),
+		Peers:          navPeersList,
+		PeersPollHref:  peersPollHref,
 		Items:          items,
 		// The built-in store's blob count (matches the "This server" sidebar row).
 		// NOTE: Stats() is the whole store across all members; when the members phase
@@ -1818,6 +1922,9 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/settings/servers", d.authed(d.EditServers))
 	mux.HandleFunc("/settings/server-name", d.authed(d.EditServerName))
 	mux.HandleFunc("/settings/relays", d.authed(d.EditRelays))
+	mux.HandleFunc("/settings/peers", d.authed(d.EditPeers))
+	mux.HandleFunc("/peers-poll", d.authed(d.PeersPoll))
+	mux.HandleFunc("/peer-modal", d.authed(d.ServePeerModal))
 	mux.HandleFunc("/settings/members-add", d.authed(d.MembersAdd))
 	mux.HandleFunc("/settings/members-remove", d.authed(d.MembersRemove))
 	mux.HandleFunc("/settings/members-quota", d.authed(d.MembersQuota))

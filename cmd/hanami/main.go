@@ -96,11 +96,17 @@ func main() {
 		return res.Servers, res.Relays
 	}).WithPersistence(session.NewFileStore(filepath.Join(cfg.DataDir, "session.json")))
 
-	// Restore a persisted sign-in so a restart skips the sign-in page. A bunker
-	// session reconnects without re-approval; failures clear the stale state.
-	// Run it in the background under a bounded context: the NIP-46 RPC blocks on
-	// its context, so an unreachable bunker or relay at startup must never wedge
-	// boot. The server comes up immediately; sessions light up when restore lands.
+	relay, _ := server.New(cfg, store)
+	dash := dashboard.New(cfg, store, sessions, pool)
+	handler := dashboard.Wrap(relay, dash)
+
+	// Restore a persisted sign-in so a restart skips the sign-in page. Kicked off
+	// AFTER dashboard.New, which installs the browser-signer factory
+	// (WithBrowserSigner): otherwise a restored NIP-07 session rebuilds with a nil
+	// signer and is mislabeled as bunker (and can't sign). A bunker session
+	// reconnects without re-approval; failures clear the stale state. Bounded
+	// context so an unreachable bunker/relay at startup never wedges boot; the
+	// server comes up immediately and sessions light up when restore lands.
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -110,10 +116,6 @@ func main() {
 			log.Printf("restored %d session(s)", n)
 		}
 	}()
-
-	relay, _ := server.New(cfg, store)
-	dash := dashboard.New(cfg, store, sessions, pool)
-	handler := dashboard.Wrap(relay, dash)
 	// Always launch the scrub loop: the interval is runtime-adjustable (Settings),
 	// so it must be running even when currently disabled, to be woken on enable.
 	go dash.RunBackgroundScrub(context.Background())
@@ -121,6 +123,12 @@ func main() {
 		log.Printf("durability: background scrub every %d min (target %d copies)", iv, dash.RedundancyTarget())
 	} else {
 		log.Printf("durability: background scrub disabled (enable in Settings; target %d copies)", dash.RedundancyTarget())
+	}
+	// Background peer backup: signs with the node key, so it runs even with no one
+	// signed in. A no-op until at least one peer is configured.
+	go dash.RunPeerReplication(context.Background())
+	if n := len(cfg.PeerStore().List()); n > 0 {
+		log.Printf("peer-backup: replicating local blobs to %d peer(s) as %s", n, cfg.InstanceNpub())
 	}
 
 	// Localhost-only debug server for goroutine/heap dumps (curl 127.0.0.1:6060/

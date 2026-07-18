@@ -54,6 +54,13 @@ touches the daemon), private-by-default, thin, dependency-light, ~zero JS.
   trusted as the source of truth, kept fresh by a background scrub that runs by
   default, so the "x of y synced" status and per-server sidebar counts are right
   without a manual repair; a check-&-repair panel tops up under-replicated files.
+- **Federation peers**: a private backup tier of your own other instances, kept
+  out of your public kind:10063 list. Each instance has a persistent node key and,
+  in the background (no sign-in, no signer prompts), streams a copy of its blobs to
+  every peer it has a URL for, staying the sole bridge (a peer never learns your
+  public servers, so it's NAT/Tailscale-friendly), private files replicate as
+  ciphertext. A peer's node key authorizes its backups on its own, so the member
+  list stays humans-only. Settings → Peers manages them, with live backup status.
 - **Inline preview**: images (proxied, resized thumbnails) and text / Markdown
   / code, rendered with an owned CommonMark-subset renderer (no extra
   dependencies). Videos get grid posters captured client-side (no ffmpeg) and
@@ -106,6 +113,14 @@ redundancy_target = 3
 # max_blob_size = 104857600          # per-upload byte cap (default 100 MiB)
 # max_concurrent_uploads = 8         # cap on in-flight ingestions (peak memory ≈ this × max_blob_size)
 # restrict_servers_to_public = false # true = reject member server URLs on loopback/LAN/CGNAT (public instances)
+
+# Federation peers (private backup tier; also addable live in Settings → Peers):
+# peer_quota = 10737418240            # global cap (bytes) on what a peer may back up here; 0 = unlimited
+# [[peers]]
+# url   = "https://backup.example"    # where this instance backs up to (outbound)
+# npub  = "npub1peernodekey…"         # the peer's node key, whose backups we accept (inbound)
+# name  = "Backup box"                # optional label
+# quota = 5368709120                  # optional per-peer inbound cap (bytes); overrides peer_quota
 ```
 
 - **`owner_npub`**: the instance admin. Always a member, and the only key that can
@@ -118,6 +133,14 @@ redundancy_target = 3
   the common default.
 - **`redundancy_target`**: keep each file on at least this many locations
   (built-in store + declared servers); drives the durability status and repair.
+- **`[[peers]]`**: federation peers, a private backup tier of your own other
+  instances, out of the public kind:10063 list. Each entry has a `url` this
+  instance backs up to and/or an `npub` (the peer's node key) whose backups this
+  instance accepts; `name` is optional. Config peers are pinned; more can be added
+  live in Settings → Peers. This instance's own node key (shown there) is what a
+  peer whitelists to accept your backups. A peer's inbound backups can be capped:
+  `peer_quota` sets a global default (bytes; 0 = unlimited) and a per-peer `quota`
+  overrides it (also editable in Settings → Peers).
 - **`scrub_interval_min`**: how often the background durability scrub HEAD-verifies
   placement and tops up under-replicated files (keeps the "synced" counts fresh
   without a manual repair). `0`/unset uses a sensible default; a negative value
@@ -136,6 +159,7 @@ internal/
   server              khatru/blossom + the trusted-npub allowlist (Reject* hooks)
   blobstore           content-addressed byte store (files) + SQLite ownership index
   members             mutable, persisted npub whitelist + per-member quotas
+  peers               federation-peer list (private backup tier) + node-key auth
   dashboard           server-rendered UI (sumi-e), embeds helm.js
   session             per-member sign-in (bunker/NIP-07); persistence; lazy discovery
   signer              Signer interface, LocalSigner + NIP-46 BunkerSigner

@@ -7,12 +7,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"sync/atomic"
 
 	"github.com/BurntSushi/toml"
+	"github.com/nbd-wtf/go-nostr"
+	"github.com/nbd-wtf/go-nostr/nip19"
 
 	"hanami/internal/members"
+	"hanami/internal/peers"
+	"hanami/internal/signer"
 )
 
 // Config is the hanami server configuration.
@@ -30,9 +35,14 @@ type Config struct {
 	MaxBlobSize             int64    `toml:"max_blob_size"`              // per-upload byte cap (also the per-upload memory ceiling: the server buffers the whole blob to hash it); 0 = default
 	MaxConcurrentUploads    int      `toml:"max_concurrent_uploads"`     // cap on simultaneous in-flight blob ingestions; peak memory is roughly this times max_blob_size, so tune down on small hosts; 0 = default
 	RestrictServersToPublic bool     `toml:"restrict_servers_to_public"` // public instances: reject member server URLs that point at loopback/LAN/CGNAT (SSRF hardening); false (default) suits a self-hosted LAN/Tailscale setup
+	PeerQuota               int64    `toml:"peer_quota"`                 // global default cap (bytes) on how much an authorized peer may back up here; 0 = unlimited. A per-peer quota overrides it.
 
-	members    *members.Store       // mutable, persisted whitelist (seeded from Members + OwnerNpub)
-	publicRead atomic.Pointer[bool] // runtime override of AllowPublicReads (nil = use the field); settings toggle, persisted by the dashboard
+	Peers []peers.Peer `toml:"peers"` // federation peers ([[peers]]); config-seeded, out of kind:10063 — see internal/peers
+
+	members     *members.Store       // mutable, persisted whitelist (seeded from Members + OwnerNpub)
+	peerStore   *peers.Store         // mutable, persisted peer list (seeded from Peers)
+	instanceKey *signer.LocalSigner  // hanami's own node key (persisted in the data dir), signs background peer backup
+	publicRead  atomic.Pointer[bool] // runtime override of AllowPublicReads (nil = use the field); settings toggle, persisted by the dashboard
 }
 
 // Load reads the config file. A missing file is not fatal, hanami boots on
@@ -81,7 +91,66 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("config: %w", err)
 	}
 	cfg.members = mstore
+
+	// Federation peers: config `[[peers]]` seeds a persisted, UI-editable store
+	// (peers.json). Kept entirely separate from the public kind:10063 server list.
+	pstore, err := peers.Open(filepath.Join(cfg.DataDir, "peers.json"), cfg.Peers)
+	if err != nil {
+		return nil, fmt.Errorf("config: peers: %w", err)
+	}
+	cfg.peerStore = pstore
+
+	// The node key is hanami's own identity for signing background peer backup,
+	// so replication runs without the user's session signer. Generated + persisted
+	// on first run.
+	ikey, err := loadInstanceKey(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("config: instance key: %w", err)
+	}
+	cfg.instanceKey = ikey
 	return cfg, nil
+}
+
+// loadInstanceKey loads, or on first run generates and persists, hanami's own
+// node keypair. Stored as a hex secret key, 0600, in the data dir.
+func loadInstanceKey(dir string) (*signer.LocalSigner, error) {
+	path := filepath.Join(dir, "instance_key")
+	if b, err := os.ReadFile(path); err == nil {
+		return signer.NewLocal(strings.TrimSpace(string(b)))
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	sk := nostr.GeneratePrivateKey()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(path, []byte(sk), 0o600); err != nil {
+		return nil, err
+	}
+	return signer.NewLocal(sk)
+}
+
+// PeerStore returns the mutable, persisted federation-peer list.
+func (c *Config) PeerStore() *peers.Store { return c.peerStore }
+
+// InstanceSigner is hanami's node signer (a locally-held key) for signing
+// background peer backup without a user session. Nil on a Config built without
+// Load (tests).
+func (c *Config) InstanceSigner() signer.Signer {
+	if c == nil || c.instanceKey == nil {
+		return nil
+	}
+	return c.instanceKey
+}
+
+// InstanceNpub is the bech32 npub of the node identity, surfaced in Settings so
+// the operator can whitelist it as a member on a backup peer.
+func (c *Config) InstanceNpub() string {
+	if c == nil || c.instanceKey == nil {
+		return ""
+	}
+	np, _ := nip19.EncodePublicKey(c.instanceKey.PublicKey())
+	return np
 }
 
 // AllowPublicReadsNow is the runtime-effective public-read policy: the settings
@@ -118,6 +187,28 @@ func (c *Config) PublicReadOverride() (bool, bool) {
 // IsMember reports whether a pubkey (hex) is whitelisted. Nil-safe so a Config
 // literal built without Load (tests) reads as "no members".
 func (c *Config) IsMember(pubkey string) bool { return c.members != nil && c.members.IsMember(pubkey) }
+
+// IsAuthorizedPeer reports whether a pubkey (hex) is a configured peer's node key,
+// so that instance's signed backup uploads are accepted. This is the inbound side
+// of federation, kept separate from the human member whitelist: a peer is a
+// machine identity that may write backups, not a user who signs in.
+func (c *Config) IsAuthorizedPeer(pubkey string) bool {
+	return c != nil && c.peerStore != nil && c.peerStore.AuthorizedPubkey(pubkey)
+}
+
+// PeerQuotaFor is the effective inbound-backup cap (bytes) for an authorized peer:
+// its per-peer quota when set, else the global peer_quota default (0 = unlimited).
+func (c *Config) PeerQuotaFor(pubkey string) int64 {
+	if c == nil {
+		return 0
+	}
+	if c.peerStore != nil {
+		if q := c.peerStore.QuotaFor(pubkey); q > 0 {
+			return q
+		}
+	}
+	return c.PeerQuota
+}
 
 // OwnerPubkey returns the owner's hex pubkey and whether one is configured.
 func (c *Config) OwnerPubkey() (string, bool) {
