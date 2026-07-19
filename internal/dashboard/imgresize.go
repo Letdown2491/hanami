@@ -31,7 +31,11 @@ func resizeForUpload(body []byte, max int) ([]byte, bool) {
 	if cfg.Width <= max && cfg.Height <= max {
 		return body, false // already within the cap
 	}
-	img, _, err := image.Decode(bytes.NewReader(body))
+	// decodeImageCapped enforces the same 40 MP ceiling the thumbnail path uses, so
+	// a decompression-bomb (tiny file declaring huge dimensions, always over the
+	// resize cap) can't force a multi-GB RGBA allocation. Over the ceiling → error
+	// → the original is stored untouched rather than OOM-ing the daemon.
+	img, err := decodeImageCapped(body)
 	if err != nil {
 		return body, false
 	}

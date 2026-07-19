@@ -110,6 +110,11 @@ var helpHTML = htmlHead(styleCSS+finderCSS+settingsCSS+helpCSS) + wallpaperStyle
           <div class="scard-h">Organize</div>
           <div class="hrow"><span class="hlead">Make a folder</span><p>Use <b>New folder</b> from the toolbar (in the ⋯ menu on mobile), then move files into it from a file's ⋯ menu → <b>Move to</b>.</p></div>
           <div class="hrow"><span class="hlead">Rename or move</span><p>Open any file or folder's ⋯ menu for Rename, Move, Download, and Delete.</p></div>
+          <div class="hrow"><span class="hlead">Merge folders</span><p>A folder's ⋯ menu → <b>Merge into…</b> empties it into another folder. Files and subfolders move over, same-named subfolders combine, and the emptied folder is removed. Nothing is deleted from your servers.</p></div>
+        </div>
+        <div class="scard">
+          <div class="scard-h">Uploads</div>
+          <div class="hrow"><span class="hlead">Downscale large images</span><p>Off by default. Turn it on in <b>Settings → Uploads</b> to cap an image's longest edge as it's uploaded, saving space. It's lossy and one-way: the smaller image is what gets stored, so leave it off if you want originals untouched.</p></div>
         </div>
         <div class="scard">
           <div class="scard-h">Find things</div>

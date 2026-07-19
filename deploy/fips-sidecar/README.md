@@ -1,7 +1,7 @@
 # hanami backup node over FIPS (sidecar)
 
 > **Experimental, but spike-tested end to end (2026-07).** A backup-only hanami
-> reachable *only* over a [FIPS](https://fips.network) mesh — good for a backup
+> reachable *only* over a [FIPS](https://fips.network) mesh, good for a backup
 > target that sits behind NAT with no public URL. FIPS is a separate mesh daemon,
 > never bundled into hanami; hanami just speaks HTTP to a `<npub>.fips` hostname.
 
@@ -9,14 +9,14 @@
 
 Two containers sharing one network namespace:
 
-- **`fips`** — the FIPS daemon (installed from its `.deb`) + dnsmasq for `.fips`
+- **`fips`**: the FIPS daemon (installed from its `.deb`) + dnsmasq for `.fips`
   resolution. Owns the netns and the `fips0` TUN.
-- **`hanami`** — a backup-only instance joining that namespace
+- **`hanami`**: a backup-only instance joining that namespace
   (`network_mode: service:fips`), so it's reachable at its own `<npub>.fips` and
   can only be reached over the mesh.
 
 **One identity.** hanami's node key *is* the FIPS identity. Put the same key in
-`data/instance_key` (hanami) and `FIPS_NSEC` (the sidecar) — hanami's hex works
+`data/instance_key` (hanami) and `FIPS_NSEC` (the sidecar); hanami's hex works
 directly, since FIPS's `node.identity.nsec` accepts hex. Then `<npub>.fips` is the
 node key your primary authorizes.
 
@@ -52,7 +52,7 @@ docker compose exec fips fipsctl show peers   # the primary should show "connect
    sudo systemctl enable --now fips-dns.service
    getent hosts <this-node-npub>.fips     # should return an fd… address
    ```
-2. **Add the peer** — Settings → Peers → Add, URL `http://<this-node-npub>.fips:8787`,
+2. **Add the peer**: Settings → Peers → Add, URL `http://<this-node-npub>.fips:8787`,
    no node key (the primary only pushes). Its replicator then streams every blob
    to this backup node over the mesh.
 
@@ -67,6 +67,6 @@ docker compose exec fips fipsctl show peers   # the primary should show "connect
 - The sidecar sets a static peer (`FIPS_PEER_*`) and dials out. For Nostr-based
   discovery instead, see the FIPS docs (`docs/how-to/enable-nostr-discovery.md`).
 - No strict iptables isolation here (the reference `examples/sidecar-nostr-relay`
-  in github.com/jmcorgan/fips adds it) — add it if the app container shouldn't
+  in github.com/jmcorgan/fips adds it); add it if the app container shouldn't
   touch anything but the mesh.
 - Mesh MTU is ~1203; fine for backup, modest for very large media.

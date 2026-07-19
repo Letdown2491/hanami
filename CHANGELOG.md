@@ -4,7 +4,7 @@ All notable changes to hanami are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.6.0] - 2026-07-18
+## [0.6.0] - 2026-07-19
 
 ### Fixed
 - **Peer backups over a private/ULA transport (e.g. FIPS `.fips`) were blocked on
@@ -12,7 +12,7 @@ All notable changes to hanami are documented here. The format is based on
   guard (which exists for member-supplied server URLs) also blocked outbound peer
   replication to a peer on an `fd00::/8` mesh address, logging it "unreachable".
   Configured peers are operator-trusted, so peer replication now uses an
-  always-relaxed client and is exempt from that policy — a public instance can
+  always-relaxed client and is exempt from that policy, so a public instance can
   back up to a FIPS peer without dropping `restrict_servers_to_public`.
 
 ### Added
@@ -20,11 +20,11 @@ All notable changes to hanami are documented here. The format is based on
   (Off / 2048 / 2560 / 4096 px) downscales any image past that on its longest
   edge and re-encodes it (JPEG at quality 85, PNG stays PNG) so the stored blob
   is smaller. Runs before hashing and before the public/private split, so private
-  files are resized in plaintext and then encrypted. JPEG/PNG only — GIF, WebP,
+  files are resized in plaintext and then encrypted. JPEG/PNG only: GIF, WebP,
   and images already within the cap pass through untouched, and it never inflates
   a file.
 - **Merge folders**: a "Merge into…" action in a folder's menu dissolves it into
-  another folder — its files land in the destination and its subfolders map onto
+  another folder: its files land in the destination and its subfolders map onto
   the destination's same-named subfolders (unioning members, deduped by hash),
   recursively; the source folder is then removed. Non-destructive: it only edits
   Nostr folder lists (hash references), never your blobs or private files.
@@ -194,7 +194,7 @@ desktop window shrunk down.
   leaving `relay.primal.net`, `purplepag.es`, and `nos.lol`. A relay outage had
   been surfacing as slow loads, remote media servers showing 0 files, and bunker
   sign-in hanging.
-- **A single stalled NIP-65 relay could freeze every render for minutes** — the
+- **A single stalled NIP-65 relay could freeze every render for minutes**: the
   dashboard "loading forever," the settings page taking 15+ minutes (found in
   production, diagnosed via a goroutine dump). go-nostr's pool query waits for all
   relay subscriptions and does not honor context cancellation for a relay that is
@@ -203,7 +203,7 @@ desktop window shrunk down.
   refreshes it in the background (single-flight per session), so a stalled relay
   churns harmlessly out of band instead of blocking the request. `FetchFileEvents`
   also gained the read timeout its sibling fetches already had.
-- **The instance's own server showed up twice in the sidebar** — once as "This
+- **The instance's own server showed up twice in the sidebar**: once as "This
   server" (online) and again as its `service_url` from your kind:10063 list, grayed
   out "offline" because a `/list` request to itself carries no auth. Its own URL is
   now folded into "This server," which also removes a redundant `/list` request to

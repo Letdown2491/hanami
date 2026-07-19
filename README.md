@@ -30,15 +30,18 @@ touches the daemon), private-by-default, thin, dependency-light, ~zero JS.
   store is folded in in-process.
 - **Folders** (NIP-51 `bloom-folder:` lists): create, move (re-addresses the
   whole subtree via NIP-09), rename (a real path-rename so path and label stay in
-  sync), download a folder's public files as a zip, and recursively delete, with
+  sync), merge (dissolve one folder into another, unioning same-named subfolders),
+  download a folder's public files as a zip, and recursively delete, with
   drill-down navigation and folder-tree pickers for filing files and relocating
   folders. **Private
   files** are encrypted on your device before upload (the server only ever stores
   ciphertext); passphrase- or NIP-44-unlock, and decrypt-and-serve with Range
   support for media seeking.
 - **Upload / delete / bulk actions**: store on the built-in server and
-  replicate to your declared servers via your signer; multi-select for batch
-  delete, copy, move, and zip download.
+  replicate to your declared servers via your signer, with an optional
+  downscale-on-upload that caps a large image's longest edge before it's stored
+  (off by default; Settings → Uploads); multi-select for batch delete, copy,
+  move, and zip download.
 - **Share links**: mint a link to a file, or a whole folder, that anyone can view
   in a browser, or restrict it to a specific npub (they sign in with that Nostr
   key). Server-mediated so it can actually expire or be revoked: for a private
@@ -171,7 +174,7 @@ On each box:
 1. **Install FIPS** ([github.com/jmcorgan/fips](https://github.com/jmcorgan/fips))
    and point it at hanami's key. FIPS's `node.identity.nsec` config field accepts
    raw hex and always overrides its auto-generated `fips.key`, and hanami's key is
-   hex — so in `/etc/fips/fips.yaml`:
+   hex, so in `/etc/fips/fips.yaml`:
 
    ```yaml
    node:
@@ -185,11 +188,11 @@ On each box:
 2. **Bind hanami to the mesh**: `listen_addr = "[::]:8443"`. `.fips` hosts are
    auto-allowed, so no `allowed_hosts` entry is needed.
 3. **Add the peer** in Settings → Peers with URL `http://<their-npub>.fips:8443`
-   and authorize its node key — the normal peer flow, just over a `.fips` URL.
+   and authorize its node key: the normal peer flow, just over a `.fips` URL.
    FIPS handles discovery (a Nostr relay for internet peers, or mDNS on a LAN).
 
 A containerized sidecar starter (identity injected from hanami's key file) is in
-[deploy/fips-sidecar/](deploy/fips-sidecar/) — experimental, verify against your
+[deploy/fips-sidecar/](deploy/fips-sidecar/): experimental, verify against your
 FIPS release.
 
 ## Layout

@@ -244,7 +244,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
         <div class="scard">
           <div class="scard-h">Images</div>
           <div class="srow">
-            <div class="srow-main"><div class="srow-label">Resize large images</div><div class="srow-desc">Downscale images past this on their longest edge and re-encode (JPEG/PNG) to save space. Off keeps originals untouched.</div></div>
+            <div class="srow-main"><div class="srow-label">Resize large images</div><div class="srow-desc">Downscale images past this on their longest edge and re-encode to save space. Lossy and one-way: the original isn't kept (JPEG/PNG only). Off keeps originals untouched.</div></div>
             <div class="srow-ctl"><form method="post" action="/settings/uploads" h-boost="false"><select class="sselect" name="resize" data-autosubmit aria-label="Resize large images">
               <option value="0"{{if eq .PrefResizeMax 0}} selected{{end}}>Off</option>
               {{range .ResizeOptions}}<option value="{{.}}"{{if eq . $.PrefResizeMax}} selected{{end}}>{{.}} px</option>{{end}}
