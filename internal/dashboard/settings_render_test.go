@@ -44,11 +44,11 @@ func TestSettingsScrubAndAboutRender(t *testing.T) {
 		t.Error("non-admin should see the read-only interval label")
 	}
 
-	// Advanced pane: the About row shows the version.
-	adv := render(settingsData{Pane: "advanced", Version: "9.9.9", Build: "abc1234", Mode: "bunker (full signing)"})
+	// About pane: the Version card shows the running version.
+	adv := render(settingsData{Pane: "about", Version: "9.9.9", Build: "abc1234", Mode: "bunker (full signing)"})
 	for _, want := range []string{"About", "9.9.9", "abc1234"} {
 		if !strings.Contains(adv, want) {
-			t.Errorf("advanced pane missing %q", want)
+			t.Errorf("about pane missing %q", want)
 		}
 	}
 }

@@ -3,7 +3,7 @@ package dashboard
 import "runtime/debug"
 
 // appVersion is hanami's release version. Bump it on a release.
-const appVersion = "0.4.0"
+const appVersion = "0.5.0"
 
 // buildRevision returns the short VCS commit the binary was built from, or "" if
 // the build carries no VCS stamp (e.g. built outside a git tree, as in some

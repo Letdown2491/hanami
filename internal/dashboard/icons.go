@@ -17,6 +17,9 @@ var iconFuncs = template.FuncMap{
 	"icoDots": func() template.HTML {
 		return svg(`<circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/>`)
 	},
+	"icoMenu": func() template.HTML {
+		return svg(`<path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>`)
+	},
 	// Toolbar glyphs, same 16px line-art frame as the action bar, replacing the
 	// old unicode symbols (▦ ☰ ⇅ ＋ ↑) so the header matches the rest of the app.
 	"icoGrid": func() template.HTML {

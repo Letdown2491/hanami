@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS members (
 type Member struct {
 	Pubkey string `json:"pubkey"`          // hex
 	Npub   string `json:"npub"`            // bech32
+	Name   string `json:"name,omitempty"`  // owner-assigned display label (optional)
 	Quota  int64  `json:"quota,omitempty"` // byte quota; 0 = unlimited (enforced later)
 	Owner  bool   `json:"owner,omitempty"` // the instance owner; always present, unremovable
 	Added  int64  `json:"added"`           // unix seconds
@@ -92,6 +93,14 @@ func Open(path, ownerNpub string, seedNpubs []string) (*Store, error) {
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("members: schema: %w", err)
+	}
+	// Additive migration: `name` was added after the initial schema, so an
+	// existing DB needs the column. A fresh CREATE already lacks it too (kept out
+	// of the base schema so this one path covers both). Ignore "already exists".
+	if _, err := db.Exec(`ALTER TABLE members ADD COLUMN name TEXT NOT NULL DEFAULT ''`); err != nil &&
+		!strings.Contains(err.Error(), "duplicate column") {
+		db.Close()
+		return nil, fmt.Errorf("members: add name column: %w", err)
 	}
 	s := &Store{db: db, byPK: map[string]*Member{}}
 	if err := s.loadAll(); err != nil {
@@ -191,9 +200,9 @@ func (s *Store) List() []Member {
 	return out
 }
 
-// Add whitelists an npub. Returns an error for a malformed npub or an existing
-// member.
-func (s *Store) Add(npub string) (Member, error) {
+// Add whitelists an npub with an optional display name. Returns an error for a
+// malformed npub or an existing member.
+func (s *Store) Add(npub, name string) (Member, error) {
 	pk, err := decodeNpub(npub)
 	if err != nil {
 		return Member{}, err
@@ -203,11 +212,27 @@ func (s *Store) Add(npub string) (Member, error) {
 	if s.byPK[pk] != nil {
 		return Member{}, fmt.Errorf("already a member")
 	}
-	m := &Member{Pubkey: pk, Npub: npub, Added: time.Now().Unix()}
+	m := &Member{Pubkey: pk, Npub: npub, Name: strings.TrimSpace(name), Added: time.Now().Unix()}
 	if err := s.putLocked(m); err != nil {
 		return Member{}, err
 	}
 	return *m, nil
+}
+
+// SetName sets a member's display label ("" clears it). Unknown pubkey is a no-op.
+func (s *Store) SetName(pk, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m := s.byPK[pk]
+	if m == nil {
+		return nil
+	}
+	name = strings.TrimSpace(name)
+	if _, err := s.db.Exec(`UPDATE members SET name=? WHERE pubkey=?`, name, pk); err != nil {
+		return err
+	}
+	m.Name = name
+	return nil
 }
 
 // Remove drops a member. The owner cannot be removed. Removing an unknown pubkey
@@ -259,14 +284,14 @@ func (s *Store) Quota(pk string) int64 {
 
 // loadAll reads the DB into the in-memory map (Owner stays false, re-derived).
 func (s *Store) loadAll() error {
-	rows, err := s.db.Query(`SELECT pubkey,npub,quota,added FROM members`)
+	rows, err := s.db.Query(`SELECT pubkey,npub,quota,added,name FROM members`)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		m := &Member{}
-		if err := rows.Scan(&m.Pubkey, &m.Npub, &m.Quota, &m.Added); err != nil {
+		if err := rows.Scan(&m.Pubkey, &m.Npub, &m.Quota, &m.Added, &m.Name); err != nil {
 			return err
 		}
 		s.byPK[m.Pubkey] = m
@@ -277,8 +302,8 @@ func (s *Store) loadAll() error {
 // putLocked inserts m into the DB and the map. The caller holds the lock (or is
 // Open, before the store is shared).
 func (s *Store) putLocked(m *Member) error {
-	if _, err := s.db.Exec(`INSERT OR REPLACE INTO members(pubkey,npub,quota,added) VALUES(?,?,?,?)`,
-		m.Pubkey, m.Npub, m.Quota, m.Added); err != nil {
+	if _, err := s.db.Exec(`INSERT OR REPLACE INTO members(pubkey,npub,quota,added,name) VALUES(?,?,?,?,?)`,
+		m.Pubkey, m.Npub, m.Quota, m.Added, m.Name); err != nil {
 		return err
 	}
 	s.byPK[m.Pubkey] = m

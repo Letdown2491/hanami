@@ -96,7 +96,7 @@ func TestSetAndClearWallpaper(t *testing.T) {
 	}
 
 	// Clear as a plain settings form: cookie wp cleared, real 303 redirect.
-	rec = post(d.ClearWallpaper, "back=/settings?p=layout", false)
+	rec = post(d.ClearWallpaper, "back=/settings?p=appearance", false)
 	if c := rec.Header().Get("Set-Cookie"); strings.Contains(c, "wp="+sha) {
 		t.Errorf("ClearWallpaper left the sha in the cookie: %s", c)
 	}

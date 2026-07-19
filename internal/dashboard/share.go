@@ -163,6 +163,10 @@ type manageSharesData struct {
 	Pending      bool // a recipient's profile is still resolving; page self-refreshes
 	Theme        string
 	WallpaperSha string
+	AcctNpub     string // avatar dropdown (shared toolbar chrome)
+	AcctNpubFull string
+	AvatarVer    string
+	ProfileName  string
 }
 
 // Share renders the "create a share link" dialog for a file (private or public).
@@ -273,6 +277,7 @@ func (d *Dashboard) ManageShares(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows := d.activeShareRows(sess.Pubkey)
+	avatarVer, profileName, npub, npubFull := d.acctMenuData(sess)
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.sharesPage.Execute(w, manageSharesData{
 		Shares:       rows,
@@ -280,6 +285,10 @@ func (d *Dashboard) ManageShares(w http.ResponseWriter, r *http.Request) {
 		Pending:      d.recipientsPending(sess.Pubkey),
 		Theme:        themeAttr(r),
 		WallpaperSha: readPrefs(r).Wallpaper,
+		AcctNpub:     npub,
+		AcctNpubFull: npubFull,
+		AvatarVer:    avatarVer,
+		ProfileName:  profileName,
 	})
 }
 

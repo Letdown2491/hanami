@@ -9,15 +9,35 @@ package dashboard
 // floating window (a subtle vignette lifts the window's shadow). Injected into
 // every full-page shell that carries a WallpaperSha, so the backdrop is consistent
 // across the library and settings.
+// acctMenuHTML is the avatar dropdown shared by the library, settings, shares,
+// and help toolbars, so its links (Shared links / Help / Settings / Sign out)
+// stay defined in one place. The host template must supply .AvatarVer,
+// .ProfileName, .AcctNpub (shortened for display), and .AcctNpubFull (the full
+// npub, hidden, for the click-to-copy affordance).
+const acctMenuHTML = `<details class="ab-pop up-pop acctmenu" h-dismiss>
+        <summary class="avatar-btn" title="Account" aria-label="Settings and account"><img class="avatar" src="/avatar?v={{.AvatarVer}}" alt="" width="28" height="28"></summary>
+        <div class="ab-menu up-menu acct-menu">
+          <div class="acct-id">{{if .ProfileName}}<span class="acct-name">{{.ProfileName}}</span>{{end}}<button class="acct-npub" type="button" data-copy="#acct-npub-full" title="Copy your npub" aria-label="Copy your npub">{{.AcctNpub}}</button><input id="acct-npub-full" class="sr-only" type="text" value="{{.AcctNpubFull}}" readonly tabindex="-1" aria-hidden="true"></div>
+          <div class="menu-div"></div>
+          <a href="/shares" h-boost="false">Shared links</a>
+          <a href="/help" h-boost="false">Help</a>
+          <a href="/settings" h-boost="false">Settings</a>
+          <form method="post" action="/logout" h-boost="false"><button type="submit" class="menu-del">Sign out</button></form>
+        </div>
+      </details>`
+
 const wallpaperStyleBlock = `{{if .WallpaperSha}}<style>body{background-image:radial-gradient(circle at 50% 38%,rgba(0,0,0,0) 0%,rgba(0,0,0,.22) 100%),url("/wallpaper?sha={{.WallpaperSha}}");background-size:cover,cover;background-position:center center,center center;background-attachment:fixed,fixed;background-repeat:no-repeat,no-repeat}</style>{{end}}`
 
 var libraryHTML = htmlHead(styleCSS+finderCSS) + wallpaperStyleBlock + `
 {{if .BrowserSign}}<meta name="hanami-browser-signer" content="1">{{end}}
 <div class="finder" h-boost>
+  <input type="checkbox" id="nav-open" class="nav-toggle" hidden aria-hidden="true">
+  <label for="nav-open" class="nav-scrim" aria-hidden="true"></label>
   {{if .UnlockHref}}<a href="{{.UnlockHref}}" h-trigger="load" aria-hidden="true" tabindex="-1" style="display:none">unlock</a>{{end}}
   <div class="toolbar">
+    <label for="nav-open" class="hamburger" title="Menu" aria-label="Open navigation">{{icoMenu}}</label>
     <a class="brand" href="/" title="hanami" aria-label="hanami, home">` + brandSVG + `</a>
-    <nav class="crumbs">{{range $i, $c := .Crumbs}}{{if $i}}<span class="sep">/</span>{{end}}{{if $c.Here}}<span class="here">{{$c.Label}}</span>{{else}}<a href="{{$c.Href}}">{{$c.Label}}</a>{{end}}{{end}}</nav>
+    <nav class="crumbs">{{range $i, $c := .Crumbs}}{{if $i}}{{if gt $i 1}}<span class="sep">/</span>{{end}}{{if $c.Here}}<span class="here">{{$c.Label}}</span>{{else}}<a href="{{$c.Href}}">{{$c.Label}}</a>{{end}}{{end}}{{end}}</nav>
     <div class="tools">
       <form class="tb-search{{if .Query}} open{{end}}" method="get" action="/" h-boost="false">
         {{if .Path}}<input type="hidden" name="path" value="{{.Path}}">{{end}}
@@ -45,17 +65,22 @@ var libraryHTML = htmlHead(styleCSS+finderCSS) + wallpaperStyleBlock + `
       <button class="tb-icon" type="button" h-get="{{.NewFolderHref}}" h-target="#modal" h-swap="inner" title="New folder" aria-label="New folder">{{icoFolderPlus}}</button>
       <button class="tb-btn primary" type="button" h-get="{{.UploadHref}}" h-target="#modal" h-swap="inner" title="Upload">{{icoUpload}}<span>Upload</span></button>
       {{end}}
-      <span class="tb-div" aria-hidden="true"></span>
-      <details class="ab-pop up-pop acctmenu" h-dismiss>
-        <summary class="avatar-btn" title="Account" aria-label="Settings and account"><img class="avatar" src="/avatar?v={{.AvatarVer}}" alt="" width="28" height="28"></summary>
-        <div class="ab-menu up-menu acct-menu">
-          <div class="acct-id">{{if .ProfileName}}<span class="acct-name">{{.ProfileName}}</span>{{end}}<span class="acct-npub">{{.Npub}}</span></div>
+      <details class="tb-more up-pop acctmenu" h-dismiss>
+        <summary class="tb-icon more-btn" title="More" aria-label="More actions">{{icoDots}}</summary>
+        <div class="ab-menu more-menu">
+          <div class="ab-lbl">View</div>
+          <a href="{{.IconsHref}}"{{if not .ListView}} class="on"{{end}}>Icons</a>
+          <a href="{{.ListHref}}"{{if .ListView}} class="on"{{end}}>List</a>
           <div class="menu-div"></div>
-          <a href="/shares" h-boost="false">Shared links</a>
-          <a href="/settings" h-boost="false">Settings</a>
-          <form method="post" action="/logout" h-boost="false"><button type="submit" class="menu-del">Sign out</button></form>
+          <div class="ab-lbl">Sort by</div>
+          {{range .SortOpts}}<a href="{{.Href}}"{{if .Active}} class="on"{{end}}>{{.Label}}</a>{{end}}
+          <a href="{{.AscHref}}"{{if eq .Dir "asc"}} class="on"{{end}}>Ascending ↑</a>
+          <a href="{{.DescHref}}"{{if eq .Dir "desc"}} class="on"{{end}}>Descending ↓</a>
+          {{if .CanWrite}}<div class="menu-div"></div><button type="button" h-get="{{.NewFolderHref}}" h-target="#modal" h-swap="inner">New folder…</button>{{end}}
         </div>
       </details>
+      <span class="tb-div" aria-hidden="true"></span>
+      ` + acctMenuHTML + `
     </div>
   </div>
 
@@ -134,11 +159,12 @@ var libraryHTML = htmlHead(styleCSS+finderCSS) + wallpaperStyleBlock + `
   </div>
 
   <div class="sealline" id="sealline">{{template "sealline-inner" .}}</div>
+  {{if .CanWrite}}<button class="fab" type="button" h-get="{{.UploadHref}}" h-target="#modal" h-swap="inner" title="Upload" aria-label="Upload a file">{{icoUpload}}</button>{{end}}
 </div>
 <div id="modal"></div>
 <script src="/vidthumb.js" defer></script>
 ` + helmFoot + `
-{{define "actionbar"}}<details class="cmenu" h-dismiss><summary class="cmenu-btn" title="Actions" aria-label="Actions">{{icoDots}}</summary><div class="ab-menu"><button type="button" h-get="/view?sha={{.Sha}}" h-target="#modal" h-swap="inner">View &amp; preview</button><a href="{{if .Private}}{{.Open}}{{else}}/download?sha={{.Sha}}{{end}}"{{if .Private}} target="_blank" rel="noopener"{{end}}>Download</a>{{if and .CanWrite (not .Private)}}<button type="button" h-get="/copy?sha={{.Sha}}" h-include=".batchctx" h-target="#modal" h-swap="inner">Copy to servers…</button><button type="button" h-get="{{.MoveHref}}" h-target="#modal" h-swap="inner">Move to…</button>{{end}}{{if .CanWrite}}<button type="button" h-get="{{.RenameHref}}" h-target="#modal" h-swap="inner">Rename…</button>{{end}}{{if .CanShare}}<button type="button" h-get="/share?sha={{.Sha}}" h-target="#modal" h-swap="inner">Share…</button>{{end}}{{if and (not .Private) .CanCopyLink}}<button type="button" class="menu-copy" data-copy="#pl-{{.Sha}}">Copy public link</button><input id="pl-{{.Sha}}" class="sr-only" type="text" value="{{.Direct}}" readonly tabindex="-1" aria-hidden="true">{{end}}{{if and (eq .Kind "image") (not .Private)}}{{if .IsWallpaper}}<form action="/app/wallpaper-clear" method="post" h-post h-target="#modal" h-swap="inner"><input type="hidden" name="back" value="{{.Back}}"><button type="submit">Clear wallpaper</button></form>{{else}}<form action="/app/wallpaper" method="post" h-post h-target="#modal" h-swap="inner"><input type="hidden" name="sha" value="{{.Sha}}"><input type="hidden" name="back" value="{{.Back}}"><button type="submit">Set as wallpaper</button></form>{{end}}{{end}}{{if .CanWrite}}<div class="menu-div"></div>{{if .Private}}<form action="/app/private-delete" method="post" h-post h-include=".batchctx" h-target="#i-{{.Sha}}" h-swap="outer" h-confirm="Delete “{{.Name}}”? This removes it from your private list and deletes the encrypted file from your servers. This can't be undone."><input type="hidden" name="sha" value="{{.Sha}}"><button type="submit" class="menu-del">Delete</button></form>{{else}}<form action="/app/delete" method="post" h-post h-include=".batchctx" h-target="#i-{{.Sha}}" h-swap="outer" h-confirm="Delete “{{.Name}}” everywhere? This can't be undone."><input type="hidden" name="sha" value="{{.Sha}}"><button type="submit" class="menu-del">Delete</button></form>{{end}}{{end}}</div></details>{{end}}
+{{define "actionbar"}}<details class="cmenu" h-dismiss><summary class="cmenu-btn" title="Actions" aria-label="Actions">{{icoDots}}</summary><div class="ab-menu"><button type="button" h-get="/view?sha={{.Sha}}" h-target="#modal" h-swap="inner">View &amp; preview</button><a href="{{if .Private}}{{.Open}}{{else}}/download?sha={{.Sha}}{{end}}"{{if .Private}} target="_blank" rel="noopener"{{end}}>Download</a>{{if and .CanWrite (not .Private)}}<button type="button" h-get="/copy?sha={{.Sha}}" h-include=".batchctx" h-target="#modal" h-swap="inner">Copy to servers…</button><button type="button" h-get="{{.MoveHref}}" h-target="#modal" h-swap="inner">Move to…</button>{{end}}{{if .CanWrite}}<button type="button" h-get="{{.RenameHref}}" h-target="#modal" h-swap="inner">Rename…</button>{{end}}{{if .CanShare}}<button type="button" h-get="/share?sha={{.Sha}}" h-target="#modal" h-swap="inner">Share…</button>{{end}}{{if and (not .Private) .CanCopyLink}}<button type="button" class="menu-copy" data-copy="#pl-{{.Sha}}">Copy public link</button><input id="pl-{{.Sha}}" class="sr-only" type="text" value="{{.Direct}}" readonly tabindex="-1" aria-hidden="true">{{end}}{{if and (eq .Kind "image") (not .Private)}}{{if .IsWallpaper}}<form class="menu-wallpaper" action="/app/wallpaper-clear" method="post" h-post h-target="#modal" h-swap="inner"><input type="hidden" name="back" value="{{.Back}}"><button type="submit">Clear wallpaper</button></form>{{else}}<form class="menu-wallpaper" action="/app/wallpaper" method="post" h-post h-target="#modal" h-swap="inner"><input type="hidden" name="sha" value="{{.Sha}}"><input type="hidden" name="back" value="{{.Back}}"><button type="submit">Set as wallpaper</button></form>{{end}}{{end}}{{if .CanWrite}}<div class="menu-div"></div>{{if .Private}}<form action="/app/private-delete" method="post" h-post h-include=".batchctx" h-target="#i-{{.Sha}}" h-swap="outer" h-confirm="Delete “{{.Name}}”? This removes it from your private list and deletes the encrypted file from your servers. This can't be undone."><input type="hidden" name="sha" value="{{.Sha}}"><button type="submit" class="menu-del">Delete</button></form>{{else}}<form action="/app/delete" method="post" h-post h-include=".batchctx" h-target="#i-{{.Sha}}" h-swap="outer" h-confirm="Delete “{{.Name}}” everywhere? This can't be undone."><input type="hidden" name="sha" value="{{.Sha}}"><button type="submit" class="menu-del">Delete</button></form>{{end}}{{end}}</div></details>{{end}}
 {{define "foldermenu"}}<details class="cmenu" h-dismiss><summary class="cmenu-btn" title="Folder actions" aria-label="Folder actions">{{icoDots}}</summary><div class="ab-menu"><a href="{{.Open}}">Open</a><button type="button" h-get="{{.NewSubHref}}" h-target="#modal" h-swap="inner">New subfolder…</button><button type="button" h-get="{{.MoveFolderHref}}" h-target="#modal" h-swap="inner">Move folder…</button><button type="button" h-get="{{.RenameFolderHref}}" h-target="#modal" h-swap="inner">Rename folder…</button>{{if .DownloadZipHref}}<a href="{{.DownloadZipHref}}" download h-boost="false">Download as zip</a>{{end}}{{if .ShareFolderHref}}<button type="button" h-get="{{.ShareFolderHref}}" h-target="#modal" h-swap="inner">Share…</button>{{end}}{{if .CanPolicy}}<form action="/app/folder-share-policy" method="post" h-post h-target="#modal" h-swap="inner"><input type="hidden" name="id" value="{{.FolderID}}"><input type="hidden" name="policy" value="{{if .Shareable}}none{{else}}all{{end}}"><input type="hidden" name="back" value="{{.Back}}"><button type="submit">{{if .Shareable}}Don’t allow sharing{{else}}Allow sharing{{end}}</button></form>{{end}}<div class="menu-div"></div><form action="/app/folder-delete" method="post" h-post h-target="#modal" h-swap="inner" h-confirm="Delete “{{.Name}}” and any subfolders? Your files are not deleted."><input type="hidden" name="id" value="{{.FolderID}}"><input type="hidden" name="back" value="{{.Back}}"><button type="submit" class="menu-del">Delete folder</button></form></div></details>{{end}}
 {{define "sidebar-inner"}}<div class="sb-sec">Library</div>
 <a class="sb-item {{if .AtRoot}}on{{end}}" href="{{.AllFilesHref}}"><span class="gi">▤</span><span class="sb-label">All Files</span></a>
@@ -151,7 +177,7 @@ var libraryHTML = htmlHead(styleCSS+finderCSS) + wallpaperStyleBlock + `
 {{define "peers-inner"}}{{if .Peers}}{{template "peers-body" .}}{{end}}<span class="peerpoll" h-get="{{.PeersPollHref}}" h-trigger="every 10s visible" h-target="this" h-swap="none" hidden aria-hidden="true"></span>{{end}}
 {{define "peers-body"}}<button type="button" class="sb-toggle"><span class="sb-caret"></span>Peers<span class="sb-n">{{len .Peers}}</span></button><div class="sb-grp-items">{{range .Peers}}<a class="sb-item sb-peer" href="{{.Href}}" h-boost="false" title="Backup peer · {{.Host}}{{if .Pending}} · pending{{else if .OK}} · {{.Present}}/{{.Total}} backed up{{else}} · unreachable{{end}}"><span class="dot {{if .Synced}}up{{else if .Behind}}warn{{end}}"></span><span class="sb-label">{{.Label}}</span><span class="ct">{{if .Pending}}…{{else if .OK}}{{.Pct}}%{{end}}</span></a>{{end}}</div>{{end}}
 {{define "peers-oob"}}<div id="sb-peers" h-oob="inner">{{template "peers-inner" .}}</div>{{end}}
-{{define "sealline-inner"}}<span class="seal-count">{{.FileCount}} file{{if ne .FileCount 1}}s{{end}} · {{.TotalBytes}} on this server</span>
+{{define "sealline-inner"}}<span class="seal-count">{{.FileCount}} file{{if ne .FileCount 1}}s{{end}}<span class="seal-size"> · {{.TotalBytes}} used here</span></span>
 {{if .CanWrite}}<span class="sealid"><a class="dura-foot" href="{{.DurabilityHref}}" h-get h-target="#modal" h-swap="inner" title="{{.Health.Healthy}} of {{.Health.Total}} files meet your {{.Health.Target}}-copy target{{if .VerifiedAgo}} · verified {{.VerifiedAgo}}{{end}} · click to check &amp; repair"><span class="dura-dot {{if .Health.AllSafe}}ok{{else if or .Health.Critical .Health.Missing}}crit{{else}}risk{{end}}" aria-hidden="true"></span><span class="dura-lbl">{{if .Health.AllSafe}}All synced{{else}}{{.Health.Healthy}} of {{.Health.Total}} synced{{end}}</span>{{if .VerifiedAgo}}<span class="dura-ago">· {{.VerifiedAgo}}</span>{{end}}</a></span><span h-get="{{.SealPollHref}}" h-trigger="every 60s visible" h-target="this" h-swap="none" style="display:none" aria-hidden="true"></span>{{end}}{{end}}
 
 {{define "empty-upload"}}<button class="tb-btn primary empty-cta" type="button" h-get="{{.UploadHref}}" h-target="#modal" h-swap="inner">{{icoUpload}}<span>Upload a file</span></button>{{end}}

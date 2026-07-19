@@ -132,56 +132,55 @@ const settingsCSS = `
 
 // Settings-sidebar icons (16px line-art, currentColor).
 const (
-	icGeneral  = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5.4" r="2.6"/><path d="M2.7 13.4a5.3 5.3 0 0 1 10.6 0"/></svg>`
-	icLayout   = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M6.5 2.5v11M2.5 6.5h4"/></svg>`
-	icUploads  = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10.5V3.2M5 6l3-3 3 3"/><path d="M3 11.5v1a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-1"/></svg>`
-	icStorage  = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="3.2" width="11" height="4" rx="1"/><rect x="2.5" y="8.8" width="11" height="4" rx="1"/><circle cx="5" cy="5.2" r=".55" fill="currentColor" stroke="none"/><circle cx="5" cy="10.8" r=".55" fill="currentColor" stroke="none"/></svg>`
-	icRelays   = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none"/><path d="M4.6 4.6a4.8 4.8 0 0 0 0 6.8M11.4 4.6a4.8 4.8 0 0 1 0 6.8"/></svg>`
-	icAdvanced = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2.5 5h11M2.5 11h11"/><circle cx="6" cy="5" r="1.7" fill="var(--panel)"/><circle cx="10" cy="11" r="1.7" fill="var(--panel)"/></svg>`
-	icMembers  = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5.5" r="2.2"/><path d="M1.8 12.6a4.3 4.3 0 0 1 8.4 0"/><path d="M10.6 3.7a2.2 2.2 0 0 1 0 4.1M11 12.6a4.3 4.3 0 0 0-1.1-2.8"/></svg>`
-	icSharing  = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.2" cy="8" r="1.9"/><circle cx="11.4" cy="4.2" r="1.9"/><circle cx="11.4" cy="11.8" r="1.9"/><path d="M5.9 7.1 9.7 5.1M5.9 8.9l3.8 2"/></svg>`
-	icPeers    = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.4" width="4.6" height="4.6" rx="1"/><rect x="9.2" y="9" width="4.6" height="4.6" rx="1"/><path d="M6.8 4.7h3a1.4 1.4 0 0 1 1.4 1.4V9"/></svg>`
+	icGeneral = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="5.4" r="2.6"/><path d="M2.7 13.4a5.3 5.3 0 0 1 10.6 0"/></svg>`
+	// icAppearance: a half-filled circle, the conventional theme/appearance glyph.
+	icAppearance = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="5.6"/><path d="M8 2.4a5.6 5.6 0 0 1 0 11.2z" fill="currentColor" stroke="none"/></svg>`
+	icUploads    = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10.5V3.2M5 6l3-3 3 3"/><path d="M3 11.5v1a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-1"/></svg>`
+	// icStorage: a database cylinder (durability / where files are kept safe).
+	icStorage = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><ellipse cx="8" cy="3.8" rx="5" ry="2"/><path d="M3 3.8v8.4c0 1.1 2.24 2 5 2s5-.9 5-2V3.8"/><path d="M3 8c0 1.1 2.24 2 5 2s5-.9 5-2"/></svg>`
+	// icServers: a two-slot server rack (your Blossom storage endpoints).
+	icServers = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="3.2" width="11" height="4" rx="1"/><rect x="2.5" y="8.8" width="11" height="4" rx="1"/><circle cx="5" cy="5.2" r=".55" fill="currentColor" stroke="none"/><circle cx="5" cy="10.8" r=".55" fill="currentColor" stroke="none"/></svg>`
+	icRelays  = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none"/><path d="M4.6 4.6a4.8 4.8 0 0 0 0 6.8M11.4 4.6a4.8 4.8 0 0 1 0 6.8"/></svg>`
+	// icAbout: an info (i) circle, for the read-only instance-info pane.
+	icAbout   = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M8 7.4v3.8"/><circle cx="8" cy="4.9" r=".55" fill="currentColor" stroke="none"/></svg>`
+	icMembers = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5.5" r="2.2"/><path d="M1.8 12.6a4.3 4.3 0 0 1 8.4 0"/><path d="M10.6 3.7a2.2 2.2 0 0 1 0 4.1M11 12.6a4.3 4.3 0 0 0-1.1-2.8"/></svg>`
+	icSharing = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.2" cy="8" r="1.9"/><circle cx="11.4" cy="4.2" r="1.9"/><circle cx="11.4" cy="11.8" r="1.9"/><path d="M5.9 7.1 9.7 5.1M5.9 8.9l3.8 2"/></svg>`
+	icPeers   = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.4" width="4.6" height="4.6" rx="1"/><rect x="9.2" y="9" width="4.6" height="4.6" rx="1"/><path d="M6.8 4.7h3a1.4 1.4 0 0 1 1.4 1.4V9"/></svg>`
 )
 
 var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBlock + `
 {{if .BrowserSign}}<meta name="hanami-browser-signer" content="1">{{end}}
 <div class="finder" h-boost>
+  <input type="checkbox" id="nav-open" class="nav-toggle" hidden aria-hidden="true">
+  <label for="nav-open" class="nav-scrim" aria-hidden="true"></label>
   <div class="toolbar">
+    <label for="nav-open" class="hamburger" title="Menu" aria-label="Open settings navigation">{{icoMenu}}</label>
     <a class="brand" href="/" title="hanami" aria-label="hanami, home">` + brandSVG + `</a>
-    <nav class="crumbs"><a href="/">Home</a><span class="sep">/</span><span class="here">Settings</span></nav>
-    <div class="tools">
-      <a class="tb-btn" href="/">← Library</a>
-      <form method="post" action="/logout" h-boost="false"><button type="submit" class="tb-btn">Sign out</button></form>
-    </div>
+    <nav class="crumbs"><span class="here">Settings</span></nav>
+    <div class="tools">` + acctMenuHTML + `</div>
   </div>
 
   <div class="split">
     <aside class="sidebar settings-nav">
       <div class="sb-sec">Settings</div>
-      <a class="sb-item {{if eq .Pane "general"}}on{{end}}" href="/settings?p=general"><span class="gi">` + icGeneral + `</span>General</a>
-      <a class="sb-item {{if eq .Pane "layout"}}on{{end}}" href="/settings?p=layout"><span class="gi">` + icLayout + `</span>Layout</a>
+      <a class="sb-item {{if eq .Pane "appearance"}}on{{end}}" href="/settings?p=appearance"><span class="gi">` + icAppearance + `</span>Appearance</a>
       <a class="sb-item {{if eq .Pane "uploads"}}on{{end}}" href="/settings?p=uploads"><span class="gi">` + icUploads + `</span>Uploads</a>
       <a class="sb-item {{if eq .Pane "storage"}}on{{end}}" href="/settings?p=storage"><span class="gi">` + icStorage + `</span>Storage</a>
-      <a class="sb-item {{if eq .Pane "sharing"}}on{{end}}" href="/settings?p=sharing"><span class="gi">` + icSharing + `</span>Sharing</a>
+      <a class="sb-item {{if eq .Pane "servers"}}on{{end}}" href="/settings?p=servers"><span class="gi">` + icServers + `</span>Servers</a>
       <a class="sb-item {{if eq .Pane "relays"}}on{{end}}" href="/settings?p=relays"><span class="gi">` + icRelays + `</span>Relays</a>
+      <a class="sb-item {{if eq .Pane "sharing"}}on{{end}}" href="/settings?p=sharing"><span class="gi">` + icSharing + `</span>Sharing</a>
       {{if .IsAdmin}}<a class="sb-item {{if eq .Pane "members"}}on{{end}}" href="/settings?p=members"><span class="gi">` + icMembers + `</span>Members</a>{{end}}
       {{if .IsAdmin}}<a class="sb-item {{if eq .Pane "peers"}}on{{end}}" href="/settings?p=peers"><span class="gi">` + icPeers + `</span>Peers</a>{{end}}
-      <a class="sb-item {{if eq .Pane "advanced"}}on{{end}}" href="/settings?p=advanced"><span class="gi">` + icAdvanced + `</span>Advanced</a>
+      <a class="sb-item {{if eq .Pane "about"}}on{{end}}" href="/settings?p=about"><span class="gi">` + icAbout + `</span>About</a>
     </aside>
 
     <main class="main">
       <div class="pane">
-      {{if eq .Pane "general"}}
-        <h2 class="pane-title">General</h2>
+      {{if eq .Pane "appearance"}}
+        <h2 class="pane-title">Appearance</h2>
+        <div class="pane-sub">How your library looks and opens by default. You can always change view and sort from the toolbar.</div>
         <div class="scard">
-          <div class="scard-h">Identity <span class="aside">{{.Mode}}</span></div>
-          <div class="srow stack">
-            <div class="srow-label">Public key</div>
-            <input class="sinput" readonly value="{{.Npub}}" aria-label="Your npub">
-          </div>
-        </div>
-        <div class="scard">
-          <div class="scard-h">Appearance</div>
+          <div class="scard-h">Theme</div>
           <div class="srow">
             <div class="srow-main"><div class="srow-label">Theme</div><div class="srow-desc">Auto follows your system.</div></div>
             <div class="srow-ctl"><div class="seg">
@@ -192,9 +191,6 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
           </div>
         </div>
 
-      {{else if eq .Pane "layout"}}
-        <h2 class="pane-title">Layout</h2>
-        <div class="pane-sub">How the library opens by default. You can always change view and sort from the toolbar.</div>
         <div class="scard">
           <div class="scard-h">Browsing</div>
           <div class="srow">
@@ -227,11 +223,11 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
             <div class="srow-ctl">{{template "onoff" dict "Action" "/settings/layout" "Name" "lthumb" "On" .PrefListThumbs}}</div>
           </div>
         </div>
-        <div class="scard">
+        <div class="scard scard-desktop">
           <div class="scard-h">Desktop</div>
           <div class="srow">
             <div class="srow-main"><div class="srow-label">Wallpaper</div><div class="srow-desc">{{if .WallpaperSha}}An image is set as the backdrop behind the window.{{else}}Set any image as the backdrop from its ⋯ menu → “Set as wallpaper”.{{end}}</div></div>
-            <div class="srow-ctl">{{if .WallpaperSha}}<img class="wp-preview" src="/wallpaper?sha={{.WallpaperSha}}" alt="Current wallpaper" width="72" height="44"><form method="post" action="/app/wallpaper-clear" h-boost="false"><input type="hidden" name="back" value="/settings?p=layout"><button type="submit" class="sbtn">Clear</button></form>{{else}}<span class="srow-none">None</span>{{end}}</div>
+            <div class="srow-ctl">{{if .WallpaperSha}}<img class="wp-preview" src="/wallpaper?sha={{.WallpaperSha}}" alt="Current wallpaper" width="72" height="44"><form method="post" action="/app/wallpaper-clear" h-boost="false"><input type="hidden" name="back" value="/settings?p=appearance"><button type="submit" class="sbtn">Clear</button></form>{{else}}<span class="srow-none">None</span>{{end}}</div>
           </div>
         </div>
 
@@ -280,8 +276,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
 
       {{else if eq .Pane "storage"}}
         <h2 class="pane-title">Storage</h2>
-        <div class="pane-sub">Where your files live and how safely they're kept, your Blossom servers, this instance's built-in store, and the redundancy target.</div>
-        {{if eq .Err "publish"}}<div class="sbanner">Couldn't publish to your relays, the change wasn't saved.</div>{{end}}
+        <div class="pane-sub">How safely your files are kept: the redundancy target, this instance's built-in store, and the private-file format.</div>
         <div class="scard">
           <div class="scard-h">Redundancy <span class="aside">{{.LocationCount}} location{{if ne .LocationCount 1}}s{{end}}</span></div>
           <div class="srow">
@@ -302,11 +297,6 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
           </div>{{end}}
         </div>
         <div class="scard">
-          <div class="scard-h">Your Blossom servers <span class="n">{{len .ServerRows}}</span> <span class="aside">kind 10063 · top server preferred</span></div>
-          {{if .ServerRows}}<ul class="elist">{{range .ServerRows}}<li><span class="elabel">{{.URL}}</span>{{if $.CanWrite}}<form class="srv-name" method="post" action="/settings/server-name" h-boost="false"><input type="hidden" name="url" value="{{.URL}}"><input class="sinput sinput-name" name="name" value="{{.Name}}" placeholder="{{.Host}}" maxlength="60" autocomplete="off" spellcheck="false" title="Display name for this server ({{.Host}})"><button class="sbtn" type="submit">Name</button></form><span class="row-acts">{{template "reorder" dict "Action" "/settings/servers" "URL" .URL "First" .First "Last" .Last}}</span>{{end}}</li>{{end}}</ul>{{else}}<p class="sempty">None yet. Add your first Blossom server below.</p>{{end}}
-          {{if .CanWrite}}<form class="add-row" method="post" action="/settings/servers" h-boost="false"><input type="hidden" name="action" value="add"><input class="sinput" name="url" placeholder="https://blossom.example.com" autocomplete="off" spellcheck="false"><button class="sbtn" type="submit">Add</button></form>{{else}}<p class="sempty">Sign in with a bunker to edit your servers.</p>{{end}}
-        </div>
-        <div class="scard">
           <div class="scard-h">This server <span class="aside">built-in</span></div>
           <div class="srow"><div class="srow-label">{{.BuiltinURL}}</div><div class="srow-ctl srow-val">{{.BlobCount}} blobs · {{.TotalBytes}}</div></div>
           <div class="srow"><div class="srow-main"><div class="srow-label">Thumbnail cache</div><div class="srow-desc">Cached previews on disk. Cleared caches regenerate on demand.</div></div><div class="srow-ctl">{{if .IsAdmin}}<form method="post" action="/settings/clear-thumbs" h-boost="false"><button class="sbtn" type="submit">Clear cache</button></form>{{end}}</div></div>
@@ -317,12 +307,22 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
           <div class="srow"><div class="srow-main"><div class="srow-label">Encrypted-file format</div><div class="srow-desc">Move your private library to the per-file scheme (kind 30064), scalable and spec-aligned. Non-destructive: your legacy list is left intact.</div></div><div class="srow-ctl"><button class="sbtn" type="button" h-get="/migrate-private" h-target="#modal" h-swap="inner">Migrate…</button></div></div>
         </div>{{end}}
 
+      {{else if eq .Pane "servers"}}
+        <h2 class="pane-title">Servers</h2>
+        <div class="pane-sub">Your Blossom servers (kind 10063). Your files are copied across these, and the top server is preferred for new uploads. Changes republish your kind:10063 list.</div>
+        {{if eq .Err "publish"}}<div class="sbanner">Couldn't publish to your relays, the change wasn't saved.</div>{{end}}
+        <div class="scard">
+          <div class="scard-h">Your Blossom servers <span class="aside">kind 10063 · top server preferred</span></div>
+          {{if .ServerRows}}<ul class="elist">{{range .ServerRows}}<li><span class="elabel">{{.URL}}</span>{{if $.CanWrite}}<form class="srv-name" method="post" action="/settings/server-name" h-boost="false"><input type="hidden" name="url" value="{{.URL}}"><input class="sinput sinput-name" name="name" value="{{.Name}}" placeholder="{{.Host}}" maxlength="60" autocomplete="off" spellcheck="false" title="Display name for this server ({{.Host}})"><button class="sbtn" type="submit">Name</button></form><span class="row-acts">{{template "reorder" dict "Action" "/settings/servers" "URL" .URL "First" .First "Last" .Last}}</span>{{end}}</li>{{end}}</ul>{{else}}<p class="sempty">None yet. Add your first Blossom server below.</p>{{end}}
+          {{if .CanWrite}}<form class="add-row" method="post" action="/settings/servers" h-boost="false"><input type="hidden" name="action" value="add"><input class="sinput" name="url" placeholder="https://blossom.example.com" autocomplete="off" spellcheck="false"><button class="sbtn" type="submit">Add</button></form>{{else}}<p class="sempty">Sign in with a bunker to edit your servers.</p>{{end}}
+        </div>
+
       {{else if eq .Pane "relays"}}
         <h2 class="pane-title">Relays</h2>
         <div class="pane-sub">Your Nostr relays (NIP-65). hanami reads your folders, private list, and server list from these. Changes republish your <span class="mono">kind:10002</span>.</div>
         {{if eq .Err "publish"}}<div class="sbanner">Couldn't publish to your relays, the change wasn't saved.</div>{{end}}
         <div class="scard">
-          <div class="scard-h">Your relays <span class="n">{{len .RelayRows}}</span> <span class="aside">NIP-65</span></div>
+          <div class="scard-h">Your relays <span class="aside">NIP-65</span></div>
           {{if .RelayRows}}<ul class="elist">{{range .RelayRows}}<li><span class="elabel">{{.URL}}</span>{{if $.CanWrite}}<span class="row-acts">{{template "reorder" dict "Action" "/settings/relays" "URL" .URL "First" .First "Last" .Last}}</span>{{end}}</li>{{end}}</ul>{{else}}<p class="sempty">None yet. Add one below to get started.</p>{{end}}
           {{if .CanWrite}}<form class="add-row" method="post" action="/settings/relays" h-boost="false"><input type="hidden" name="action" value="add"><input class="sinput" name="url" placeholder="wss://relay.example.com" autocomplete="off" spellcheck="false"><button class="sbtn" type="submit">Add</button></form>
           <div class="scard-foot"><form method="post" action="/app/resync" h-boost="false"><button class="sbtn" type="submit">Re-sync from relays</button></form></div>{{else}}<p class="sempty">Sign in with a bunker to edit your relays.</p>{{end}}
@@ -334,8 +334,8 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
         {{if eq .Err "member-add"}}<div class="sbanner">Couldn't add that npub, check it's a valid npub1… and isn't already a member.</div>{{end}}
         <div class="scard">
           <div class="scard-h">Whitelist <span class="n">{{.MemberCount}}</span></div>
-          <ul class="mlist">{{range .AdminMembers}}<li class="mrow"><span class="elabel mono">{{.Npub}}</span>{{if .Owner}}<span class="use"><b>{{.Used}}</b> used</span><span class="aside">owner</span>{{else}}<span class="use"><b>{{.Used}}</b> / {{.Quota}}</span><span class="macts"><form method="post" action="/settings/members-quota" h-boost="false"><input type="hidden" name="pubkey" value="{{.Pubkey}}"><input class="sinput" type="number" min="0" step="0.5" name="gib" value="{{.QuotaGiB}}" placeholder="GiB" aria-label="Quota in GiB"><button class="sbtn" type="submit">Set</button></form><form method="post" action="/settings/members-remove" h-boost="false" h-confirm="Remove this member? They keep their files but lose access."><input type="hidden" name="pubkey" value="{{.Pubkey}}"><input type="hidden" name="mode" value="keep"><button class="sbtn" type="submit">Remove</button></form><form method="post" action="/settings/members-remove" h-boost="false" h-confirm="Purge this member? They lose access and every file only they own is deleted. This can't be undone."><input type="hidden" name="pubkey" value="{{.Pubkey}}"><input type="hidden" name="mode" value="purge"><button class="sbtn danger" type="submit">Purge</button></form></span>{{end}}</li>{{end}}</ul>
-          <form class="add-row" method="post" action="/settings/members-add" h-boost="false"><input class="sinput" name="npub" placeholder="npub1… to whitelist" autocomplete="off" spellcheck="false"><button class="sbtn" type="submit">Add member</button></form>
+          <ul class="mlist">{{range .AdminMembers}}<li class="mrow"><span class="elabel">{{if .Name}}<span class="pname">{{.Name}}</span> {{end}}<span class="phost mono">{{.Npub}}</span></span>{{if .Owner}}<span class="use"><b>{{.Used}}</b> used</span><span class="aside">owner</span>{{else}}<span class="use"><b>{{.Used}}</b> / {{.Quota}}</span><span class="macts"><button class="sbtn" type="button" h-get="/member-modal?pubkey={{.Pubkey}}" h-target="#modal" h-swap="inner">Edit</button><form method="post" action="/settings/members-remove" h-boost="false" h-confirm="Remove this member? They keep their files but lose access."><input type="hidden" name="pubkey" value="{{.Pubkey}}"><input type="hidden" name="mode" value="keep"><button class="sbtn" type="submit">Remove</button></form><form method="post" action="/settings/members-remove" h-boost="false" h-confirm="Purge this member? They lose access and every file only they own is deleted. This can't be undone."><input type="hidden" name="pubkey" value="{{.Pubkey}}"><input type="hidden" name="mode" value="purge"><button class="sbtn danger" type="submit">Purge</button></form></span>{{end}}</li>{{end}}</ul>
+          <div class="add-row"><button class="sbtn" type="button" h-get="/member-modal" h-target="#modal" h-swap="inner">＋ Add member</button></div>
         </div>
 
       {{else if eq .Pane "peers"}}
@@ -352,9 +352,9 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
           <div class="add-row"><button class="sbtn" type="button" h-get="/peer-modal" h-target="#modal" h-swap="inner">＋ Add peer</button></div>
         </div>
 
-      {{else if eq .Pane "advanced"}}
-        <h2 class="pane-title">Advanced</h2>
-        <div class="pane-sub">Server configuration, read from config.toml. Edit the file and restart to change these.</div>
+      {{else if eq .Pane "about"}}
+        <h2 class="pane-title">About</h2>
+        <div class="pane-sub">This instance's configuration and version. The config values are read from config.toml; edit the file and restart to change them.</div>
         <div class="scard">
           <div class="scard-h">Server config <span class="aside">config.toml</span></div>
           <div class="srow"><div class="srow-label">service_url</div><div class="srow-val">{{.ServiceURL}}</div></div>
@@ -364,7 +364,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
           <div class="srow"><div class="srow-label">members</div><div class="srow-val">{{if .Members}}{{range $i, $m := .Members}}{{if $i}}, {{end}}{{$m}}{{end}}{{else}}none, uploads disabled{{end}}</div></div>
         </div>
         <div class="scard">
-          <div class="scard-h">About <span class="aside">hanami</span></div>
+          <div class="scard-h">Version <span class="aside">hanami</span></div>
           <div class="srow"><div class="srow-label">version</div><div class="srow-val">{{.Version}}{{if .Build}} <span class="mono">({{.Build}})</span>{{end}}</div></div>
           <div class="srow"><div class="srow-label">signing</div><div class="srow-val">{{.Mode}}</div></div>
         </div>
@@ -392,7 +392,24 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
     <label class="pf-label">Accept backups from<input class="sinput" name="npub" placeholder="npub1…" autocomplete="off" spellcheck="false"><span class="pf-hint">The other instance's node key, so it's allowed to back up here.</span></label>
     <label class="pf-label">Name<input class="sinput" name="name" placeholder="e.g. Backup box (optional)" maxlength="60" autocomplete="off"></label>
     {{end}}
-    <label class="pf-label">Storage cap<span class="pf-inline"><input class="sinput sinput-num" type="number" min="0" step="0.5" name="gib" value="{{.QuotaGiB}}" placeholder="unlimited" autocomplete="off"><span class="pf-unit">GiB</span></span><span class="pf-hint">The most this peer may back up here. Blank = the server default.</span></label>
+    <label class="pf-label">Storage cap<span class="pf-inline"><input class="sinput sinput-num" type="number" min="0" step="0.5" name="gb" value="{{.QuotaGB}}" placeholder="unlimited" autocomplete="off"><span class="pf-unit">GB</span></span><span class="pf-hint">The most this peer may back up here. Blank = the server default.</span></label>
     <div class="modal-actions"><a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Cancel</a><button class="sbtn" type="submit">{{if .Edit}}Save{{else}}Add peer{{end}}</button></div>
+  </form>
+</div>{{end}}
+
+{{define "member-modal"}}<a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
+<div class="modal-card modal-sm" role="dialog" aria-modal="true">
+  <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
+  <h2 class="modal-title">{{if .Edit}}Edit member{{else}}Add a member{{end}}</h2>
+  {{if .Edit}}<div class="modal-note">{{.Npub}}</div>{{else}}<div class="modal-note">Whitelist an npub to give it access, its own isolated space, and an optional storage cap.</div>{{end}}
+  <form method="post" action="/settings/members-{{if .Edit}}edit{{else}}add{{end}}" h-boost="false" class="peer-form">
+    {{if .Edit}}<input type="hidden" name="pubkey" value="{{.Pubkey}}">
+    <label class="pf-label">Name<input class="sinput" name="name" value="{{.Name}}" placeholder="optional" maxlength="60" autocomplete="off" autofocus></label>
+    {{else}}
+    <label class="pf-label">npub<input class="sinput" name="npub" placeholder="npub1…" autocomplete="off" spellcheck="false" autofocus></label>
+    <label class="pf-label">Name<input class="sinput" name="name" placeholder="e.g. Alice (optional)" maxlength="60" autocomplete="off"></label>
+    {{end}}
+    <label class="pf-label">Storage cap<span class="pf-inline"><input class="sinput sinput-num" type="number" min="0" step="0.5" name="gb" value="{{.QuotaGB}}" placeholder="unlimited" autocomplete="off"><span class="pf-unit">GB</span></span><span class="pf-hint">The most this member may store here. Blank = unlimited.</span></label>
+    <div class="modal-actions"><a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Cancel</a><button class="sbtn" type="submit">{{if .Edit}}Save{{else}}Add member{{end}}</button></div>
   </form>
 </div>{{end}}`

@@ -137,7 +137,7 @@ func writePrefs(w http.ResponseWriter, p uiPrefs) {
 	})
 }
 
-// SetLayout saves browsing defaults from the settings Layout controls.
+// SetLayout saves browsing defaults from the settings Appearance pane.
 func (d *Dashboard) SetLayout(w http.ResponseWriter, r *http.Request) {
 	if d.sessions.ForRequest(r) == nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -160,7 +160,7 @@ func (d *Dashboard) SetLayout(w http.ResponseWriter, r *http.Request) {
 		p.ListThumbs = v == "1"
 	}
 	writePrefs(w, p)
-	http.Redirect(w, r, "/settings?p=layout", http.StatusSeeOther)
+	http.Redirect(w, r, "/settings?p=appearance", http.StatusSeeOther)
 }
 
 // SetShareDefaults saves the per-user Share dialog defaults (recipient mode +

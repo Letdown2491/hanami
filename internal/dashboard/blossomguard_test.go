@@ -15,7 +15,7 @@ import (
 func TestBlossomGuard(t *testing.T) {
 	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
 	d, _ := testDash(t, sessions)
-	d.cfg.MaxBlobSize = 100 << 20 // testDash builds cfg inline, skipping Load's default
+	d.cfg.MaxBlobSize = 100_000_000 // testDash builds cfg inline, skipping Load's default
 
 	relayHits := 0
 	stub := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +43,7 @@ func TestBlossomGuard(t *testing.T) {
 	// 2. A spoofed-Content-Length upload is rejected before khatru allocates.
 	rec = httptest.NewRecorder()
 	req := wire(http.MethodPut, "/upload", "x")
-	req.ContentLength = (100 << 20) + 1
+	req.ContentLength = 100_000_000 + 1
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusRequestEntityTooLarge {
 		t.Errorf("oversize upload = %d, want 413", rec.Code)

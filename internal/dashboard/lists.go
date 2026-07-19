@@ -96,7 +96,7 @@ func normalizeRelay(raw string) string {
 func (d *Dashboard) EditServers(w http.ResponseWriter, r *http.Request) {
 	sess := d.sessions.ForRequest(r)
 	if sess == nil || sess.Signer == nil {
-		http.Redirect(w, r, "/settings?p=storage", http.StatusSeeOther)
+		http.Redirect(w, r, "/settings?p=servers", http.StatusSeeOther)
 		return
 	}
 	action := r.PostFormValue("action")
@@ -106,12 +106,12 @@ func (d *Dashboard) EditServers(w http.ResponseWriter, r *http.Request) {
 	}
 	next := applyListAction(sess.Servers, action, target)
 	if err := d.publish(r.Context(), sess, serverListEvent(next)); err != nil {
-		http.Redirect(w, r, "/settings?p=storage&e=publish", http.StatusSeeOther)
+		http.Redirect(w, r, "/settings?p=servers&e=publish", http.StatusSeeOther)
 		return
 	}
 	d.sessions.SetServers(sess.Token, next)
 	d.invalidateCacheFor(sess.Pubkey)
-	http.Redirect(w, r, "/settings?p=storage", http.StatusSeeOther)
+	http.Redirect(w, r, "/settings?p=servers", http.StatusSeeOther)
 }
 
 // EditServerName sets (or clears, with an empty name) a Blossom server's display
@@ -121,16 +121,16 @@ func (d *Dashboard) EditServers(w http.ResponseWriter, r *http.Request) {
 func (d *Dashboard) EditServerName(w http.ResponseWriter, r *http.Request) {
 	sess := d.sessions.ForRequest(r)
 	if sess == nil || sess.Signer == nil {
-		http.Redirect(w, r, "/settings?p=storage", http.StatusSeeOther)
+		http.Redirect(w, r, "/settings?p=servers", http.StatusSeeOther)
 		return
 	}
 	next := servernames.Set(d.serverNamesOf(r.Context(), sess), r.PostFormValue("url"), r.PostFormValue("name"))
 	if err := d.publish(r.Context(), sess, servernames.Event(next)); err != nil {
-		http.Redirect(w, r, "/settings?p=storage&e=publish", http.StatusSeeOther)
+		http.Redirect(w, r, "/settings?p=servers&e=publish", http.StatusSeeOther)
 		return
 	}
 	d.invalidateCacheFor(sess.Pubkey)
-	http.Redirect(w, r, "/settings?p=storage", http.StatusSeeOther)
+	http.Redirect(w, r, "/settings?p=servers", http.StatusSeeOther)
 }
 
 // EditRelays applies an add/remove/reorder to the relay list and republishes
@@ -178,7 +178,7 @@ func (d *Dashboard) EditPeers(w http.ResponseWriter, r *http.Request) {
 			URL:   r.PostFormValue("url"),
 			Npub:  r.PostFormValue("npub"),
 			Name:  strings.TrimSpace(r.PostFormValue("name")),
-			Quota: gibBytes(r.PostFormValue("gib")),
+			Quota: gbBytes(r.PostFormValue("gb")),
 		}); k == "" {
 			http.Redirect(w, r, "/settings?p=peers&e=publish", http.StatusSeeOther)
 			return
@@ -188,7 +188,7 @@ func (d *Dashboard) EditPeers(w http.ResponseWriter, r *http.Request) {
 	case "edit":
 		key := r.PostFormValue("key")
 		_ = store.SetName(key, strings.TrimSpace(r.PostFormValue("name")))
-		_ = store.SetQuota(key, gibBytes(r.PostFormValue("gib")))
+		_ = store.SetQuota(key, gbBytes(r.PostFormValue("gb")))
 		d.touchPeerStat() // reflect the new label in the live sidebar poll
 	case "remove":
 		key := r.PostFormValue("key")
@@ -200,13 +200,13 @@ func (d *Dashboard) EditPeers(w http.ResponseWriter, r *http.Request) {
 
 // peerModalData drives the add/edit peer dialog.
 type peerModalData struct {
-	Edit     bool
-	Key      string
-	URL      string
-	Npub     string
-	Name     string
-	Host     string
-	QuotaGiB string
+	Edit    bool
+	Key     string
+	URL     string
+	Npub    string
+	Name    string
+	Host    string
+	QuotaGB string
 }
 
 // ServePeerModal renders the "add a peer" dialog, or the "edit peer" dialog when
@@ -223,7 +223,7 @@ func (d *Dashboard) ServePeerModal(w http.ResponseWriter, r *http.Request) {
 			if p.Key() == key && !p.Pinned {
 				data = peerModalData{
 					Edit: true, Key: p.Key(), URL: p.URL, Npub: p.Npub,
-					Name: p.Name, Host: hostOf(p.URL), QuotaGiB: gibString(p.Quota),
+					Name: p.Name, Host: hostOf(p.URL), QuotaGB: gbString(p.Quota),
 				}
 				break
 			}

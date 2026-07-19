@@ -12,6 +12,7 @@ body{min-height:100%;overflow:auto;background:var(--panel-2);padding:1.6rem}
   display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);
   border-radius:14px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.22)}
 @media(max-width:640px){
+  html,body{overflow-x:hidden}
   body{padding:0}
   .finder{width:100%;height:100dvh;border-radius:0;border:none;box-shadow:none}
 }
@@ -87,7 +88,9 @@ summary.tb-btn::-webkit-details-marker{display:none}
 .acct-menu{min-width:170px}
 .acct-id{padding:.4rem .6rem .15rem;display:flex;flex-direction:column;gap:.1rem;min-width:0}
 .acct-name{font-weight:600;font-size:.9rem;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.acct-npub{font-family:var(--mono);font-size:.7rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct-id .acct-npub{display:block;width:100%;padding:0;border:none;background:none;cursor:pointer;text-align:left;
+  font-family:var(--mono);font-size:.7rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct-id .acct-npub:hover{background:none;color:var(--text)}
 /* toolbar sort dropdown */
 .sortmenu{position:relative;display:inline-flex}
 .sort-menu{position:absolute;z-index:45;top:calc(100% + 7px);right:0;min-width:154px;display:flex;flex-direction:column;
@@ -259,10 +262,8 @@ a.sb-item:hover{background:var(--panel-2);text-decoration:none}
   .up-pop>summary{anchor-name:--cm}
   .ab-menu{position-anchor:--cm;left:auto;top:auto;right:auto;bottom:auto;transform:none;
     inset-block-start:anchor(bottom);inset-inline-end:anchor(right);margin-top:6px;
-    position-try-fallbacks:flip-block flip-inline}
+    position-try-fallbacks:flip-inline, flip-block, flip-inline flip-block}
 }
-@media (max-width:560px){.ab-menu{position:fixed;inset:auto 0 0 0;transform:none;min-width:0;width:100%;
-  border-radius:14px 14px 0 0;padding:.5rem}}
 .ab-menu a,.ab-menu button,.ab-menu .menu-soon{display:block;width:100%;text-align:left;font:inherit;font-size:.88rem;
   padding:.55rem .7rem;border:none;background:none;color:var(--text);border-radius:7px;cursor:pointer;text-decoration:none}
 .ab-menu a:hover,.ab-menu button:hover{background:var(--panel-2)}
@@ -531,12 +532,50 @@ label.xfer-row:hover{background:var(--panel-2)}
 .dura-ago{color:var(--muted);opacity:.8}
 .dura-foot:hover .dura-ago{opacity:1}
 
+/* mobile-only chrome (hamburger, ⋯ overflow menu, nav scrim, upload FAB): hidden
+   on desktop, switched on in the @640 block below. */
+.hamburger,.tb-more,.nav-scrim,.fab{display:none}
+
 @media(max-width:640px){
-  .sidebar{display:none}
-  .tb-search input{width:110px}
-  .brand{display:none}
   .dura-ago{display:none}
+  /* Wallpaper is desktop-only (the finder is full-screen here, no backdrop shows),
+     so hide the "Set/Clear wallpaper" menu action and the Settings Desktop card. */
+  .menu-wallpaper,.scard-desktop{display:none}
+  /* header reflow: ☰ · logo · crumbs · search · ⋯ · avatar — the logo is the
+     home button (no separate Home crumb); the desktop controls (view toggle,
+     sort, new folder, Upload) move into the ⋯ menu + FAB. */
+  .toolbar{gap:.5rem}
+  .crumbs{font-size:1rem}
+  .viewtoggle,.tb-btn.primary,.tb-icon:not(.more-btn),.toolbar .tb-div{display:none}
+  .hamburger{display:inline-flex;align-items:center;justify-content:center;width:34px;height:31px;flex:0 0 auto;
+    border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--muted);cursor:pointer}
+  .hamburger svg{width:17px;height:17px}
+  .tb-more{display:inline-flex}
+  .tb-search input{width:0} .tb-search:focus-within input,.tb-search.open input{width:120px}
+  /* sidebar becomes a slide-in nav drawer, toggled by the hidden #nav-open checkbox */
+  .sidebar{position:fixed;z-index:60;inset-block:0;inset-inline-start:0;width:80%;max-width:290px;
+    transform:translateX(-100%);transition:transform .22s ease;box-shadow:0 0 40px rgba(0,0,0,.45)}
+  .nav-scrim{display:block;position:fixed;inset:0;z-index:59;background:rgba(0,0,0,.45);
+    opacity:0;pointer-events:none;transition:opacity .22s ease}
+  .finder:has(#nav-open:checked) .sidebar{transform:none}
+  .finder:has(#nav-open:checked) .nav-scrim{opacity:1;pointer-events:auto}
+  /* floating upload action button, above the seal line */
+  .fab{display:inline-flex;align-items:center;justify-content:center;position:fixed;z-index:55;
+    inset-inline-end:16px;inset-block-end:calc(env(safe-area-inset-bottom,0px) + 62px);
+    width:52px;height:52px;border-radius:50%;border:none;background:var(--accent);color:#fff;
+    box-shadow:0 8px 22px -6px rgba(0,0,0,.5);cursor:pointer}
+  .fab svg{width:22px;height:22px}
+  /* declutter the seal line: drop the size + "on this server", keep count + sync */
+  .seal-size{display:none}
+  /* every modal (upload, file preview, move, share, durability…) is a bottom sheet */
+  .modal-card{position:fixed;inset:auto 0 0 0;width:100%;max-width:none;margin:0;
+    max-height:90dvh;overflow-y:auto;border-radius:16px 16px 0 0;transform:none;
+    animation:sheet-up .24s ease}
+  .modal-card::before{content:"";display:block;width:36px;height:4px;border-radius:2px;
+    background:var(--line);margin:.55rem auto .1rem;flex:0 0 auto}
 }
+@keyframes sheet-up{from{transform:translateY(100%)}to{transform:translateY(0)}}
+/* the root crumb renders as a home icon */
 
 /* Loading feedback. helm.js sets [data-h-busy] on <html> for the duration of any
    user-initiated request (click/submit) and clears it when done, it excludes

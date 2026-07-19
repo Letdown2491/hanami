@@ -55,8 +55,8 @@ var sharesPageHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBl
 <div class="finder" h-boost>
   <div class="toolbar">
     <a class="brand" href="/" title="hanami" aria-label="hanami, home">` + brandSVG + `</a>
-    <nav class="crumbs"><a href="/">Home</a><span class="sep">/</span><span class="here">Shared links</span></nav>
-    <div class="tools"><a class="tb-btn" href="/">← Library</a></div>
+    <nav class="crumbs"><span class="here">Shared links</span></nav>
+    <div class="tools">` + acctMenuHTML + `</div>
   </div>
   <div class="split">
     <main class="main">

@@ -77,7 +77,8 @@ func TestFolderDrillDown(t *testing.T) {
 	if !strings.Contains(inside, `class="here">music`) {
 		t.Error("breadcrumb should mark the current folder segment")
 	}
-	if !strings.Contains(inside, `href="/">Home`) {
-		t.Error("breadcrumb should link back Home")
+	// Home is the brand logo now (no "Home" breadcrumb); it must link to root.
+	if !strings.Contains(inside, `class="brand" href="/"`) {
+		t.Error("brand logo should link back home")
 	}
 }

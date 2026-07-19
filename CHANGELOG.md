@@ -4,6 +4,54 @@ All notable changes to hanami are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-07-18
+
+Mobile-native pass: the file manager now feels like an app on a phone, not a
+desktop window shrunk down.
+
+### Added
+- **Help page**: a new task-focused guide reachable from the account menu, in the
+  same two-pane window as Settings (category nav + content). Covers getting
+  started, signing in, files and folders, sharing, private files, storage and
+  backups, peers, relays, and a collapsible troubleshooting FAQ. Renders the same
+  on desktop and mobile.
+- **Member names and an add/edit dialog**: Settings → Members now uses an
+  add/edit dialog (like Peers) instead of a single inline field. Each member can
+  have an optional display name and a storage cap set at the moment you add them,
+  and both are editable later. Backed by a new `name` column, migrated in place on
+  first run.
+- **Account menu on every page**: the avatar dropdown (Shared links, Help,
+  Settings, Sign out) now appears on the Settings, Shared links, and Help pages,
+  not just the library.
+
+### Changed
+- **Settings reorganized**: General and Layout are merged into one **Appearance**
+  pane (the read-only Identity card is gone; your full npub is now click-to-copy
+  from the account menu). Your Blossom servers move out of Storage into their own
+  **Servers** pane, mirroring Relays, and the two endpoint lists sit next to each
+  other in the nav. **Advanced** is renamed **About**, since it's read-only
+  instance info, not adjustable settings.
+- **Mobile-native layout**: on a phone the file manager fills the whole screen
+  (no desktop window frame, and the wallpaper controls are hidden since there's no
+  backdrop to show). Navigation moves into a
+  hamburger-triggered slide-in drawer, a floating action button handles upload,
+  and a ⋯ overflow menu carries the view / sort / new-folder controls. Every modal
+  rises as a bottom sheet. The header and footer are decluttered to fit a narrow
+  screen.
+- **The logo is the home button**: the brand mark links home on both desktop and
+  mobile, and the redundant "Home" breadcrumb is gone.
+- **Decimal (SI) sizes and quotas**: file sizes, usage, and caps now use decimal
+  units (kB / MB / GB / TB, where 1 MB = 1,000,000 bytes), so they match what
+  macOS, Android, and drive labels show. Member and peer quotas are entered in GB,
+  the per-upload blob cap is an even 100 MB, and the request cap is 200 MB. The
+  library footer reads "… MB used here" to make clear it's this server's usage.
+
+### Fixed
+- **Dropdown menus opened past the screen edge on mobile**: the folder and toolbar
+  ⋯ menus now stay within the viewport on both sides.
+- **The account-menu npub was shown full-length** on the Settings, Shared links,
+  and Help pages; it's now shortened to match the library.
+
 ## [0.4.0] - 2026-07-17
 
 ### Added

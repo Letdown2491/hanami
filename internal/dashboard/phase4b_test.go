@@ -34,17 +34,17 @@ func TestMembersQuotaSet(t *testing.T) {
 	sgn, _ := signer.NewLocal(ownerSK)
 	ownerTok := sessions.Adopt(&session.Session{Pubkey: ownerPK, Signer: sgn})
 
-	postForm(d, "/settings/members-quota", ownerTok,
-		url.Values{"pubkey": {memberPK}, "gib": {"2"}}, d.MembersQuota)
-	if got := d.cfg.MemberQuota(memberPK); got != 2<<30 {
-		t.Errorf("quota = %d, want %d", got, int64(2<<30))
+	postForm(d, "/settings/members-edit", ownerTok,
+		url.Values{"pubkey": {memberPK}, "gb": {"2"}}, d.MembersEdit)
+	if got := d.cfg.MemberQuota(memberPK); got != 2_000_000_000 {
+		t.Errorf("quota = %d, want %d", got, int64(2_000_000_000))
 	}
 
 	// A non-owner can't set quotas.
 	memberTok := sessions.Adopt(&session.Session{Pubkey: memberPK})
-	postForm(d, "/settings/members-quota", memberTok,
-		url.Values{"pubkey": {memberPK}, "gib": {"9"}}, d.MembersQuota)
-	if got := d.cfg.MemberQuota(memberPK); got != 2<<30 {
+	postForm(d, "/settings/members-edit", memberTok,
+		url.Values{"pubkey": {memberPK}, "gb": {"9"}}, d.MembersEdit)
+	if got := d.cfg.MemberQuota(memberPK); got != 2_000_000_000 {
 		t.Errorf("non-owner must not change quota; got %d", got)
 	}
 }

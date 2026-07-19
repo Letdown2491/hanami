@@ -4,8 +4,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-
-	"github.com/nbd-wtf/go-nostr/nip19"
 )
 
 type listRow struct {
@@ -51,21 +49,22 @@ type peerRow struct {
 	Pending      bool // no pass reported yet (outbound peers only)
 }
 
-// gibString renders a byte quota as a GiB number for a form input ("" = unlimited).
-func gibString(bytes int64) string {
+// gbString renders a byte quota as a decimal-GB number for a form input
+// (1 GB = 1e9 bytes; "" = unlimited).
+func gbString(bytes int64) string {
 	if bytes <= 0 {
 		return ""
 	}
-	return strconv.FormatFloat(float64(bytes)/(1<<30), 'g', -1, 64)
+	return strconv.FormatFloat(float64(bytes)/1e9, 'g', -1, 64)
 }
 
-// gibBytes parses a GiB form value into bytes (0/blank/negative = unlimited).
-func gibBytes(form string) int64 {
-	gib, _ := strconv.ParseFloat(strings.TrimSpace(form), 64)
-	if gib < 0 {
-		gib = 0
+// gbBytes parses a decimal-GB form value into bytes (0/blank/negative = unlimited).
+func gbBytes(form string) int64 {
+	gb, _ := strconv.ParseFloat(strings.TrimSpace(form), 64)
+	if gb < 0 {
+		gb = 0
 	}
-	return int64(gib * (1 << 30))
+	return int64(gb * 1e9)
 }
 
 func (d *Dashboard) peerRows() []peerRow {
@@ -91,7 +90,10 @@ func (d *Dashboard) peerRows() []peerRow {
 }
 
 type settingsData struct {
-	Npub         string
+	AcctNpub     string // shortened npub for the avatar dropdown
+	AcctNpubFull string // full npub, for the dropdown copy affordance
+	AvatarVer    string // avatar dropdown (shared toolbar chrome)
+	ProfileName  string
 	Mode         string
 	CanWrite     bool
 	IsAdmin      bool // the session is the owner; gates instance-wide controls
@@ -151,12 +153,13 @@ type sortDef struct{ Key, Label string }
 
 // memberRow is one whitelist entry for the owner-only Members pane.
 type memberRow struct {
-	Npub     string // shortened, for display
-	Pubkey   string // hex, for the remove/quota forms
-	Owner    bool
-	Used     string // human-readable bytes owned
-	Quota    string // human-readable quota, or "unlimited"
-	QuotaGiB string // quota in GiB for the form input, "" when unlimited
+	Npub    string // shortened, for display
+	Name    string // owner-assigned label, "" when unset
+	Pubkey  string // hex, for the edit/remove forms
+	Owner   bool
+	Used    string // human-readable bytes owned
+	Quota   string // human-readable quota, or "unlimited"
+	QuotaGB string // quota in decimal GB for the form input, "" when unlimited
 }
 
 // scrubOpt is one background-scrub interval preset in the Storage pane.
@@ -243,7 +246,7 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	npub, _ := nip19.EncodePublicKey(sess.Pubkey)
+	avatarVer, profileName, acctNpub, acctNpubFull := d.acctMenuData(sess)
 	mode := "bunker (full signing)"
 	if usesBrowserSigner(sess) {
 		mode = "browser extension (NIP-07)"
@@ -263,6 +266,7 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 		for _, m := range memberList {
 			row := memberRow{
 				Npub:   shortNpub(m.Npub),
+				Name:   m.Name,
 				Pubkey: m.Pubkey,
 				Owner:  m.Owner,
 				Used:   humanBytes(usage[m.Pubkey]),
@@ -270,7 +274,7 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 			}
 			if m.Quota > 0 {
 				row.Quota = humanBytes(m.Quota)
-				row.QuotaGiB = strconv.FormatFloat(float64(m.Quota)/(1<<30), 'g', -1, 64)
+				row.QuotaGB = gbString(m.Quota)
 			}
 			adminMembers = append(adminMembers, row)
 		}
@@ -291,20 +295,23 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	pane := r.URL.Query().Get("p")
 	switch pane {
-	case "layout", "uploads", "storage", "relays", "advanced", "sharing":
+	case "appearance", "uploads", "storage", "servers", "sharing", "relays", "about":
 		// valid
 	case "members", "peers":
 		if !isAdmin {
-			pane = "general" // members + peers admin is owner-only
+			pane = "appearance" // members + peers admin is owner-only
 		}
 	default:
-		pane = "general"
+		pane = "appearance"
 	}
 	prefs := readPrefs(r)
 
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.settings.Execute(w, settingsData{
-		Npub:         npub,
+		AcctNpub:     acctNpub,
+		AcctNpubFull: acctNpubFull,
+		AvatarVer:    avatarVer,
+		ProfileName:  profileName,
 		Mode:         mode,
 		CanWrite:     sess.CanUpload(),
 		IsAdmin:      isAdmin,

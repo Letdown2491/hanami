@@ -132,6 +132,7 @@ type Dashboard struct {
 	shareDialog       *template.Template
 	shareCreated      *template.Template
 	sharesPage        *template.Template
+	help              *template.Template
 	shareView         *template.Template
 	shareFolderView   *template.Template
 	shareGone         *template.Template
@@ -188,7 +189,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		ingest:            newIngestLimiter(cfg.MaxConcurrentUploads),
 		signIn:            template.Must(template.New("signin").Parse(signInHTML)),
 		library:           template.Must(template.New("library").Funcs(iconFuncs).Parse(libraryHTML + duraMeterDefine)),
-		settings:          template.Must(template.New("settings").Funcs(settingsFuncs).Parse(settingsHTML)),
+		settings:          template.Must(template.New("settings").Funcs(iconFuncs).Funcs(settingsFuncs).Parse(settingsHTML)),
 		transferModal:     template.Must(template.New("transfer").Parse(transferModalHTML)),
 		viewModal:         template.Must(template.New("view").Parse(viewModalHTML)),
 		renameModal:       template.Must(template.New("rename").Parse(renameModalHTML)),
@@ -205,6 +206,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		shareDialog:       template.Must(template.New("sharedlg").Parse(shareDialogHTML)),
 		shareCreated:      template.Must(template.New("sharemade").Parse(shareCreatedHTML)),
 		sharesPage:        template.Must(template.New("shares").Funcs(iconFuncs).Parse(sharesPageHTML)),
+		help:              template.Must(template.New("help").Funcs(iconFuncs).Parse(helpHTML)),
 		shareView:         template.Must(template.New("shareview").Parse(shareViewHTML)),
 		shareFolderView:   template.Must(template.New("sharefolderview").Parse(shareFolderViewHTML)),
 		shareGone:         template.Must(template.New("sharegone").Parse(shareGoneHTML)),
@@ -682,8 +684,8 @@ type fileItem struct {
 }
 
 type libraryData struct {
-	Npub           string
-	NpubFull       string
+	AcctNpub       string
+	AcctNpubFull   string
 	CanUpload      bool
 	CanWrite       bool
 	BrowserSign    bool   // session signs via the NIP-07 browser bridge → run signer.js
@@ -755,6 +757,20 @@ func buildCrumbs(path, view, kind string) []crumb {
 		cr = append(cr, crumb{Label: s, Href: viewHref(view, acc, "", "", kind), Here: i == len(segs)-1})
 	}
 	return cr
+}
+
+// acctMenuData fills the fields the shared avatar dropdown (acctMenuHTML) needs:
+// a cache-busting avatar token, the kind:0 display name, the display-shortened
+// npub, and the full npub (hidden, for the copy affordance). Shared by the
+// library, settings, shares, and help toolbars.
+func (d *Dashboard) acctMenuData(sess *session.Session) (avatarVer, profileName, acctNpub, acctNpubFull string) {
+	prof := d.profileFor(sess)
+	avatarVer = "0"
+	if prof.Picture != "" {
+		avatarVer = shortHash(prof.Picture)
+	}
+	full, _ := nip19.EncodePublicKey(sess.Pubkey)
+	return avatarVer, prof.Name, shortNpub(full), full
 }
 
 // kindAndExt maps a mime type + filename to an icon kind and a short glyph label.
@@ -1701,8 +1717,8 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		peersPollHref = fmt.Sprintf("/peers-poll?v=%d", d.peerStatVersion())
 	}
 	data := libraryData{
-		Npub:           shortNpub(npub),
-		NpubFull:       npub,
+		AcctNpub:       shortNpub(npub),
+		AcctNpubFull:   npub,
 		CanUpload:      sess.CanUpload(),
 		CanWrite:       sess.CanUpload() || d.cfg.IsMember(sess.Pubkey),
 		BrowserSign:    usesBrowserSigner(sess),
@@ -1925,9 +1941,10 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/settings/peers", d.authed(d.EditPeers))
 	mux.HandleFunc("/peers-poll", d.authed(d.PeersPoll))
 	mux.HandleFunc("/peer-modal", d.authed(d.ServePeerModal))
+	mux.HandleFunc("/member-modal", d.authed(d.ServeMemberModal))
 	mux.HandleFunc("/settings/members-add", d.authed(d.MembersAdd))
+	mux.HandleFunc("/settings/members-edit", d.authed(d.MembersEdit))
 	mux.HandleFunc("/settings/members-remove", d.authed(d.MembersRemove))
-	mux.HandleFunc("/settings/members-quota", d.authed(d.MembersQuota))
 	mux.HandleFunc("/app/resync", d.authed(d.Resync))
 	mux.HandleFunc("/app/upload", d.authed(d.Upload))
 	mux.HandleFunc("/app/delete", d.authed(d.Delete))
@@ -1967,6 +1984,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/app/share", d.authed(d.CreateShare))
 	mux.HandleFunc("/app/share-revoke", d.authed(d.RevokeShare))
 	mux.HandleFunc("/shares", d.authed(d.ManageShares))
+	mux.HandleFunc("/help", d.authed(d.ServeHelp))
 	// Public: the recipient of a share link has no session; the id is the capability.
 	mux.HandleFunc("/s/", d.ShareRoute)
 	mux.HandleFunc("/avatar", d.authed(d.Avatar))
@@ -2124,8 +2142,11 @@ func orDash(s string) string {
 	return s
 }
 
+// humanBytes formats a byte count with decimal SI units (kB/MB/GB/…), so the
+// numbers match what macOS, Android, and drive labels show (1 MB = 1e6 bytes),
+// not the binary IEC units. Quota inputs are decimal GB to match.
 func humanBytes(n int64) string {
-	const unit = 1024
+	const unit = 1000
 	if n < unit {
 		return fmt.Sprintf("%d B", n)
 	}
@@ -2134,5 +2155,5 @@ func humanBytes(n int64) string {
 		div *= unit
 		exp++
 	}
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
+	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "kMGTPE"[exp])
 }

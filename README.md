@@ -110,17 +110,17 @@ members = []                         # whitelisted npubs; each gets an isolated 
 allow_public_reads = true
 redundancy_target = 3
 # scrub_interval_min = 180           # background durability scrub default; 0/unset = default, negative = off (owner can change it live in Settings)
-# max_blob_size = 104857600          # per-upload byte cap (default 100 MiB)
+# max_blob_size = 100000000          # per-upload byte cap (default 100 MB)
 # max_concurrent_uploads = 8         # cap on in-flight ingestions (peak memory ≈ this × max_blob_size)
 # restrict_servers_to_public = false # true = reject member server URLs on loopback/LAN/CGNAT (public instances)
 
 # Federation peers (private backup tier; also addable live in Settings → Peers):
-# peer_quota = 10737418240            # global cap (bytes) on what a peer may back up here; 0 = unlimited
+# peer_quota = 10000000000            # global cap (bytes, 10 GB here) on what a peer may back up here; 0 = unlimited
 # [[peers]]
 # url   = "https://backup.example"    # where this instance backs up to (outbound)
 # npub  = "npub1peernodekey…"         # the peer's node key, whose backups we accept (inbound)
 # name  = "Backup box"                # optional label
-# quota = 5368709120                  # optional per-peer inbound cap (bytes); overrides peer_quota
+# quota = 5000000000                  # optional per-peer inbound cap (bytes, 5 GB here); overrides peer_quota
 ```
 
 - **`owner_npub`**: the instance admin. Always a member, and the only key that can

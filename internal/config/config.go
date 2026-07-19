@@ -68,7 +68,7 @@ func Load(path string) (*Config, error) {
 		cfg.RedundancyTarget = 3
 	}
 	if cfg.MaxBlobSize <= 0 {
-		cfg.MaxBlobSize = 100 << 20 // 100 MiB
+		cfg.MaxBlobSize = 100_000_000 // 100 MB (decimal, matches the UI)
 	}
 	if cfg.MaxConcurrentUploads <= 0 {
 		cfg.MaxConcurrentUploads = 8
@@ -230,13 +230,26 @@ func (c *Config) MemberCount() int {
 	return c.members.Count()
 }
 
-// AddMember whitelists an npub (owner admin action).
-func (c *Config) AddMember(npub string) error {
+// AddMember whitelists an npub with an optional display name and returns the new
+// member's hex pubkey, so the caller can apply a starting quota without
+// re-decoding the npub.
+func (c *Config) AddMember(npub, name string) (string, error) {
 	if c.members == nil {
-		return fmt.Errorf("membership store unavailable")
+		return "", fmt.Errorf("membership store unavailable")
 	}
-	_, err := c.members.Add(npub)
-	return err
+	m, err := c.members.Add(npub, name)
+	if err != nil {
+		return "", err
+	}
+	return m.Pubkey, nil
+}
+
+// SetMemberName sets a member's display label ("" clears it).
+func (c *Config) SetMemberName(pubkey, name string) error {
+	if c.members == nil {
+		return nil
+	}
+	return c.members.SetName(pubkey, name)
 }
 
 // RemoveMember drops a member by pubkey (owner admin action); the owner can't be removed.

@@ -59,7 +59,7 @@ func TestSetQuotaPersists(t *testing.T) {
 		t.Fatal(err)
 	}
 	addPK, addNpub := newNpub(t)
-	if _, err := s.Add(addNpub); err != nil {
+	if _, err := s.Add(addNpub, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -100,6 +100,56 @@ func TestSetQuotaPersists(t *testing.T) {
 	}
 }
 
+func TestNamePersists(t *testing.T) {
+	ownerPK, ownerNpub := newNpub(t)
+	path := filepath.Join(t.TempDir(), "members.db")
+	s, err := members.Open(path, ownerNpub, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = ownerPK
+	addPK, addNpub := newNpub(t)
+
+	// Name given at add-time is stored (and trimmed).
+	if _, err := s.Add(addNpub, "  Alice  "); err != nil {
+		t.Fatal(err)
+	}
+	byName := func(store *members.Store, pk string) string {
+		for _, m := range store.List() {
+			if m.Pubkey == pk {
+				return m.Name
+			}
+		}
+		return "<missing>"
+	}
+	if got := byName(s, addPK); got != "Alice" {
+		t.Errorf("name at add = %q, want %q", got, "Alice")
+	}
+
+	// SetName updates it, and it survives a reopen (exercises the name column).
+	if err := s.SetName(addPK, "Bob"); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := members.Open(path, ownerNpub, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := byName(s2, addPK); got != "Bob" {
+		t.Errorf("name after reopen = %q, want %q", got, "Bob")
+	}
+
+	// Clearing works; unknown pubkey is a no-op (no panic).
+	if err := s2.SetName(addPK, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := byName(s2, addPK); got != "" {
+		t.Errorf("cleared name = %q, want empty", got)
+	}
+	if err := s2.SetName("deadbeef", "x"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAddRemoveOwnerProtected(t *testing.T) {
 	ownerPK, ownerNpub := newNpub(t)
 	path := filepath.Join(t.TempDir(), "members.db")
@@ -109,16 +159,16 @@ func TestAddRemoveOwnerProtected(t *testing.T) {
 	}
 
 	addPK, addNpub := newNpub(t)
-	if _, err := s.Add(addNpub); err != nil {
+	if _, err := s.Add(addNpub, ""); err != nil {
 		t.Fatal(err)
 	}
 	if !s.IsMember(addPK) {
 		t.Fatal("added npub should be a member")
 	}
-	if _, err := s.Add(addNpub); err == nil {
+	if _, err := s.Add(addNpub, ""); err == nil {
 		t.Error("adding a duplicate should error")
 	}
-	if _, err := s.Add("not-an-npub"); err == nil {
+	if _, err := s.Add("not-an-npub", ""); err == nil {
 		t.Error("a malformed npub should error")
 	}
 

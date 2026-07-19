@@ -15,7 +15,7 @@ import (
 	"hanami/internal/privatelist"
 )
 
-const maxUpload = 200 << 20 // 200 MiB
+const maxUpload = 200_000_000 // 200 MB (decimal, matches the UI)
 
 // localTarget is the checkbox value standing for the built-in "This server" store.
 const localTarget = "__local__"

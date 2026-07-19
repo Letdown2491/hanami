@@ -43,7 +43,7 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.RedundancyTarget != 3 {
 		t.Errorf("redundancy default = %d, want 3", cfg.RedundancyTarget)
 	}
-	if cfg.MaxBlobSize != 100<<20 {
+	if cfg.MaxBlobSize != 100_000_000 {
 		t.Errorf("max_blob_size default = %d", cfg.MaxBlobSize)
 	}
 	if cfg.MaxConcurrentUploads != 8 {
@@ -90,7 +90,7 @@ func TestLoadClampsNegatives(t *testing.T) {
 	if cfg.RedundancyTarget != 3 {
 		t.Errorf("redundancy clamp = %d, want 3", cfg.RedundancyTarget)
 	}
-	if cfg.MaxBlobSize != 100<<20 {
+	if cfg.MaxBlobSize != 100_000_000 {
 		t.Errorf("blob-size clamp = %d", cfg.MaxBlobSize)
 	}
 	if cfg.MaxConcurrentUploads != 8 {

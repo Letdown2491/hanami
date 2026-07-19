@@ -51,6 +51,15 @@
     }
   });
 
+  // Mobile nav drawer: tapping a link inside the drawer closes it (the checkbox
+  // that drives the slide-in). Delegated so it survives sidebar re-renders.
+  document.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('.sidebar a')) {
+      var t = document.getElementById('nav-open');
+      if (t) t.checked = false;
+    }
+  });
+
   // Sidebar section fold/unfold. Delegated on document so it survives the
   // sidebar being re-rendered on navigation. The class toggle is instant; we
   // mirror the collapsed set into the (non-HttpOnly) hanami_sb cookie so the
