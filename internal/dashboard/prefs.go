@@ -3,6 +3,7 @@ package dashboard
 import (
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -17,6 +18,7 @@ type uiPrefs struct {
 	GridThumbs bool   // show image thumbnails in icon view
 	ListThumbs bool   // show image thumbnails in list view
 	StripMeta  bool   // strip EXIF/metadata from JPEGs on upload
+	ResizeMax  int    // downscale images past this long-edge (px) on upload; 0 = off
 	Wallpaper  string // sha256 of the image shown as the desktop behind the window ("" = none)
 	ShareMode  string // default share recipient mode: anyone | npub
 	ShareExp   string // default share expiry preset: 1h | 1d | 7d | 30d | never
@@ -55,6 +57,19 @@ var sortMeta = []struct{ Key, Label string }{
 	{"recent", "Recent"},
 	{"size", "Size"},
 	{"copies", "Copies"},
+}
+
+// resizeOptions are the selectable max long-edge caps (px) for resize-on-upload;
+// 0 (Off) is always valid too. 2560 is the recommended default cap.
+var resizeOptions = []int{2048, 2560, 4096}
+
+func validResize(n int) bool {
+	for _, o := range resizeOptions {
+		if o == n {
+			return true
+		}
+	}
+	return false
 }
 
 func validSort(s string) bool {
@@ -105,6 +120,9 @@ func readPrefs(r *http.Request) uiPrefs {
 		if v.Get("strip") == "0" {
 			p.StripMeta = false
 		}
+		if n, err := strconv.Atoi(v.Get("resize")); err == nil && validResize(n) {
+			p.ResizeMax = n
+		}
 		if s := v.Get("wp"); isSHA256(s) {
 			p.Wallpaper = s
 		}
@@ -122,6 +140,9 @@ func boolBit(b bool) string {
 func writePrefs(w http.ResponseWriter, p uiPrefs) {
 	v := url.Values{"view": {p.View}, "sort": {p.Sort}, "dir": {p.Dir},
 		"gthumb": {boolBit(p.GridThumbs)}, "lthumb": {boolBit(p.ListThumbs)}, "strip": {boolBit(p.StripMeta)}}
+	if p.ResizeMax > 0 {
+		v.Set("resize", strconv.Itoa(p.ResizeMax))
+	}
 	if p.Wallpaper != "" {
 		v.Set("wp", p.Wallpaper)
 	}
@@ -181,7 +202,7 @@ func (d *Dashboard) SetShareDefaults(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/settings?p=sharing", http.StatusSeeOther)
 }
 
-// SetUploads saves upload-processing defaults (metadata stripping).
+// SetUploads saves upload-processing defaults (metadata stripping, resizing).
 func (d *Dashboard) SetUploads(w http.ResponseWriter, r *http.Request) {
 	if d.sessions.ForRequest(r) == nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -190,6 +211,11 @@ func (d *Dashboard) SetUploads(w http.ResponseWriter, r *http.Request) {
 	p := readPrefs(r)
 	if v := r.PostFormValue("strip"); v == "0" || v == "1" {
 		p.StripMeta = v == "1"
+	}
+	if v := r.PostFormValue("resize"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && (n == 0 || validResize(n)) {
+			p.ResizeMax = n
+		}
 	}
 	writePrefs(w, p)
 	http.Redirect(w, r, "/settings?p=uploads", http.StatusSeeOther)

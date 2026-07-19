@@ -1,0 +1,13 @@
+# Backup-only hanami over FIPS. Headless: no user signs in; it just accepts the
+# primary's peer backups (authorized by node key) and stores them. Copy to
+# config.toml and set the primary's node key below.
+listen_addr = "[::]:8787"          # bind the mesh (fips0 fd00:: address)
+data_dir    = "/data"
+service_url = "http://127.0.0.1:8787"
+members     = []
+allow_public_reads = true
+scrub_interval_min = 0
+
+# Accept the primary deployment's backups (inbound). Its node key == its FIPS npub.
+[[peers]]
+npub = "npub1yourprimarynodekey…"

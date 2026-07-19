@@ -145,6 +145,8 @@ type settingsData struct {
 	PrefGridThumbs bool
 	PrefListThumbs bool
 	PrefStripMeta  bool
+	PrefResizeMax  int
+	ResizeOptions  []int
 	WallpaperSha   string // current desktop wallpaper ("" = none)
 	SortMeta       []sortDef
 }
@@ -359,6 +361,8 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 		PrefGridThumbs: prefs.GridThumbs,
 		PrefListThumbs: prefs.ListThumbs,
 		PrefStripMeta:  prefs.StripMeta,
+		PrefResizeMax:  prefs.ResizeMax,
+		ResizeOptions:  resizeOptions,
 		WallpaperSha:   prefs.Wallpaper,
 		SortMeta:       sortDefs(),
 	})

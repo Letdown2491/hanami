@@ -200,12 +200,7 @@ func (d *Dashboard) repathSubtree(ctx context.Context, sess *session.Session, fo
 			// its members. NewFolderEvent's name is deriveName(np), which for the
 			// renamed root is exactly rootNewName. There is no old address to delete.
 			ev = folders.NewFolderEvent(np)
-			for _, file := range f.Files {
-				folders.AddMember(&ev.Tags, file.SHA, file.Name)
-			}
-			for _, sha := range f.SHAs {
-				folders.AddMember(&ev.Tags, sha, "")
-			}
+			addMembers(&ev.Tags, f)
 		} else {
 			olds = append(olds, old{id: f.Identifier, addr: f.Address(sess.Pubkey)})
 		}

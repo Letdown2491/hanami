@@ -241,6 +241,16 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
             <div class="srow-ctl">{{template "onoff" dict "Action" "/settings/uploads" "Name" "strip" "On" .PrefStripMeta}}</div>
           </div>
         </div>
+        <div class="scard">
+          <div class="scard-h">Images</div>
+          <div class="srow">
+            <div class="srow-main"><div class="srow-label">Resize large images</div><div class="srow-desc">Downscale images past this on their longest edge and re-encode (JPEG/PNG) to save space. Off keeps originals untouched.</div></div>
+            <div class="srow-ctl"><form method="post" action="/settings/uploads" h-boost="false"><select class="sselect" name="resize" data-autosubmit aria-label="Resize large images">
+              <option value="0"{{if eq .PrefResizeMax 0}} selected{{end}}>Off</option>
+              {{range .ResizeOptions}}<option value="{{.}}"{{if eq . $.PrefResizeMax}} selected{{end}}>{{.}} px</option>{{end}}
+            </select></form></div>
+          </div>
+        </div>
 
       {{else if eq .Pane "sharing"}}
         <h2 class="pane-title">Sharing</h2>
@@ -345,6 +355,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
         <div class="scard">
           <div class="scard-h">This instance's node key <span class="aside">give this to a peer so it accepts your backups</span></div>
           <div class="keyrow"><code id="peerkey" class="keyval">{{.InstanceNpub}}</code><button class="sbtn" type="button" data-copy="#peerkey">Copy</button></div>
+          <div class="scard-foot">Over a <b>FIPS</b> mesh, this instance's address is <code id="fipsaddr">{{.InstanceNpub}}.fips</code> — a peer adds it with URL <code>http://{{.InstanceNpub}}.fips:8443</code>. <code>.fips</code> hosts are auto-allowed, no <code>allowed_hosts</code> entry needed.</div>
         </div>
         <div class="scard">
           <div class="scard-h">Peers <span class="n">{{len .PeerRows}}</span></div>

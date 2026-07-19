@@ -74,6 +74,9 @@ func TestHostAllowed(t *testing.T) {
 		{"evil.example:8787", false}, // rebinding attempt
 		{"[::1]:8787", true},         // IPv6 loopback literal
 		{"", false},                  // missing host
+		{"npub1abc.fips:8443", true}, // FIPS mesh name, auto-allowed
+		{"npub1abc.fips", true},      // FIPS mesh name, no port
+		{"evil.fips.example", false}, // not a real .fips suffix
 	}
 	for _, c := range cases {
 		if got := hostAllowed(c.host, allowed); got != c.want {

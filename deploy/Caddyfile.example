@@ -31,7 +31,7 @@ files.example.com {
 	# TLS is automatic (Let's Encrypt / ZeroSSL). Nothing to configure.
 
 	# Blob uploads can be large; cap generously. hanami's wire limit is
-	# max_blob_size (default 100 MiB); the dashboard accepts up to 200 MiB.
+	# max_blob_size (default 100 MB); the dashboard accepts up to 200 MB.
 	# Lower this if you don't want to accept big blobs at the edge.
 	request_body {
 		max_size 210MB

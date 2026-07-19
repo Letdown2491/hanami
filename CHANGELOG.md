@@ -4,6 +4,40 @@ All notable changes to hanami are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-07-18
+
+### Fixed
+- **Peer backups over a private/ULA transport (e.g. FIPS `.fips`) were blocked on
+  hardened instances.** With `restrict_servers_to_public = true`, the anti-SSRF
+  guard (which exists for member-supplied server URLs) also blocked outbound peer
+  replication to a peer on an `fd00::/8` mesh address, logging it "unreachable".
+  Configured peers are operator-trusted, so peer replication now uses an
+  always-relaxed client and is exempt from that policy — a public instance can
+  back up to a FIPS peer without dropping `restrict_servers_to_public`.
+
+### Added
+- **Resize large images on upload**: an optional cap in Settings → Uploads
+  (Off / 2048 / 2560 / 4096 px) downscales any image past that on its longest
+  edge and re-encodes it (JPEG at quality 85, PNG stays PNG) so the stored blob
+  is smaller. Runs before hashing and before the public/private split, so private
+  files are resized in plaintext and then encrypted. JPEG/PNG only — GIF, WebP,
+  and images already within the cap pass through untouched, and it never inflates
+  a file.
+- **Merge folders**: a "Merge into…" action in a folder's menu dissolves it into
+  another folder — its files land in the destination and its subfolders map onto
+  the destination's same-named subfolders (unioning members, deduped by hash),
+  recursively; the source folder is then removed. Non-destructive: it only edits
+  Nostr folder lists (hash references), never your blobs or private files.
+- **FIPS-friendly federation**: `.fips` mesh hostnames are auto-allowed by the
+  host guard, so a peer reachable over a FIPS transport needs no `allowed_hosts`
+  entry (safe: `.fips` names resolve only via the local FIPS resolver, never
+  public DNS, so they're not a rebinding vector). The node-key file
+  (`<data_dir>/instance_key`) now accepts a bech32 `nsec1…` as well as raw hex, so
+  one identity can drive both hanami and a FIPS sidecar. Settings → Peers shows
+  the instance's `<npub>.fips` address, and `deploy/fips-sidecar/` ships an
+  experimental docker-compose sidecar (the FIPS daemon reads hanami's node key,
+  so there's no secret to copy). Documented in the README.
+
 ## [0.5.0] - 2026-07-18
 
 Mobile-native pass: the file manager now feels like an app on a phone, not a

@@ -141,6 +141,12 @@ redundancy_target = 3
   peer whitelists to accept your backups. A peer's inbound backups can be capped:
   `peer_quota` sets a global default (bytes; 0 = unlimited) and a per-peer `quota`
   overrides it (also editable in Settings → Peers).
+  - The node key itself lives in **`<data_dir>/instance_key`** (0600),
+    auto-generated on first launch. To use a specific identity instead, write it
+    there before first launch as either raw hex or a bech32 `nsec1…`. The same
+    key can drive a FIPS mesh transport (`FIPS_NSEC`); hanami accepts any peer
+    URL, including a `<npub>.fips` host (those are auto-allowed, no
+    `allowed_hosts` entry needed).
 - **`scrub_interval_min`**: how often the background durability scrub HEAD-verifies
   placement and tops up under-replicated files (keeps the "synced" counts fresh
   without a manual repair). `0`/unset uses a sensible default; a negative value
@@ -150,6 +156,41 @@ redundancy_target = 3
   behind a TLS-terminating reverse proxy, see
   [deploy/PUBLIC-DEPLOYMENT.md](deploy/PUBLIC-DEPLOYMENT.md). Otherwise bind to
   loopback and reach it over Tailscale/Tor.
+
+## Reaching a peer over FIPS (optional)
+
+A peer needs a URL you can reach. If both instances are behind NAT with no
+public address, [FIPS](https://fips.network) (a separate mesh daemon, never
+bundled) can give each a stable `<npub>.fips` address to back up over. hanami
+just speaks HTTP to that hostname; FIPS does the routing at the OS layer.
+
+The trick is that **one identity drives both**: hanami's node key is the FIPS
+node identity, so `<npub>.fips` is the same npub your peers already authorize.
+On each box:
+
+1. **Install FIPS** ([github.com/jmcorgan/fips](https://github.com/jmcorgan/fips))
+   and point it at hanami's key. FIPS's `node.identity.nsec` config field accepts
+   raw hex and always overrides its auto-generated `fips.key`, and hanami's key is
+   hex — so in `/etc/fips/fips.yaml`:
+
+   ```yaml
+   node:
+     identity:
+       nsec: "<paste the contents of your hanami data_dir/instance_key>"
+   ```
+
+   `chmod 600 /etc/fips/fips.yaml` (it now holds a secret) and restart FIPS.
+   Confirm `fipsctl show status | jq .npub` matches the node key shown in
+   Settings → Peers.
+2. **Bind hanami to the mesh**: `listen_addr = "[::]:8443"`. `.fips` hosts are
+   auto-allowed, so no `allowed_hosts` entry is needed.
+3. **Add the peer** in Settings → Peers with URL `http://<their-npub>.fips:8443`
+   and authorize its node key — the normal peer flow, just over a `.fips` URL.
+   FIPS handles discovery (a Nostr relay for internet peers, or mDNS on a LAN).
+
+A containerized sidecar starter (identity injected from hanami's key file) is in
+[deploy/fips-sidecar/](deploy/fips-sidecar/) — experimental, verify against your
+FIPS release.
 
 ## Layout
 

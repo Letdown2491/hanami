@@ -112,11 +112,17 @@ func Load(path string) (*Config, error) {
 }
 
 // loadInstanceKey loads, or on first run generates and persists, hanami's own
-// node keypair. Stored as a hex secret key, 0600, in the data dir.
+// node keypair. Written as a hex secret key (0600, in the data dir); a
+// hand-supplied key may be either hex or a bech32 nsec, so pasting an nsec in
+// (e.g. to reuse an identity as the node key, or for FIPS) just works.
 func loadInstanceKey(dir string) (*signer.LocalSigner, error) {
 	path := filepath.Join(dir, "instance_key")
 	if b, err := os.ReadFile(path); err == nil {
-		return signer.NewLocal(strings.TrimSpace(string(b)))
+		hexKey, err := normalizeSecKey(string(b))
+		if err != nil {
+			return nil, fmt.Errorf("instance_key: %w", err)
+		}
+		return signer.NewLocal(hexKey)
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
@@ -128,6 +134,21 @@ func loadInstanceKey(dir string) (*signer.LocalSigner, error) {
 		return nil, err
 	}
 	return signer.NewLocal(sk)
+}
+
+// normalizeSecKey accepts a secret key as raw hex or a bech32 nsec and returns
+// the hex form, so an operator can drop either into data/instance_key.
+func normalizeSecKey(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "nsec1") {
+		prefix, val, err := nip19.Decode(s)
+		if err != nil || prefix != "nsec" {
+			return "", fmt.Errorf("not a valid nsec")
+		}
+		hexKey, _ := val.(string)
+		return hexKey, nil
+	}
+	return s, nil
 }
 
 // PeerStore returns the mutable, persisted federation-peer list.

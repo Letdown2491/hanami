@@ -246,7 +246,7 @@ func (d *Dashboard) replicateToPeersOnce(ctx context.Context, s signer.Signer) {
 // (the peer responded, e.g. it hasn't authorized our node key yet); only a
 // transport failure reads as unreachable.
 func (d *Dashboard) peerHave(ctx context.Context, s signer.Signer, peer, node string) (map[string]bool, bool) {
-	descs, err := blossom.ListServer(ctx, peer, node, s)
+	descs, err := blossom.ListServer(ctx, peer, node, s, blossom.PeerClient())
 	if err != nil {
 		return map[string]bool{}, httpResponded(err)
 	}
@@ -270,7 +270,7 @@ func httpResponded(err error) bool {
 // reachable = true if the peer answered at all (even to refuse). Signed with the
 // node key s.
 func (d *Dashboard) replicateToPeer(ctx context.Context, s signer.Signer, peer, sha, typ string) (copied, reachable bool, err error) {
-	present, _, herr := blossom.HasBlob(ctx, peer, sha)
+	present, _, herr := blossom.HasBlob(ctx, peer, sha, blossom.PeerClient())
 	if herr == nil {
 		reachable = true
 		if present {
@@ -288,7 +288,7 @@ func (d *Dashboard) replicateToPeer(ctx context.Context, s signer.Signer, peer, 
 	if typ == "" {
 		typ = sniffType(data)
 	}
-	if _, uerr := blossom.Upload(ctx, peer, data, typ, s); uerr != nil {
+	if _, uerr := blossom.Upload(ctx, peer, data, typ, s, blossom.PeerClient()); uerr != nil {
 		if httpResponded(uerr) {
 			reachable = true
 		}

@@ -162,6 +162,16 @@ var helpHTML = htmlHead(styleCSS+finderCSS+settingsCSS+helpCSS) + wallpaperStyle
           <div class="hrow"><span class="hlead">Add a peer</span><p>In <b>Settings → Peers</b>, give the peer's URL (where you back up to) and/or its node key (whose backups you accept). Hand your own node key to a peer so it will accept yours.</p></div>
           <div class="scard-note">Peers back up in the background on their own. You can set a per-peer or global storage cap so no peer fills your disk.</div>
         </div>
+        <div class="scard">
+          <div class="scard-h">Reaching a peer behind NAT <span class="aside">FIPS</span></div>
+          <div class="hrow"><p>A peer needs a URL you can reach. If both instances are behind NAT with no public address, an optional mesh transport called <b>FIPS</b> can give each a stable <code>&lt;npub&gt;.fips</code> address to back up over. It's a separate daemon, never bundled into hanami.</p></div>
+          <div class="hrow"><span class="hlead">Set it up</span><ol class="hsteps">
+            <li>Install FIPS on each box and point it at hanami's node key — its <code>node.identity.nsec</code> config accepts hanami's key (hex), so <code>&lt;npub&gt;.fips</code> becomes the same node key shown in Settings → Peers.</li>
+            <li>Set hanami's <code>listen_addr</code> to <code>[::]:8443</code> so it binds the mesh. <code>.fips</code> hosts are auto-allowed — no <code>allowed_hosts</code> entry needed.</li>
+            <li>Add the peer here with URL <code>http://&lt;their-npub&gt;.fips:8443</code> and authorize its node key, the normal flow over a <code>.fips</code> URL.</li>
+          </ol></div>
+          <div class="scard-note">FIPS is optional: a peer with any reachable URL (public, Tailscale, LAN, .onion) doesn't need it. Full walkthrough in the project README.</div>
+        </div>
 
       {{else if eq .Pane "relays"}}
         <h2 class="pane-title">Relays</h2>

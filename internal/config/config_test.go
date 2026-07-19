@@ -9,6 +9,26 @@ import (
 	"github.com/nbd-wtf/go-nostr/nip19"
 )
 
+func TestNormalizeSecKey(t *testing.T) {
+	sk := nostr.GeneratePrivateKey() // 64-char hex
+	nsec, err := nip19.EncodePrivateKey(sk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An nsec (even padded with whitespace) normalizes to its hex form.
+	if got, err := normalizeSecKey("  " + nsec + "\n"); err != nil || got != sk {
+		t.Errorf("nsec → %q, %v; want %q", got, err, sk)
+	}
+	// Raw hex passes through unchanged.
+	if got, err := normalizeSecKey(sk); err != nil || got != sk {
+		t.Errorf("hex passthrough → %q, %v; want %q", got, err, sk)
+	}
+	// A malformed nsec is a clear error, not a silent bad key.
+	if _, err := normalizeSecKey("nsec1notreal"); err == nil {
+		t.Error("invalid nsec should error")
+	}
+}
+
 // writeCfg writes a config.toml (with a fresh data_dir) and returns its path.
 func writeCfg(t *testing.T, body string) string {
 	t.Helper()

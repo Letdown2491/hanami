@@ -57,6 +57,26 @@ func SetServerPolicy(allowPrivate bool) {
 	guardedClient = netguard.NewServerClient(0, allowPrivate)
 }
 
+// peerClient reaches CONFIGURED federation peers. A peer URL is operator-supplied
+// trusted config (config.toml or the owner-only Peers pane), NOT a member-supplied
+// server URL, so it is exempt from the anti-SSRF policy: this is what lets a
+// hardened public instance (restrict_servers_to_public) back up to a peer on a
+// private/ULA address — e.g. a FIPS `<npub>.fips` host (fd00::/8). Stays relaxed
+// regardless of SetServerPolicy.
+var peerClient = netguard.NewServerClient(0, true)
+
+// PeerClient is the always-relaxed client for reaching a configured peer. Pass it
+// to ListServer/HasBlob/Upload on the peer-replication path.
+func PeerClient() *http.Client { return peerClient }
+
+// pickClient returns a caller-supplied client, else the SSRF-guarded default.
+func pickClient(client []*http.Client) *http.Client {
+	if len(client) > 0 && client[0] != nil {
+		return client[0]
+	}
+	return guardedClient
+}
+
 // BlobDescriptor is a blob's metadata as returned by /list and /upload.
 type BlobDescriptor struct {
 	SHA256   string `json:"sha256"`
@@ -104,7 +124,7 @@ func reason(res *http.Response) string {
 // reliable placement primitive, and the authoritative set of a user's blobs is
 // their own nostr events, not any server's /list. This stays as a best-effort
 // accelerator.
-func ListServer(ctx context.Context, server, pubkey string, s signer.Signer) ([]BlobDescriptor, error) {
+func ListServer(ctx context.Context, server, pubkey string, s signer.Signer, client ...*http.Client) ([]BlobDescriptor, error) {
 	base := trimBase(server)
 	authHeader := ""
 	if s != nil {
@@ -121,7 +141,7 @@ func ListServer(ctx context.Context, server, pubkey string, s signer.Signer) ([]
 	seen := map[string]bool{}
 	cursor := ""
 	for page := 0; page < maxListPages; page++ {
-		batch, err := listPage(ctx, base, pubkey, cursor, authHeader)
+		batch, err := listPage(ctx, base, pubkey, cursor, authHeader, client...)
 		if err != nil {
 			if page == 0 {
 				return nil, err // the first page failing is a real error
@@ -156,7 +176,7 @@ func ListServer(ctx context.Context, server, pubkey string, s signer.Signer) ([]
 // once by ListServer and reused across pages. Deliberately sends NO limit: some
 // servers return FEWER results when a limit is present than for the bare /list,
 // so the cursor alone drives pagination.
-func listPage(ctx context.Context, base, pubkey, cursor, authHeader string) ([]BlobDescriptor, error) {
+func listPage(ctx context.Context, base, pubkey, cursor, authHeader string, client ...*http.Client) ([]BlobDescriptor, error) {
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
 	target := base + "/list/" + pubkey
@@ -171,7 +191,7 @@ func listPage(ctx context.Context, base, pubkey, cursor, authHeader string) ([]B
 	if authHeader != "" {
 		req.Header.Set("authorization", authHeader)
 	}
-	res, err := guardedClient.Do(req)
+	res, err := pickClient(client).Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -196,14 +216,14 @@ func listPage(ctx context.Context, base, pubkey, cursor, authHeader string) ([]B
 // The three outcomes are distinct on purpose: (present, _, nil) it's there;
 // (false, _, nil) the server answered and does NOT have it (a real gap); and
 // (false, _, err) the server was unreachable (unknown, do not treat as a gap).
-func HasBlob(ctx context.Context, server, sha256 string) (present bool, sunset time.Time, err error) {
+func HasBlob(ctx context.Context, server, sha256 string, client ...*http.Client) (present bool, sunset time.Time, err error) {
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, trimBase(server)+"/"+sha256, nil)
 	if err != nil {
 		return false, time.Time{}, err
 	}
-	res, err := guardedClient.Do(req)
+	res, err := pickClient(client).Do(req)
 	if err != nil {
 		return false, time.Time{}, err
 	}
@@ -230,7 +250,7 @@ func HasBlob(ctx context.Context, server, sha256 string) (present bool, sunset t
 // blob (413). It's advisory: only a definitive content rejection (413/415) blocks
 // the upload; an unimplemented endpoint, an auth/other status, or any transport
 // error falls through to the authoritative PUT. Returns a reason when it blocks.
-func uploadRejected(ctx context.Context, base, sha string, size int, contentType string, s signer.Signer) (string, bool) {
+func uploadRejected(ctx context.Context, base, sha string, size int, contentType string, s signer.Signer, client ...*http.Client) (string, bool) {
 	hctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(hctx, http.MethodHead, base+"/upload", nil)
@@ -247,7 +267,7 @@ func uploadRejected(ctx context.Context, base, sha string, size int, contentType
 	if auth, err := AuthHeader(hctx, s, "upload", base, sha); err == nil {
 		req.Header.Set("authorization", auth)
 	}
-	res, err := guardedClient.Do(req)
+	res, err := pickClient(client).Do(req)
 	if err != nil {
 		return "", false // unreachable/timeout: let the PUT decide
 	}
@@ -262,7 +282,7 @@ func uploadRejected(ctx context.Context, base, sha string, size int, contentType
 
 // Upload PUTs bytes to a server with a BUD-11 upload token (BUD-02). Ports
 // upload.ts. Returns the server's descriptor.
-func Upload(ctx context.Context, server string, body []byte, contentType string, s signer.Signer) (BlobDescriptor, error) {
+func Upload(ctx context.Context, server string, body []byte, contentType string, s signer.Signer, client ...*http.Client) (BlobDescriptor, error) {
 	ctx, cancel := context.WithTimeout(ctx, uploadTimeout)
 	defer cancel()
 	base := trimBase(server)
@@ -271,7 +291,7 @@ func Upload(ctx context.Context, server string, body []byte, contentType string,
 	if ct == "" {
 		ct = "application/octet-stream"
 	}
-	if why, rejected := uploadRejected(ctx, base, sha, len(body), ct, s); rejected {
+	if why, rejected := uploadRejected(ctx, base, sha, len(body), ct, s, client...); rejected {
 		return BlobDescriptor{}, fmt.Errorf("server won't accept this blob: %s", why)
 	}
 	auth, err := AuthHeader(ctx, s, "upload", base, sha)
@@ -287,7 +307,7 @@ func Upload(ctx context.Context, server string, body []byte, contentType string,
 		contentType = "application/octet-stream"
 	}
 	req.Header.Set("content-type", contentType)
-	res, err := guardedClient.Do(req)
+	res, err := pickClient(client).Do(req)
 	if err != nil {
 		return BlobDescriptor{}, err
 	}

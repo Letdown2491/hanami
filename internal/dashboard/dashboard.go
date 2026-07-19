@@ -121,6 +121,7 @@ type Dashboard struct {
 	renameModal       *template.Template
 	moveModal         *template.Template
 	moveFolderModal   *template.Template
+	mergeFolderModal  *template.Template
 	renameFolderModal *template.Template
 	uploadModal       *template.Template
 	newFolder         *template.Template
@@ -195,6 +196,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		renameModal:       template.Must(template.New("rename").Parse(renameModalHTML)),
 		moveModal:         template.Must(template.New("move").Parse(moveModalHTML)),
 		moveFolderModal:   template.Must(template.New("movefolder").Parse(moveFolderModalHTML)),
+		mergeFolderModal:  template.Must(template.New("mergefolder").Parse(mergeFolderModalHTML)),
 		renameFolderModal: template.Must(template.New("renamefolder").Parse(renameFolderModalHTML)),
 		uploadModal:       template.Must(template.New("upload").Funcs(iconFuncs).Parse(uploadModalHTML)),
 		newFolder:         template.Must(template.New("newfolder").Parse(newFolderModalHTML)),
@@ -672,6 +674,7 @@ type fileItem struct {
 	FolderID         string // folder d-tag identifier (for delete); folders only
 	NewSubHref       string // /folder/new?path=<this folder>… ; folders only
 	MoveFolderHref   string // /folder/move?path=<this folder>… ; folders only
+	MergeFolderHref  string // /folder/merge?path=<this folder>… ; folders only
 	RenameFolderHref string // /folder/rename?path=<this folder>… ; folders only
 	DownloadZipHref  string // /app/folder-zip?path=<this folder> ; folders with public files only
 	ShareFolderHref  string // /folder/share?path=<this folder> ; folders, sharing on + policy allows
@@ -1383,6 +1386,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 				FolderID:         f.Identifier,
 				NewSubHref:       opHref("/folder/new", "", f.Path, backURI),
 				MoveFolderHref:   opHref("/folder/move", "", f.Path, backURI),
+				MergeFolderHref:  opHref("/folder/merge", "", f.Path, backURI),
 				RenameFolderHref: opHref("/folder/rename", "", f.Path, backURI),
 				DownloadZipHref:  folderZipHref(f),
 				ShareFolderHref:  d.folderShareHref(fp, f, canWrite),
@@ -1956,6 +1960,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/app/folder-new", d.authed(d.NewFolderApply))
 	mux.HandleFunc("/app/folder-delete", d.authed(d.DeleteFolder))
 	mux.HandleFunc("/app/folder-move", d.authed(d.MoveFolderApply))
+	mux.HandleFunc("/app/folder-merge", d.authed(d.MergeFolderApply))
 	mux.HandleFunc("/app/folder-rename", d.authed(d.RenameFolderApply))
 	mux.HandleFunc("/app/folder-zip", d.authed(d.FolderZip))
 	mux.HandleFunc("/rename", d.authed(d.Rename))
@@ -1964,6 +1969,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/textview", d.authed(d.TextView))
 	mux.HandleFunc("/folder/new", d.authed(d.NewFolder))
 	mux.HandleFunc("/folder/move", d.authed(d.MoveFolder))
+	mux.HandleFunc("/folder/merge", d.authed(d.MergeFolder))
 	mux.HandleFunc("/folder/rename", d.authed(d.RenameFolder))
 	mux.HandleFunc("/wallpaper", d.authed(d.Wallpaper))
 	mux.HandleFunc("/app/wallpaper", d.authed(d.SetWallpaper))

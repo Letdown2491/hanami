@@ -48,6 +48,12 @@ func hostAllowed(hostport string, allowed map[string]bool) bool {
 	if net.ParseIP(host) != nil {
 		return true // direct IP access, not a DNS-rebinding vector
 	}
+	if strings.HasSuffix(host, ".fips") {
+		// FIPS mesh names resolve only via the local FIPS resolver (to fd00::),
+		// never public DNS, so a `.fips` Host can't be a DNS-rebinding vector —
+		// auto-allow it so a peer behind FIPS needs no allowed_hosts entry.
+		return true
+	}
 	return allowed[host]
 }
 

@@ -1,0 +1,29 @@
+# FIPS sidecar image: installs the FIPS daemon from its .deb (no Rust build) +
+# dnsmasq for `.fips` resolution. Based on github.com/jmcorgan/fips
+# examples/sidecar-nostr-relay.
+FROM debian:trixie-slim
+
+ARG FIPS_VERSION=0.4.0
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        ca-certificates curl iproute2 iptables dnsmasq iputils-ping jq && \
+    curl -fsSL -o /tmp/fips.deb \
+        "https://github.com/jmcorgan/fips/releases/download/v${FIPS_VERSION}/fips_${FIPS_VERSION}_amd64.deb" && \
+    apt-get install -y --no-install-recommends /tmp/fips.deb && \
+    rm -f /tmp/fips.deb && \
+    rm -rf /var/lib/apt/lists/*
+
+# dnsmasq: forward .fips to the FIPS resolver (127.0.0.1:5354), everything else
+# to Docker's embedded DNS (127.0.0.11).
+RUN printf '%s\n' \
+    'port=53' \
+    'listen-address=127.0.0.1' \
+    'bind-interfaces' \
+    'server=/fips/127.0.0.1#5354' \
+    'server=127.0.0.11' \
+    'no-resolv' \
+    > /etc/dnsmasq.d/fips.conf
+
+COPY fips-entrypoint.sh /fips-entrypoint.sh
+RUN chmod +x /fips-entrypoint.sh
+ENTRYPOINT ["/fips-entrypoint.sh"]

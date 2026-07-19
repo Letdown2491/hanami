@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -99,8 +100,16 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 	// Privacy: strip EXIF/XMP/comments from JPEGs before they leave the device
 	// (opt-out in Settings → Uploads). Lossless, pixels are untouched, but it
 	// changes the bytes, so the content hash is computed on the cleaned image.
+	prefs := readPrefs(r)
+	// Resize: downscale images past the user's cap (Settings → Uploads) and
+	// re-encode, before hashing and before the public/private split, so private
+	// files are resized in plaintext then encrypted. JPEG/PNG only; others pass through.
+	resized := false
+	if small, ok := resizeForUpload(body, prefs.ResizeMax); ok {
+		body, resized = small, true
+	}
 	stripped := false
-	if readPrefs(r).StripMeta && imgstrip.IsJPEG(body) {
+	if prefs.StripMeta && imgstrip.IsJPEG(body) {
 		if clean := imgstrip.StripJPEG(body); len(clean) > 0 && len(clean) < len(body) {
 			body = clean
 			stripped = true
@@ -223,6 +232,9 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 
 	if stripped {
 		rows = append([]transferRow{{Label: "EXIF metadata", OK: true, Note: "stripped"}}, rows...)
+	}
+	if resized {
+		rows = append([]transferRow{{Label: "Large image", OK: true, Note: "resized to fit " + strconv.Itoa(prefs.ResizeMax) + " px"}}, rows...)
 	}
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.transferModal.Execute(w, transferData{

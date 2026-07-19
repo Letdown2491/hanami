@@ -188,3 +188,31 @@ const moveFolderModalHTML = `
   <p class="modal-note">There's nowhere else to move this folder to yet.</p>
   {{end}}
 </div>`
+
+// mergeFolderModalHTML dissolves a folder (and its subtree) into another folder:
+// the source's files and subfolders move over (same-named subfolders union) and
+// the source is removed. Each target posts to /app/folder-merge. No root row —
+// merging into the top level isn't offered.
+const mergeFolderModalHTML = `
+<a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
+<div class="modal-card modal-sm" role="dialog" aria-modal="true">
+  <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
+  <h2 class="modal-title">Merge folder <em>{{.Name}}</em></h2>
+  <p class="mv2-scope">Its files and subfolders move into the folder you pick, then <em>{{.Name}}</em> is removed. Nothing is deleted from your servers.</p>
+  {{if .Targets}}
+  <div class="mv2-list">
+    {{range .Targets}}
+    <form action="/app/folder-merge" method="post" h-post h-target="#modal" h-swap="inner">
+      <input type="hidden" name="id" value="{{$.ID}}">
+      <input type="hidden" name="to" value="{{.Path}}">
+      <input type="hidden" name="back" value="{{$.Back}}">
+      <button class="mv2-row" type="submit" style="padding-left:{{.PadPx}}px">
+        <span class="mv2-glyph"></span><span class="mv2-name">{{.Label}}</span><span class="mv2-go">→</span>
+      </button>
+    </form>
+    {{end}}
+  </div>
+  {{else}}
+  <p class="modal-note">There's no other folder to merge this into yet.</p>
+  {{end}}
+</div>`
