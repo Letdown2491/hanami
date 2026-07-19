@@ -66,8 +66,11 @@ var iconFuncs = template.FuncMap{
 	// The empty-state mark: an ensō (円相), the single open brush circle of zen
 	// sumi-e, the app's own visual world, standing in for "nothing here yet."
 	// Its own viewBox/scale (CSS sizes it); the gap sits at the top.
-	"icoEnso": func() template.HTML {
-		return template.HTML(`<svg viewBox="0 0 100 100" width="80" height="80" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" aria-hidden="true"><path d="M58 10.8 A40 40 0 1 1 42 10.8"/></svg>`)
+	// icoBloom is the hanami blossom (the same five-petal mark as the brand logo),
+	// used as the empty-state focal point. Petals sit in a .bloom group so the CSS
+	// can animate the whole flower opening.
+	"icoBloom": func() template.HTML {
+		return template.HTML(`<svg viewBox="0 0 32 32" width="78" height="78" fill="currentColor" aria-hidden="true"><g class="bloom"><ellipse cx="16" cy="8.4" rx="4" ry="6.3"/><ellipse cx="16" cy="8.4" rx="4" ry="6.3" transform="rotate(72 16 16)"/><ellipse cx="16" cy="8.4" rx="4" ry="6.3" transform="rotate(144 16 16)"/><ellipse cx="16" cy="8.4" rx="4" ry="6.3" transform="rotate(216 16 16)"/><ellipse cx="16" cy="8.4" rx="4" ry="6.3" transform="rotate(288 16 16)"/></g></svg>`)
 	},
 }
 

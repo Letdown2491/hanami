@@ -192,7 +192,7 @@ func (d *Dashboard) replicateToPeersOnce(ctx context.Context, s signer.Signer) {
 		if p.URL == "" {
 			continue // inbound-only peer (accept its backups, but nothing to push to)
 		}
-		have, reachable := d.peerHave(ctx, s, p.URL, node)
+		have, reachable, lastErr := d.peerHave(ctx, s, p.URL, node)
 		present, pushed, failed, attempted := 0, 0, 0, 0
 		for _, b := range blobs {
 			if ctx.Err() != nil {
@@ -210,6 +210,7 @@ func (d *Dashboard) replicateToPeersOnce(ctx context.Context, s signer.Signer) {
 			reachable = reachable || r
 			switch {
 			case err != nil:
+				lastErr = err
 				failed++
 			case copied:
 				pushed++
@@ -231,6 +232,8 @@ func (d *Dashboard) replicateToPeersOnce(ctx context.Context, s signer.Signer) {
 		d.setPeerStatus(p.URL, peerBackup{Present: present, Total: len(blobs), Reachable: reachable, When: time.Now()})
 		if reachable {
 			log.Printf("peer-backup: %s: %d/%d backed up (pushed %d, %d failed)", p.URL, present, len(blobs), pushed, failed)
+		} else if lastErr != nil {
+			log.Printf("peer-backup: %s: unreachable: %v", p.URL, lastErr)
 		} else {
 			log.Printf("peer-backup: %s: unreachable", p.URL)
 		}
@@ -245,16 +248,16 @@ func (d *Dashboard) replicateToPeersOnce(ctx context.Context, s signer.Signer) {
 // peer answered. A /list that fails with an HTTP status still counts as reachable
 // (the peer responded, e.g. it hasn't authorized our node key yet); only a
 // transport failure reads as unreachable.
-func (d *Dashboard) peerHave(ctx context.Context, s signer.Signer, peer, node string) (map[string]bool, bool) {
+func (d *Dashboard) peerHave(ctx context.Context, s signer.Signer, peer, node string) (map[string]bool, bool, error) {
 	descs, err := blossom.ListServer(ctx, peer, node, s, blossom.PeerClient())
 	if err != nil {
-		return map[string]bool{}, httpResponded(err)
+		return map[string]bool{}, httpResponded(err), err
 	}
 	have := make(map[string]bool, len(descs))
 	for _, bd := range descs {
 		have[strings.ToLower(bd.SHA256)] = true
 	}
-	return have, true
+	return have, true, nil
 }
 
 // httpResponded reports whether err came from an HTTP status response (the peer

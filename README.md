@@ -34,9 +34,9 @@ touches the daemon), private-by-default, thin, dependency-light, ~zero JS.
   download a folder's public files as a zip, and recursively delete, with
   drill-down navigation and folder-tree pickers for filing files and relocating
   folders. **Private
-  files** are encrypted on your device before upload (the server only ever stores
-  ciphertext); passphrase- or NIP-44-unlock, and decrypt-and-serve with Range
-  support for media seeking.
+  files** are encrypted by your hanami server with a per-file key before it uploads
+  the ciphertext to Blossom (which only ever stores ciphertext); passphrase- or
+  NIP-44-unlock, and decrypt-and-serve with Range support for media seeking.
 - **Upload / delete / bulk actions**: store on the built-in server and
   replicate to your declared servers via your signer, with an optional
   downscale-on-upload that caps a large image's longest edge before it's stored
@@ -47,8 +47,8 @@ touches the daemon), private-by-default, thin, dependency-light, ~zero JS.
   key). Server-mediated so it can actually expire or be revoked: for a private
   file hanami records the key at creation and `/s/<id>` decrypts-and-serves (so
   Blossom and relays still only ever see ciphertext); a public file is proxied
-  as-is; a folder share is a browsable snapshot of its subtree. A "Shared links"
-  page lists every link with its audience, expiry, and age, and revokes any. A
+  as-is; a folder share is a browsable snapshot of its subtree. A "Shared" view in
+  the sidebar lists every link with its audience, expiry, and age, and revokes any. A
   Settings → Sharing pane holds the instance controls (public-read toggle, a
   master switch) and per-folder "don't allow sharing". Works while your instance
   is online at a public URL.

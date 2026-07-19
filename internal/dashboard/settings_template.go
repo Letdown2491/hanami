@@ -26,9 +26,8 @@ const settingsCSS = `
 .settings-nav .gi{width:16px;height:16px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;color:var(--muted)}
 .settings-nav .gi svg{width:16px;height:16px;display:block}
 .settings-nav .sb-item.on .gi{color:var(--accent)}
-.pane{max-width:960px;display:flex;flex-direction:column;gap:1.1rem}
-.pane-title{font-family:var(--serif);font-size:1.6rem;font-weight:600;letter-spacing:-.01em;margin:.1rem 0 .1rem}
-.pane-sub{color:var(--muted);font-size:.86rem;margin:-.2rem 0 .3rem;line-height:1.5}
+/* .pane / .pane-title / .pane-sub live in finder_css.go so both the settings pane
+   and the library shell's Shared view (which reuses finderCSS) can render them. */
 
 /* grouped card = header + full-width rows */
 .scard{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
@@ -254,7 +253,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
 
       {{else if eq .Pane "sharing"}}
         <h2 class="pane-title">Sharing</h2>
-        <div class="pane-sub">Share links let people view your private files through this server, and public files are fetchable by hash.</div>
+        <div class="pane-sub">Share links let anyone you choose view a file or folder through this server, with optional expiry, revoke, or an npub gate. Public files are also fetchable directly by their hash.</div>
         {{if .IsAdmin}}
         <div class="scard">
           <div class="scard-h">Instance <span class="aside">applies to everyone</span></div>
@@ -319,7 +318,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
 
       {{else if eq .Pane "servers"}}
         <h2 class="pane-title">Servers</h2>
-        <div class="pane-sub">Your Blossom servers (kind 10063). Your files are copied across these, and the top server is preferred for new uploads. Changes republish your kind:10063 list.</div>
+        <div class="pane-sub">Your Blossom servers (kind 10063). Your files are copied across all of these; the top server is used first for repairs and as the primary link. Changes republish your kind:10063 list.</div>
         {{if eq .Err "publish"}}<div class="sbanner">Couldn't publish to your relays, the change wasn't saved.</div>{{end}}
         <div class="scard">
           <div class="scard-h">Your Blossom servers <span class="aside">kind 10063 · top server preferred</span></div>
@@ -355,7 +354,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
         <div class="scard">
           <div class="scard-h">This instance's node key <span class="aside">give this to a peer so it accepts your backups</span></div>
           <div class="keyrow"><code id="peerkey" class="keyval">{{.InstanceNpub}}</code><button class="sbtn" type="button" data-copy="#peerkey">Copy</button></div>
-          <div class="scard-foot">Over a <b>FIPS</b> mesh, this instance's address is <code id="fipsaddr">{{.InstanceNpub}}.fips</code> — a peer adds it with URL <code>http://{{.InstanceNpub}}.fips:8443</code>. <code>.fips</code> hosts are auto-allowed, no <code>allowed_hosts</code> entry needed.</div>
+          <div class="scard-foot">Over a <b>FIPS</b> mesh, this instance's address is <code id="fipsaddr">{{.InstanceNpub}}.fips</code>, and a peer adds it with URL <code>http://{{.InstanceNpub}}.fips:{{.FipsPort}}</code>. <code>.fips</code> hosts are auto-allowed, no <code>allowed_hosts</code> entry needed.</div>
         </div>
         <div class="scard">
           <div class="scard-h">Peers <span class="n">{{len .PeerRows}}</span></div>

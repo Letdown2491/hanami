@@ -42,57 +42,45 @@ const shareCreatedHTML = `
     <input id="share-link" class="modal-input" type="text" value="{{.Link}}" readonly aria-label="Share link" spellcheck="false">
     <button type="button" class="sbtn-copy" data-copy="#share-link">Copy link</button>
   </div>
-  <div class="modal-note">Manage or revoke this link later from your account menu → Shared links.</div>
+  <div class="modal-note">Manage or revoke this link later from <b>Shared</b> in the sidebar.</div>
   <div class="modal-actions">
     <form action="/app/share-revoke" method="post" h-post h-target="#modal" h-swap="inner"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="{{.Back}}"><button class="btn-ghost" type="submit">Revoke</button></form>
     <a class="btn-go" href="/blank" h-get h-target="#modal" h-swap="inner">Done</a>
   </div>
 </div>`
 
-// sharesPageHTML is the full "Shared links" page (its own window, like Settings),
-// so the list has room to breathe and scales past a handful of shares.
-var sharesPageHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBlock + `
-<div class="finder" h-boost>
-  <div class="toolbar">
-    <a class="brand" href="/" title="hanami" aria-label="hanami, home">` + brandSVG + `</a>
-    <nav class="crumbs"><span class="here">Shared links</span></nav>
-    <div class="tools">` + acctMenuHTML + `</div>
+// sharesPaneDefine is the "Shared links" content rendered in the library shell's
+// main pane (when .SharedActive). Parsed into the library template alongside
+// duraMeterDefine, so /shares reuses the sidebar + chrome instead of a standalone
+// page. Link-centric: each active share with its audience, expiry, and revoke.
+const sharesPaneDefine = `{{define "shares-pane"}}<div class="pane pane-wide">
+  {{if .Shares}}
+  <div class="pane-sub pane-sub-top">{{len .Shares}} active link{{if ne (len .Shares) 1}}s{{end}}, each served through this server. Revoking one or letting it expire stops it, though a public file stays reachable by anyone who already has its hash.</div>
+  <table class="list share-tbl">
+    <thead><tr><th>File</th><th>Who can access</th><th>Expires</th><th>Created</th><th class="act"></th></tr></thead>
+    <tbody>
+    {{range .Shares}}<tr>
+      <td class="share-c-name"><span class="nm"><span class="share-ic k-{{.Kind}}">` + kindGlyphSVG + `</span><span class="nm-t">{{.Name}}</span></span></td>
+      <td><span class="share-aud{{if .Gated}} gated{{end}}">{{if .Gated}}<img class="share-av" src="/avatar?pk={{.RecipientPK}}" width="20" height="20" alt="" loading="lazy">{{else}}<svg class="aud-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.4 9.6 9.6 6.4"/><path d="M7.1 4.6 8.3 3.4a2.6 2.6 0 0 1 3.7 3.7l-1.2 1.2"/><path d="M8.9 11.4 7.7 12.6a2.6 2.6 0 0 1-3.7-3.7l1.2-1.2"/></svg>{{end}}<span class="share-aud-t">{{.Audience}}</span></span></td>
+      <td class="share-c-exp{{if .Soon}} share-soon{{end}}">{{.Expires}}</td>
+      <td class="share-c-created">{{.Created}}</td>
+      <td class="act"><div class="share-r-acts">
+        <button type="button" class="sbtn-copy" data-copy="#sl-{{.ID}}">Copy link</button>
+        <form method="post" action="/app/share-revoke" h-post><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="/shares"><button class="sbtn-del" type="submit">Revoke</button></form>
+        <input id="sl-{{.ID}}" class="sr-only" type="text" value="{{.Link}}" readonly tabindex="-1" aria-hidden="true">
+      </div></td>
+    </tr>{{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <div class="share-empty-page">
+    <span class="empty-mark" aria-hidden="true">{{icoBloom}}</span>
+    <div class="big">No shared links yet</div>
+    <p class="empty-sub">Open any file or folder's ⋯ menu and choose <b>Share</b> to create a link. Your links appear here to copy or revoke.</p>
   </div>
-  <div class="split">
-    <main class="main">
-      <div class="pane pane-wide">
-        <h2 class="pane-title">Shared links</h2>
-        <div class="pane-sub">{{if .Shares}}{{.Count}} active link{{if ne .Count 1}}s{{end}}. {{end}}Each one decrypts and serves through this server, so revoking it or letting it expire cuts off access.</div>
-        {{if .Shares}}
-        <table class="list share-tbl">
-          <thead><tr><th>File</th><th>Who can access</th><th>Expires</th><th>Created</th><th class="act"></th></tr></thead>
-          <tbody>
-          {{range .Shares}}<tr>
-            <td class="share-c-name"><span class="nm"><span class="share-ic k-{{.Kind}}">` + kindGlyphSVG + `</span><span class="nm-t">{{.Name}}</span></span></td>
-            <td><span class="share-aud{{if .Gated}} gated{{end}}">{{if .Gated}}<img class="share-av" src="/avatar?pk={{.RecipientPK}}" width="20" height="20" alt="" loading="lazy">{{else}}<svg class="aud-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.4 9.6 9.6 6.4"/><path d="M7.1 4.6 8.3 3.4a2.6 2.6 0 0 1 3.7 3.7l-1.2 1.2"/><path d="M8.9 11.4 7.7 12.6a2.6 2.6 0 0 1-3.7-3.7l1.2-1.2"/></svg>{{end}}<span class="share-aud-t">{{.Audience}}</span></span></td>
-            <td class="share-c-exp{{if .Soon}} share-soon{{end}}">{{.Expires}}</td>
-            <td class="share-c-created">{{.Created}}</td>
-            <td class="act"><div class="share-r-acts">
-              <button type="button" class="sbtn-copy" data-copy="#sl-{{.ID}}">Copy link</button>
-              <form method="post" action="/app/share-revoke" h-post><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="/shares"><button class="sbtn-del" type="submit">Revoke</button></form>
-              <input id="sl-{{.ID}}" class="sr-only" type="text" value="{{.Link}}" readonly tabindex="-1" aria-hidden="true">
-            </div></td>
-          </tr>{{end}}
-          </tbody>
-        </table>
-        {{else}}
-        <div class="share-empty-page">
-          <span class="empty-mark" aria-hidden="true">{{icoEnso}}</span>
-          <div class="big">No shared links yet</div>
-          <p class="empty-sub">Open a private file and choose <b>Share</b> to create a link. You'll see and revoke your links here.</p>
-        </div>
-        {{end}}
-      </div>
-      {{if .Pending}}<span h-get="/shares" h-trigger="load delay:2s" h-target=".split" h-swap="outer" h-select=".split" style="display:none" aria-hidden="true"></span>{{end}}
-    </main>
-  </div>
-</div>
-` + helmFoot
+  {{end}}
+  {{if .SharesPending}}<span h-get="/shares" h-trigger="load delay:2s" h-target=".split" h-swap="outer" h-select=".split" style="display:none" aria-hidden="true"></span>{{end}}
+</div>{{end}}`
 
 // kindGlyphSVG is a clean per-file-type glyph (no text), keyed on the current
 // context's .Kind. Reused wherever a share renders a file row.

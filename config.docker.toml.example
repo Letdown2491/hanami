@@ -32,14 +32,14 @@ allow_public_reads = true
 redundancy_target = 3
 
 # Largest blob accepted by PUT /upload, in bytes. Doubles as the per-upload
-# memory ceiling (the server buffers the whole blob to hash it). Default 100 MiB.
-# max_blob_size = 104857600
+# memory ceiling (the server buffers the whole blob to hash it). Default 100 MB.
+# max_blob_size = 100000000
 
 # Cap on simultaneous in-flight blob ingestions; peak memory is roughly this
 # times max_blob_size, so tune down on small containers. Default 8.
 # max_concurrent_uploads = 8
 
-# Background durability scrub interval in minutes (0 = off, repair on demand
-# only). Needs a live signing session (e.g. a persistent bunker) to repair while
-# you're away.
-scrub_interval_min = 0
+# Background durability scrub interval in minutes. 0 or unset uses the default
+# (180); a negative value disables it (repair on demand only). Needs a live
+# signing session (e.g. a persistent bunker) to repair while you're away.
+# scrub_interval_min = 180

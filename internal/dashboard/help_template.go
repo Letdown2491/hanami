@@ -74,7 +74,7 @@ var helpHTML = htmlHead(styleCSS+finderCSS+settingsCSS+helpCSS) + wallpaperStyle
           <div class="scard-h">Three steps</div>
           <div class="hrow"><ol class="hsteps">
             <li><b>Sign in</b> with your Nostr key (see Signing in).</li>
-            <li><b>Upload</b> a file with the ＋ button and confirm.</li>
+            <li><b>Upload</b> a file with the Upload button and confirm.</li>
             <li>It's stored on your servers and shows up in your library, organized however you like.</li>
           </ol></div>
         </div>
@@ -114,30 +114,30 @@ var helpHTML = htmlHead(styleCSS+finderCSS+settingsCSS+helpCSS) + wallpaperStyle
         </div>
         <div class="scard">
           <div class="scard-h">Uploads</div>
-          <div class="hrow"><span class="hlead">Downscale large images</span><p>Off by default. Turn it on in <b>Settings → Uploads</b> to cap an image's longest edge as it's uploaded, saving space. It's lossy and one-way: the smaller image is what gets stored, so leave it off if you want originals untouched.</p></div>
+          <div class="hrow"><span class="hlead">Resize large images</span><p>Off by default. Turn it on in <b>Settings → Uploads</b> to cap an image's longest edge as it's uploaded, saving space. It's lossy and one-way: the smaller image is what gets stored, so leave it off if you want originals untouched.</p></div>
         </div>
         <div class="scard">
           <div class="scard-h">Find things</div>
           <div class="hrow"><span class="hlead">Views &amp; sorting</span><p>Switch between icon and list view and change the sort order from the toolbar (the ⋯ menu on mobile).</p></div>
           <div class="hrow"><span class="hlead">Search</span><p>Type in the search box to filter the current view by name.</p></div>
-          <div class="hrow"><span class="hlead">Do several at once</span><p>Turn on multi-select to delete, copy, move, or zip a batch of files in one action.</p></div>
+          <div class="hrow"><span class="hlead">Do several at once</span><p>Tick the checkboxes on files to act on a batch, delete, copy, move, or download them as a zip, in one action.</p></div>
         </div>
 
       {{else if eq .Pane "sharing"}}
         <h2 class="pane-title">Sharing</h2>
-        <div class="pane-sub">A share link serves a file through this server, so the person you send it to doesn't need a hanami account or your key.</div>
+        <div class="pane-sub">A share link serves a file or folder through this server, so the person you send it to doesn't need a hanami account or your key.</div>
         <div class="scard">
-          <div class="scard-h">Share a file</div>
-          <div class="hrow"><p>Open a file's ⋯ menu and choose <b>Share</b> to create a link.</p></div>
+          <div class="scard-h">Share a file or folder</div>
+          <div class="hrow"><p>Open any file or folder's ⋯ menu and choose <b>Share</b> to create a link. It works for public and private files alike.</p></div>
           <div class="hrow"><span class="hlead">Who can access</span><p><b>Anyone with the link</b>, or <b>a specific person</b> who proves they hold a given npub by signing in with their Nostr key.</p></div>
-          <div class="hrow"><span class="hlead">Expiry &amp; revoking</span><p>Every link can be set to expire, and you can revoke any link at once from your account menu → <b>Shared links</b>.</p></div>
+          <div class="hrow"><span class="hlead">Expiry &amp; revoking</span><p>Every link can be set to expire, and you can revoke any link at once from <b>Shared</b> in the sidebar.</p></div>
           <div class="hrow"><span class="hlead">Whole folders</span><p>Share a folder to hand over one browsable link to everything inside it.</p></div>
-          <div class="scard-note">Share links only resolve while this instance is online, and stop the moment a link expires or you revoke it. Sharing has to be switched on by the server admin.</div>
+          <div class="scard-note">Share links only resolve while this instance is online, and stop the moment a link expires or you revoke it. Sharing is on by default; the admin can turn it off in Settings.</div>
         </div>
 
       {{else if eq .Pane "private"}}
         <h2 class="pane-title">Private files</h2>
-        <div class="pane-sub">Private files are encrypted with your key before they leave your browser, so your servers only ever hold ciphertext.</div>
+        <div class="pane-sub">Private files are encrypted by your hanami server with a unique per-file key before they're stored, so the Blossom servers and relays that hold them only ever see ciphertext.</div>
         <div class="scard">
           <div class="scard-h">What's protected</div>
           <div class="hrow"><p>Only you, or someone you deliberately share with, can read a private file. A server storing it can't.</p></div>
@@ -155,7 +155,7 @@ var helpHTML = htmlHead(styleCSS+finderCSS+settingsCSS+helpCSS) + wallpaperStyle
         </div>
         <div class="scard">
           <div class="scard-h">Your servers</div>
-          <div class="hrow"><p>Add, name, and reorder your Blossom servers in <b>Settings → Servers</b>. The top server is preferred for new uploads.</p></div>
+          <div class="hrow"><p>Add, name, and reorder your Blossom servers in <b>Settings → Servers</b>. New uploads are copied to all your servers; the top one is used first for repairs and as the primary link.</p></div>
         </div>
 
       {{else if eq .Pane "peers"}}
@@ -171,8 +171,8 @@ var helpHTML = htmlHead(styleCSS+finderCSS+settingsCSS+helpCSS) + wallpaperStyle
           <div class="scard-h">Reaching a peer behind NAT <span class="aside">FIPS</span></div>
           <div class="hrow"><p>A peer needs a URL you can reach. If both instances are behind NAT with no public address, an optional mesh transport called <b>FIPS</b> can give each a stable <code>&lt;npub&gt;.fips</code> address to back up over. It's a separate daemon, never bundled into hanami.</p></div>
           <div class="hrow"><span class="hlead">Set it up</span><ol class="hsteps">
-            <li>Install FIPS on each box and point it at hanami's node key — its <code>node.identity.nsec</code> config accepts hanami's key (hex), so <code>&lt;npub&gt;.fips</code> becomes the same node key shown in Settings → Peers.</li>
-            <li>Set hanami's <code>listen_addr</code> to <code>[::]:8443</code> so it binds the mesh. <code>.fips</code> hosts are auto-allowed — no <code>allowed_hosts</code> entry needed.</li>
+            <li>Install FIPS on each box and point it at hanami's node key: its <code>node.identity.nsec</code> config accepts hanami's key (hex), so <code>&lt;npub&gt;.fips</code> becomes the same node key shown in Settings → Peers.</li>
+            <li>Set hanami's <code>listen_addr</code> to <code>[::]:8443</code> so it binds the mesh. <code>.fips</code> hosts are auto-allowed, so no <code>allowed_hosts</code> entry needed.</li>
             <li>Add the peer here with URL <code>http://&lt;their-npub&gt;.fips:8443</code> and authorize its node key, the normal flow over a <code>.fips</code> URL.</li>
           </ol></div>
           <div class="scard-note">FIPS is optional: a peer with any reachable URL (public, Tailscale, LAN, .onion) doesn't need it. Full walkthrough in the project README.</div>
@@ -180,7 +180,7 @@ var helpHTML = htmlHead(styleCSS+finderCSS+settingsCSS+helpCSS) + wallpaperStyle
 
       {{else if eq .Pane "relays"}}
         <h2 class="pane-title">Relays</h2>
-        <div class="pane-sub">hanami reads your folders, server list, and private index from your Nostr relays (NIP-65). They hold the map of your library, not the files themselves.</div>
+        <div class="pane-sub">hanami reads your folders, server list, and private index from the Nostr relays in your NIP-65 relay list. They hold the map of your library, not the files themselves.</div>
         <div class="scard">
           <div class="scard-h">Why they matter</div>
           <div class="hrow"><p>If none of your relays are reachable, your library can look empty even though every file is safe on your servers. It fills back in as soon as a relay responds.</p></div>
@@ -192,7 +192,7 @@ var helpHTML = htmlHead(styleCSS+finderCSS+settingsCSS+helpCSS) + wallpaperStyle
         <div class="pane-sub">Common hiccups and what they usually mean.</div>
         <div class="scard">
           <div class="scard-h">Common questions</div>
-          <details class="hq"><summary>I signed in but the page didn't move</summary><div class="hq-body">After you approve the request in your signer, refresh the page once to land in your library. Your session is already created; the refresh just catches it up.</div></details>
+          <details class="hq"><summary>I signed in but the page didn't move</summary><div class="hq-body">Sign-in sends you to your library automatically once your signer approves the request. If it ever doesn't, reload once, your session is already created.</div></details>
           <details class="hq"><summary>My library looks empty</summary><div class="hq-body">This is almost always a relay problem, not lost files. Check <b>Settings → Relays</b> and try <b>Re-sync from relays</b>. Your files stay safe on your servers the whole time.</div></details>
           <details class="hq"><summary>Another server shows 0 files</summary><div class="hq-body">That server may be temporarily unreachable, or your relays are down so the file list can't load. Give it a moment and reload.</div></details>
           <details class="hq"><summary>A file won't preview</summary><div class="hq-body">Not every file type has an inline preview. Use <b>Download</b> to open it in the right app.</div></details>

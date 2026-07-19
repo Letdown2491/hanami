@@ -4,6 +4,38 @@ All notable changes to hanami are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-07-19
+
+### Changed
+- **Sidebar reorganized into zones.** The single flat list is now four labeled
+  sections: Library (All Files, Private, Shared), Folders, Browse (Kinds, Servers),
+  and Peers, so navigating your files, slicing them by facet, and watching backup
+  infrastructure no longer read as one undifferentiated list. Folders and Peers are
+  collapsible zones (each zone header doubles as its fold toggle) rather than nested
+  parent rows.
+- **Shared links is now a sidebar view.** "Shared" sits in the Library zone and
+  renders inside the main shell (sidebar + chrome) instead of a separate window,
+  and it left the account menu. The list is unchanged: each link with its audience,
+  expiry, and revoke.
+
+### Fixed
+- **Peer backup log now names the failure.** An unreachable backup peer logged a
+  bare `unreachable`; it now includes the underlying transport error
+  (`unreachable: <error>`), matching the detail its sibling log lines carry. The
+  sidebar's "unreachable" status is unchanged.
+- **Corrected inaccurate UI and documentation copy** (a whole-project accuracy
+  pass ahead of going public). Most notably the private-file description: files are
+  encrypted by your hanami server with a per-file key before storage, not "on your
+  device / before they leave your browser." Also fixed: sharing is on by default
+  (not admin-gated), the Upload control (not the ＋ button), that revoking a share
+  doesn't un-publish a public file already fetchable by hash, that uploads fan out
+  to all your servers (the top is only repair-priority), the FIPS peer URL now uses
+  the instance's real listen port, and Docker config-example defaults (scrub
+  interval 0 is not "off", 100 MB blob cap). Across the Help page, Settings, README,
+  and the empty states.
+- **Empty-state mark is the hanami blossom, not the enso.** The enso (a different
+  project's logo) was replaced with the five-petal blossom, blooming in on entry.
+
 ## [0.6.0] - 2026-07-19
 
 ### Fixed

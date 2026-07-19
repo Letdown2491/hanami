@@ -102,9 +102,11 @@ summary.tb-btn::-webkit-details-marker{display:none}
 /* body split */
 .split{flex:1;display:flex;min-height:0}
 .sidebar{flex:0 0 208px;overflow-y:auto;padding:.9rem .55rem;border-right:1px solid var(--line);background:var(--panel)}
-.sb-sec{font-family:var(--mono);font-size:.64rem;text-transform:uppercase;letter-spacing:.09em;
+.sb-sec{display:flex;align-items:center;font-family:var(--mono);font-size:.64rem;text-transform:uppercase;letter-spacing:.09em;
   color:var(--muted);margin:1.1rem .5rem .3rem}
 .sb-sec:first-child{margin-top:.1rem}
+/* right-aligned item count on a zone header (Folders 7, Peers 1) */
+.sb-secn{margin-left:auto;font-family:var(--mono);font-size:.7rem;letter-spacing:0;text-transform:none;color:var(--muted)}
 /* Foldable sidebar group. The header is a row-weight button (caret + label +
    count) that reads like a top-level tree node, matching the item rows below it;
    the collapsed class hides the group's items. Fold state lives in the hanami_sb
@@ -116,6 +118,11 @@ summary.tb-btn::-webkit-details-marker{display:none}
   border-bottom:4px solid transparent;opacity:.5;transition:transform .12s ease}
 .sb-grp:not(.collapsed) .sb-caret{transform:rotate(90deg)}
 .sb-toggle .sb-n{margin-left:auto;font-family:var(--mono);font-size:.7rem;color:var(--muted)}
+/* a zone-header-weight collapse toggle: reads like the .sb-sec zone labels
+   (uppercase, mono, muted) but stays clickable to fold its list. Used for Folders,
+   so the folder tree is a zone yet still collapses. Defined after .sb-toggle so it
+   wins the shared properties (font-size, colour, top margin). */
+.sb-zhead{margin-top:1.1rem;font-family:var(--mono);font-size:.64rem;text-transform:uppercase;letter-spacing:.09em;color:var(--muted)}
 .sb-grp.collapsed .sb-grp-items{display:none}
 /* when the live poll empties the Peers group (last peer removed), the wrapper is
    left in place by the out-of-band inner swap; hide it so no stray margin shows */
@@ -430,6 +437,12 @@ label.xfer-row:hover{background:var(--panel-2)}
 /* Shared-links PAGE (/shares): reuses the library list-view <table class="list">
    so header + rows share one set of auto-aligned, full-width columns
    (File · Who can access · Expires · Created · actions). */
+.pane{max-width:960px;display:flex;flex-direction:column;gap:1.1rem}
+.pane-title{font-family:var(--serif);font-size:1.6rem;font-weight:600;letter-spacing:-.01em;margin:.1rem 0 .1rem}
+.pane-sub{color:var(--muted);font-size:.86rem;margin:-.2rem 0 .3rem;line-height:1.5}
+/* when a pane-sub leads the pane (no title above it, e.g. the Shared view) drop
+   the negative top margin so it isn't pulled under the pane's top edge */
+.pane-sub-top{margin-top:.2rem}
 .pane.pane-wide{max-width:none}
 .share-tbl{margin-top:.4rem}
 .share-tbl td{padding:.6rem}
@@ -447,9 +460,8 @@ label.xfer-row:hover{background:var(--panel-2)}
 .share-c-created{opacity:.8}
 .share-soon{color:var(--warn)}
 .share-r-acts{display:flex;align-items:center;gap:.45rem;justify-content:flex-end}
-.share-empty-page{display:flex;flex-direction:column;align-items:center;gap:.55rem;padding:3rem 1rem 3.4rem;text-align:center}
+.share-empty-page{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.55rem;min-height:60vh;padding:2rem 1rem;text-align:center}
 .share-empty-page .empty-mark{opacity:.5}
-.share-empty-page .empty-sub{max-width:34ch}
 /* move-to-folder picker: a folder tree with member counts + inline new folder */
 .mv2-scope{font-family:var(--mono);font-size:.7rem;color:var(--muted);margin:.15rem 0 .6rem}
 .mv2-list{display:flex;flex-direction:column;gap:.1rem;max-height:44vh;overflow:auto;margin:0 -.35rem;padding:0 .35rem;
@@ -501,18 +513,18 @@ label.xfer-row:hover{background:var(--panel-2)}
 /* empty state, an invitation, not an error */
 .empty-fold{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
   color:var(--muted);padding:4rem 1rem 4.5rem;gap:.5rem}
-/* the ensō brush mark, a quiet cinnabar focal point */
+/* the hanami blossom, a quiet cinnabar focal point that blooms open on entry */
 .empty-mark{color:var(--accent);opacity:.55;line-height:0;margin-bottom:.5rem}
 .empty-mark svg{width:78px;height:78px}
-.empty-fold .big{font-family:var(--serif);font-size:1.5rem;color:var(--text);letter-spacing:-.01em}
+.empty-fold .big,.share-empty-page .big{font-family:var(--serif);font-size:1.5rem;color:var(--text);letter-spacing:-.01em}
 .empty-sub{max-width:46ch;margin:0;font-size:.92rem;line-height:1.55;color:var(--muted);text-wrap:balance}
 .empty-cta{margin-top:1.1rem;padding:.5rem 1.05rem;font-size:.9rem}
 .empty-link{margin-top:.7rem;font-size:.9rem;color:var(--accent)}
 .empty-link:hover{text-decoration:underline}
 @media (prefers-reduced-motion:no-preference){
-  .empty-mark svg path{stroke-dasharray:250;stroke-dashoffset:250;animation:enso .9s ease forwards}
+  .empty-mark .bloom{transform-box:fill-box;transform-origin:center;animation:bloom .8s cubic-bezier(.34,1.4,.5,1) forwards}
 }
-@keyframes enso{to{stroke-dashoffset:0}}
+@keyframes bloom{from{transform:scale(.35) rotate(-20deg);opacity:0}to{transform:scale(1) rotate(0);opacity:1}}
 
 /* seal line (status bar): counts on the left, durability + freshness on the
    right. Purely informational now, settings/sign-out moved to the header gear. */

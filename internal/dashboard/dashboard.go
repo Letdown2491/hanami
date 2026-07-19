@@ -132,7 +132,6 @@ type Dashboard struct {
 	bulkDownload      *template.Template
 	shareDialog       *template.Template
 	shareCreated      *template.Template
-	sharesPage        *template.Template
 	help              *template.Template
 	shareView         *template.Template
 	shareFolderView   *template.Template
@@ -189,7 +188,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		pool:              pool,
 		ingest:            newIngestLimiter(cfg.MaxConcurrentUploads),
 		signIn:            template.Must(template.New("signin").Parse(signInHTML)),
-		library:           template.Must(template.New("library").Funcs(iconFuncs).Parse(libraryHTML + duraMeterDefine)),
+		library:           template.Must(template.New("library").Funcs(iconFuncs).Parse(libraryHTML + duraMeterDefine + sharesPaneDefine)),
 		settings:          template.Must(template.New("settings").Funcs(iconFuncs).Funcs(settingsFuncs).Parse(settingsHTML)),
 		transferModal:     template.Must(template.New("transfer").Parse(transferModalHTML)),
 		viewModal:         template.Must(template.New("view").Parse(viewModalHTML)),
@@ -207,7 +206,6 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		bulkDownload:      template.Must(template.New("bulkdl").Parse(bulkDownloadModalHTML)),
 		shareDialog:       template.Must(template.New("sharedlg").Parse(shareDialogHTML)),
 		shareCreated:      template.Must(template.New("sharemade").Parse(shareCreatedHTML)),
-		sharesPage:        template.Must(template.New("shares").Funcs(iconFuncs).Parse(sharesPageHTML)),
 		help:              template.Must(template.New("help").Funcs(iconFuncs).Parse(helpHTML)),
 		shareView:         template.Must(template.New("shareview").Parse(shareViewHTML)),
 		shareFolderView:   template.Must(template.New("sharefolderview").Parse(shareFolderViewHTML)),
@@ -700,6 +698,9 @@ type libraryData struct {
 	AllFilesHref   string
 	PrivateHref    string
 	PrivateActive  bool
+	SharedActive   bool       // the Shared (share-links) view is the active sidebar item
+	Shares         []shareRow // active share-link rows, rendered in the main pane when SharedActive
+	SharesPending  bool       // a shared recipient's profile is still resolving; poll /shares again
 	NewFolderHref  string
 	UploadHref     string
 	UploadTargets  []uploadOpt
@@ -1341,16 +1342,26 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		unlockHref = r.URL.Path + "?" + q.Encode()
 	}
 
+	// The Shared view reuses this whole shell but renders the share list in the main
+	// pane, not the file grid, so the entire grid pipeline (livePlacement, scopeItems,
+	// per-item display building, folder items) is discarded work for it. Skip it. The
+	// sidebar data (folders/kinds/servers/peers, memoized counts) and chrome below
+	// still run, and atRoot health uses libraryHealth, so the footer stays correct.
+	sharedView := r.URL.Path == "/shares"
+
 	// livePlacement: sha -> its cross-server library entry, so private files can
 	// borrow the real placement of their (same-pubkey) encrypted blob.
 	livePlacement := map[string]*library.Item{}
-	for i := range lib.Items {
-		livePlacement[lib.Items[i].SHA256] = &lib.Items[i]
+	var pubItems []library.Item
+	var privEntries []privatelist.PrivateEntry
+	if !sharedView {
+		for i := range lib.Items {
+			livePlacement[lib.Items[i].SHA256] = &lib.Items[i]
+		}
+		// Which files belong in the current view (shared with the durability modal so
+		// the footer and the panel always agree on scope).
+		pubItems, privEntries = d.scopeItems(sess.Pubkey, folderList, lib, priv, livePlacement, server, path, kind)
 	}
-
-	// Which files belong in the current view (shared with the durability modal so
-	// the footer and the panel always agree on scope).
-	pubItems, privEntries := d.scopeItems(sess.Pubkey, folderList, lib, priv, livePlacement, server, path, kind)
 	fp := newFolderPolicy(folderList)           // O(1) share-policy lookups, built once per render
 	blockedShas := fp.blockedShas()             // public blobs in a non-shareable folder subtree
 	names := d.serverNamesOf(r.Context(), sess) // user's server display names (kind:30078)
@@ -1373,7 +1384,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	backURI := viewBackURI(r.URL)
 
 	folderItems := make([]fileItem, 0)
-	if server == "" && kind == "" {
+	if !sharedView && server == "" && kind == "" {
 		for _, f := range folders.ChildFolders(folderList, path) {
 			folderItems = append(folderItems, fileItem{
 				Name:             f.Name,
@@ -1720,6 +1731,15 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		navPeersList = d.navPeers()
 		peersPollHref = fmt.Sprintf("/peers-poll?v=%d", d.peerStatVersion())
 	}
+	// Shared view (sharedView computed above): fetch the share rows for the main
+	// pane and swap the crumb; the sidebar row lights via SharedActive.
+	var shareRows []shareRow
+	sharesPending := false
+	if sharedView {
+		shareRows = d.activeShareRows(sess.Pubkey)
+		sharesPending = d.recipientsPending(sess.Pubkey)
+		crumbs = []crumb{{Label: "Home", Href: "/"}, {Label: "Shared links", Here: true}}
+	}
 	data := libraryData{
 		AcctNpub:       shortNpub(npub),
 		AcctNpubFull:   npub,
@@ -1734,6 +1754,9 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		AllFilesHref:   viewHref(view, "", "", "", ""),
 		PrivateHref:    viewHref(view, "", "", "", privateKind),
 		PrivateActive:  privateView,
+		SharedActive:   sharedView,
+		Shares:         shareRows,
+		SharesPending:  sharesPending,
 		NewFolderHref:  opHref("/folder/new", "", path, backURI),
 		UploadHref:     "/upload-modal?" + url.Values{"path": {path}, "back": {backURI}}.Encode(),
 		UploadTargets:  uploadOptsFor(d, sess, r),

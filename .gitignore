@@ -1,5 +1,7 @@
 # Build output
 /hanami
+/hanami-dev
+/hanami-new
 *.exe
 
 # Runtime data

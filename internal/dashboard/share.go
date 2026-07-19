@@ -157,18 +157,6 @@ type shareRow struct {
 	Created     string // "2h ago"
 }
 
-type manageSharesData struct {
-	Shares       []shareRow
-	Count        int
-	Pending      bool // a recipient's profile is still resolving; page self-refreshes
-	Theme        string
-	WallpaperSha string
-	AcctNpub     string // avatar dropdown (shared toolbar chrome)
-	AcctNpubFull string
-	AvatarVer    string
-	ProfileName  string
-}
-
 // Share renders the "create a share link" dialog for a file (private or public).
 func (d *Dashboard) Share(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSession(w, r)
@@ -270,26 +258,16 @@ func (d *Dashboard) CreateShare(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ManageShares renders the "Shared links" page (its own window, like Settings).
+// ManageShares renders the "Shared links" view inside the library shell (sidebar
+// + chrome), with the share-link list in the main pane. serveLibrary detects the
+// /shares path and swaps the grid for the shares pane, lighting the sidebar's
+// Shared row, so shares is a first-class library view rather than a separate page.
 func (d *Dashboard) ManageShares(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSession(w, r)
 	if !ok {
 		return
 	}
-	rows := d.activeShareRows(sess.Pubkey)
-	avatarVer, profileName, npub, npubFull := d.acctMenuData(sess)
-	w.Header().Set("content-type", "text/html; charset=utf-8")
-	_ = d.sharesPage.Execute(w, manageSharesData{
-		Shares:       rows,
-		Count:        len(rows),
-		Pending:      d.recipientsPending(sess.Pubkey),
-		Theme:        themeAttr(r),
-		WallpaperSha: readPrefs(r).Wallpaper,
-		AcctNpub:     npub,
-		AcctNpubFull: npubFull,
-		AvatarVer:    avatarVer,
-		ProfileName:  profileName,
-	})
+	d.serveLibrary(w, r, sess)
 }
 
 // RevokeShare revokes one of the caller's shares and returns to where the revoke

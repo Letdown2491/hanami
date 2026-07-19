@@ -195,13 +195,13 @@ func TestSharesPageRowRendering(t *testing.T) {
 		t.Error("a gated share with an unresolved recipient profile should be pending")
 	}
 	var buf bytes.Buffer
-	if err := d.sharesPage.Execute(&buf, manageSharesData{Shares: rows, Count: len(rows), Pending: d.recipientsPending("owner")}); err != nil {
+	if err := d.library.ExecuteTemplate(&buf, "shares-pane", libraryData{Shares: rows, SharesPending: d.recipientsPending("owner")}); err != nil {
 		t.Fatal(err)
 	}
 	html := buf.String()
 	for _, want := range []string{"share-ic k-doc", "share-ic k-video", "share-av", "/avatar?pk=" + recipPK, "load delay:2s"} {
 		if !strings.Contains(html, want) {
-			t.Errorf("shares page missing %q", want)
+			t.Errorf("shares pane missing %q", want)
 		}
 	}
 

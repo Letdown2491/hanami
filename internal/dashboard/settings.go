@@ -1,10 +1,21 @@
 package dashboard
 
 import (
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
 )
+
+// fipsPort extracts the port from listen_addr so the Peers pane can suggest the
+// correct <npub>.fips:<port> URL instead of a hardcoded one; falls back to the
+// recommended 8443 when the address carries no parseable port.
+func fipsPort(listenAddr string) string {
+	if _, port, err := net.SplitHostPort(listenAddr); err == nil && port != "" {
+		return port
+	}
+	return "8443"
+}
 
 type listRow struct {
 	URL   string
@@ -106,6 +117,7 @@ type settingsData struct {
 	BuiltinWarn  bool // service_url looks local/unroutable to other clients
 	ServiceURL   string
 	ListenAddr   string
+	FipsPort     string // listen_addr's port, for the <npub>.fips:<port> peer hint
 	DataDir      string
 	Members      []string
 	AdminMembers []memberRow // full whitelist for the owner-only Members pane
@@ -326,6 +338,7 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 		BuiltinWarn:  strings.Contains(d.cfg.ServiceURL, "127.0.0.1") || strings.Contains(d.cfg.ServiceURL, "localhost") || strings.Contains(d.cfg.ServiceURL, "0.0.0.0"),
 		ServiceURL:   d.cfg.ServiceURL,
 		ListenAddr:   d.cfg.ListenAddr,
+		FipsPort:     fipsPort(d.cfg.ListenAddr),
 		DataDir:      d.cfg.DataDir,
 		Members:      members,
 		AdminMembers: adminMembers,

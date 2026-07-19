@@ -63,6 +63,10 @@ docker compose exec fips fipsctl show peers   # the primary should show "connect
 
 ## Notes / still rough
 
+- The example URLs here use port **8787** (this sidecar keeps hanami's default
+  listen port). It's just the bind port: if your primary binds a different one
+  (the top-level README's FIPS example uses `[::]:8443`), put that port in the
+  `.fips` peer URL instead.
 - The FIPS image builds from the v0.4.0 `.deb` (pin/upgrade in `Dockerfile.fips`).
 - The sidecar sets a static peer (`FIPS_PEER_*`) and dials out. For Nostr-based
   discovery instead, see the FIPS docs (`docs/how-to/enable-nostr-discovery.md`).
