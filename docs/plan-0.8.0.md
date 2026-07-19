@@ -1,8 +1,41 @@
-# hanami 0.8.0: App-specific data (NIP-78)
+# hanami 0.8.0: App-specific data (NIP-78) + folder event-kind migration
 
-Status: planned, not started. Decided 2026-07-19. Depends on the 0.7.0 sidebar
-restructure (`docs/plan-0.7.0.md`), which lays out the LIBRARY -> Pinned slot and
-the FOLDERS rows that this release gives color/emoji.
+Status: planned, not started. Decided 2026-07-19. It's the last feature train
+before the 0.9.0 freeze, so it carries two independent bodies of work: the NIP-78
+app-data layer (below) and the folder event-kind migration (next section, a
+pre-1.0 correctness fix).
+
+## Folder event-kind migration (kind:30000 -> kind:30066)
+
+**Why it's pre-1.0 and non-negotiable.** Folders currently publish as `kind:30000`
+(`FolderKind`), which is NIP-51 **Follow sets** (members are `p` tags = pubkeys of
+people you follow). hanami's folders instead carry `d="bloom-folder:<path>"` and
+`x` tags holding **blob SHAs**, so to any other nostr client they read as malformed
+follow sets. That's spec-abuse: ecosystem-visible the moment hanami goes public,
+and frozen by the 1.0 stability contract (fixing the kind after 1.0 = a breaking
+migration). Private files hit the identical problem and were already moved off
+kind:30000 to provisional per-file kinds 30064/30065 for exactly this reason.
+
+**The fix.** New provisional kind **30066** (next after 30064 private / 30065
+public) for folder structure. Same content shape (d=`bloom-folder:<path>`, `x`-tag
+SHA members, name hints, folder path, share policy, visibility), correct kind.
+
+**Migration playbook (reuse the private-files one):** dual-read (old kind:30000
+folders + new 30066), new writes use 30066, opt-in or automatic migrate,
+delete-both-formats (publish-new-before-delete-old). Surface: `internal/folders/
+{folders,write,fetch}.go` plus the dashboard callers (newfolder, movefolder,
+mergefolder, migrate, thumb, privateupload, folderops).
+
+**Design constraints:**
+- **Reserve 30066 upstream** via the nostr PR alongside 30064/30065 (ties into
+  0.9.0's 1.0 stability contract).
+- **Forward-compatible with drive-key.** Design the 30066 folder event so a folder
+  can later gain an encrypted (drive-key) variant without a *second* migration.
+  Drive-key encrypted drives ([[nip-fs-drivekey-idea]]) therefore take the NEXT
+  kind, **30067**, not 30066.
+- **Membership shape (open):** keep members as `x`-tag SHAs (recommended for now,
+  simplest, and empty folders + ordering need the event regardless), vs. deriving
+  membership from the per-file 30064/30065 events (bigger change, defer).
 
 ## Goal & principles
 
