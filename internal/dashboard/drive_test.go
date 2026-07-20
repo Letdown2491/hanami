@@ -3,6 +3,7 @@ package dashboard
 import (
 	"context"
 	"testing"
+	"time"
 
 	"hanami/internal/drive"
 	"hanami/internal/session"
@@ -10,6 +11,25 @@ import (
 
 	"github.com/nbd-wtf/go-nostr"
 )
+
+// The pending overlay returns a recent write and prunes an expired one.
+func TestPendingOverlayTTL(t *testing.T) {
+	d, _ := testDash(t, session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil }))
+	pk := "pk-overlay"
+	d.stashPending(pk, "n1", drive.Node{Type: drive.TypeFolder, Name: "A"})
+	if got := d.pendingFor(pk); len(got) != 1 || got["n1"].Name != "A" {
+		t.Fatalf("expected pending n1=A, got %+v", got)
+	}
+	// Force-expire the entry; pendingFor should prune it.
+	d.mu.Lock()
+	e := d.pendingNodes[pk]["n1"]
+	e.at = time.Now().Add(-3 * time.Minute)
+	d.pendingNodes[pk]["n1"] = e
+	d.mu.Unlock()
+	if got := d.pendingFor(pk); len(got) != 0 {
+		t.Errorf("expired pending entry should be pruned, got %+v", got)
+	}
+}
 
 // A cached drive key is returned without touching the signer or relays; forgetting
 // it (logout) drops it, after which a keyless session (nil pool, no event) misses.

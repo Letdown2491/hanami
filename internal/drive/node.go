@@ -31,9 +31,10 @@ const (
 // Node is the decrypted content of a drive node. Fields irrelevant to the node's
 // type are omitted (see docs/drive.md).
 type Node struct {
-	Type   NodeType `json:"type"`
-	Name   string   `json:"name"`
-	Parent string   `json:"parent"` // parent folder id, or Root
+	Type    NodeType `json:"type"`
+	Name    string   `json:"name"`
+	Parent  string   `json:"parent"`            // parent folder id, or Root
+	Deleted bool     `json:"deleted,omitempty"` // tombstone: this node's event replaces the real one so the deletion survives even where NIP-09 isn't honored
 
 	// File fields.
 	BlobHash   string   `json:"blobHash,omitempty"`

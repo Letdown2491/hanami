@@ -216,9 +216,46 @@ func (d *Dashboard) deleteDriveNodesForShas(ctx context.Context, sess *session.S
 	}
 }
 
+// pendingNode is a recent local drive write kept in an in-memory overlay, so it
+// shows in the view immediately (before relays index it) and survives propagation
+// lag. Aged out after pendingTTL, by which point the relay fetch reflects it.
+type pendingNode struct {
+	node drive.Node
+	at   time.Time
+}
+
+const pendingTTL = 2 * time.Minute
+
+// stashPending records a just-published node in the session overlay.
+func (d *Dashboard) stashPending(pubkey, id string, n drive.Node) {
+	d.mu.Lock()
+	if d.pendingNodes[pubkey] == nil {
+		d.pendingNodes[pubkey] = map[string]pendingNode{}
+	}
+	d.pendingNodes[pubkey][id] = pendingNode{node: n, at: time.Now()}
+	d.mu.Unlock()
+}
+
+// pendingFor returns the session's non-expired pending writes, pruning stale ones.
+func (d *Dashboard) pendingFor(pubkey string) map[string]drive.Node {
+	out := map[string]drive.Node{}
+	d.mu.Lock()
+	m := d.pendingNodes[pubkey]
+	for id, p := range m {
+		if time.Since(p.at) > pendingTTL {
+			delete(m, id) // relays have caught up; drop the overlay entry
+			continue
+		}
+		out[id] = p.node
+	}
+	d.mu.Unlock()
+	return out
+}
+
 // putNode publishes (creates or replaces) a drive node under the session's drive
-// key, ensuring the drive key exists first. Shared by the write path and the
-// migration. d.publish invalidates the view cache, so the change shows on reload.
+// key, ensuring the drive key exists first, and stashes it in the pending overlay
+// so it shows instantly. Shared by the write path and the migration. d.publish
+// invalidates the view cache, so the change shows on the next render.
 func (d *Dashboard) putNode(ctx context.Context, sess *session.Session, id string, n drive.Node) error {
 	dk, err := d.ensureDriveKey(ctx, sess)
 	if err != nil {
@@ -228,7 +265,11 @@ func (d *Dashboard) putNode(ctx context.Context, sess *session.Session, id strin
 	if err != nil {
 		return err
 	}
-	return d.publishRetry(ctx, sess, ev)
+	if err := d.publishRetry(ctx, sess, ev); err != nil {
+		return err
+	}
+	d.stashPending(sess.Pubkey, id, n)
+	return nil
 }
 
 // publishRetry publishes with a few backoff retries, so a transient signer/relay
@@ -270,19 +311,18 @@ func (d *Dashboard) deleteNode(ctx context.Context, sess *session.Session, id st
 	if sess == nil || sess.Signer == nil {
 		return errors.New("sign in with a signer to delete")
 	}
-	ev := nostr.Event{
-		Kind: 5,
-		Tags: nostr.Tags{{"a", fmt.Sprintf("%d:%s:%s", drive.NodeKind, sess.Pubkey, id)}},
-	}
-	if err := d.publishRetry(ctx, sess, ev); err != nil {
+	// Tombstone: replace the node with a deleted marker. Because 30630 is
+	// parameterized-replaceable, relays keep this newest version, so the deletion
+	// survives even where NIP-09 isn't honored and across restarts. putNode also
+	// stashes it in the pending overlay, so it disappears from the view instantly.
+	if err := d.putNode(ctx, sess, id, drive.Node{Deleted: true}); err != nil {
 		return err
 	}
-	// Relays don't reliably honor a NIP-09 delete of a parameterized-replaceable
-	// event, so suppress the re-fetch this session (mirrors deletedFolders), else a
-	// deleted node reappears on reload.
-	d.mu.Lock()
-	d.deletedNodes[id] = true
-	d.mu.Unlock()
+	// Also NIP-09, best-effort, to free storage on relays that honor it.
+	_ = d.publishRetry(ctx, sess, nostr.Event{
+		Kind: 5,
+		Tags: nostr.Tags{{"a", fmt.Sprintf("%d:%s:%s", drive.NodeKind, sess.Pubkey, id)}},
+	})
 	return nil
 }
 
@@ -331,13 +371,18 @@ func (d *Dashboard) loadDriveTree(ctx context.Context, sess *session.Session) (*
 		if err != nil || id == "" {
 			continue
 		}
-		d.mu.Lock()
-		gone := d.deletedNodes[id]
-		d.mu.Unlock()
-		if gone {
-			continue // deleted this session; relay may still be serving it
-		}
 		nodes[id] = n
+	}
+	// Overlay recent local writes (create/edit/tombstone), so a just-made change
+	// shows before relays index it; a pending write wins over the relay version.
+	for id, n := range d.pendingFor(sess.Pubkey) {
+		nodes[id] = n
+	}
+	// Drop tombstoned nodes (deleted, from a pending tombstone or a propagated one).
+	for id, n := range nodes {
+		if n.Deleted {
+			delete(nodes, id)
+		}
 	}
 	return drive.BuildTree(nodes), true
 }
