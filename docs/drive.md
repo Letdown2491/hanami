@@ -1,0 +1,249 @@
+# hanami Encrypted Drive (spec)
+
+Status: draft, pre-implementation. Target 0.8.0 (the last feature train before the
+1.0 freeze). This is a one-way migration, so the schema here is meant to be final.
+
+A hanami drive is a private, encrypted file system: blobs live on Blossom, and a
+single encrypted index of nodes (files and folders) lives on Nostr relays. It
+draws the good ideas from NIP-FS (one kind, one drive key you unlock once) and
+fixes its weaknesses (virtual-folder limits, O(files) folder rename, chunking,
+homegrown crypto).
+
+## Goals
+
+- **Private by default.** Relays see only opaque events; they cannot tell a file
+  from a folder, a public file from a private one, or read any name, path, or
+  structure.
+- **Unlock once.** One signer operation per session yields the drive key; every
+  index event then decrypts locally with no further signer round-trips.
+- **One kind.** Files and folders are the same event kind; type is a content
+  field, not a kind and not a cleartext tag.
+- **Cheap structure edits.** Renaming or moving a folder is O(1), one event, no
+  matter how many files it holds.
+- **Sharing-ready.** A later release can share one folder by wrapping its key to a
+  recipient, with no schema change and no second migration.
+
+## Threat model
+
+- **Nostr relays** see a set of `kind:30630` replaceable events with random `d`
+  identifiers and opaque ciphertext content. No names, paths, types, membership,
+  or counts-by-type are exposed. (The number of nodes and their timestamps are
+  visible, as with any event set.)
+- **Blossom servers** see opaque blobs addressed by hash and their sizes. Private
+  blobs are ciphertext; public blobs are plaintext (their whole point). The byte
+  host never learns a private blob's plaintext, name, or which drive it belongs
+  to. (Blob sizes are visible, same as today.)
+- **The hanami daemon** is your own machine; it holds the drive key and plaintext
+  transiently to render and to serve. Privacy is from relays / Blossom / the
+  network, not from your own daemon.
+
+## Keys
+
+- **Drive key (`DK`)**: a random 32-byte secret. It is the NIP-44 conversation
+  key for every node's content. Stored wrapped to the owner: `NIP-44-to-self`
+  (signer ECDH of you-to-you) as a NIP-78 app-data entry (`kind:30078`,
+  `d="hanami/drive-key"`). Unlocking = one `signer.NIP44Decrypt` of that entry;
+  after that, all node content is `nip44.Encrypt/Decrypt(json, DK)` **locally**,
+  no signer. (0.8.0 already builds the app-data layer, so `DK` just lives there.)
+- **Per-file blob key**: a random 32-byte AES-256-GCM key per private file, kept
+  in that file node's (DK-encrypted) content. Public files have none.
+- **Folder key (`FK`)**: reserved for sharing (post-1.0), a per-folder key that a
+  shared subtree is re-encrypted under and wrapped to a recipient. Not used for
+  owner-only drives; see Sharing.
+
+## The drive-node event
+
+One event per node. Kind **30630** (parameterized-replaceable). Provisional; to be
+reserved via a nostr PR before 1.0. Subsumes the older kinds (see Migration).
+
+```
+{
+  "kind": 30630,
+  "tags": [
+    ["d", "<random 16-hex-char node id>"],
+    ["client", "hanami"]
+  ],
+  "content": "<NIP-44 v2 ciphertext of the node JSON, conversation key = DK>",
+  ...
+}
+```
+
+No cleartext type/name/path tags: everything descriptive is inside `content`.
+
+### Node content (decrypted JSON)
+
+Common:
+```
+{
+  "type": "file" | "folder",
+  "name": "<display name>",
+  "parent": "<parent node id>" | "root"
+}
+```
+
+A **file** adds:
+```
+  "blobHash":  "<sha-256 hex of the stored blob>",
+  "size":      <plaintext size, bytes>,
+  "mime":      "<MIME type>",
+  "public":    true | false,
+  "blobKey":   "<hex AES-256 key>",   // present iff public == false
+  "blobNonce": "<hex 12-byte nonce>", // present iff public == false
+  "uploadedAt": <unix ms>
+```
+
+A **folder** adds (all optional):
+```
+  "color": "<palette token>",
+  "emoji": "<single emoji>",
+  "sharePolicy": "all" | "none"
+```
+
+## Tree, paths, empty folders
+
+- Every node has a stable random **id** (its `d` tag). References are by **id**,
+  never by path or name.
+- `parent` is the parent folder's id, or `"root"`.
+- The virtual path of a node is *derived* by walking `parent` links and joining
+  `name`s. Paths never appear on the wire.
+- **Empty folders** are ordinary folder nodes with no children referring to them,
+  they exist because the node exists (unlike NIP-FS, where folders are purely
+  derived and empty ones cannot exist).
+- **Membership** is derived: a folder's members are the file nodes whose `parent`
+  is that folder's id. No separate member list, so no per-folder size cap.
+- **Orphans:** a node whose `parent` id does not resolve to a live folder is shown
+  at the root. (This is how folder deletion leaves files in place.)
+
+### Why id references (not paths)
+
+Renaming a folder edits **one** node (`name`); moving a folder edits **one** node
+(`parent`). Children reference the folder's id, which never changes, so the whole
+subtree follows with a single event. This is O(1), versus NIP-FS (rewrite every
+file in the folder) and versus hanami-today (re-address the whole subtree).
+
+## Blobs
+
+- A blob is stored **whole** (never chunked), content-addressed by the SHA-256 of
+  the stored bytes. Chunking is rejected: it breaks the whole-blob content
+  addressing that dedup, durability, and hash-healing rely on.
+- **Private file:** AES-256-GCM over the plaintext with a random 32-byte key and
+  12-byte nonce (both in the node content). Stored bytes = ciphertext; `blobHash`
+  = SHA-256 of the ciphertext. Server sees octet-stream ciphertext only.
+- **Public file:** the plaintext bytes are stored as-is; `blobHash` = SHA-256 of
+  the plaintext; `public: true`, no `blobKey`. Anyone with the hash can fetch it;
+  share links serve it directly.
+
+## Operations
+
+- **Create file:** encrypt (if private) and store the blob; publish a file node
+  with `parent` = target folder id.
+- **Create folder:** publish a folder node (empty). Random id.
+- **Rename:** republish the node (same `d`) with a new `name`.
+- **Move:** republish the node (same `d`) with a new `parent`. Folders move their
+  whole subtree in one event.
+- **Delete file:** NIP-09 (`kind:5`) on `30630:<pubkey>:<d>` + Blossom blob delete
+  (refcounted, as today).
+- **Delete folder:** delete the folder node; its child files become orphans (shown
+  at root, not deleted), matching today's "your files are not deleted." Subfolders
+  are deleted recursively.
+
+## Public files and NIP-94
+
+The public/private choice is about the **blob**, not the index. A public file's
+blob is fetchable by hash, but its index entry is encrypted like everything else,
+so relays never learn that you own a given public hash under a given name in a
+given folder. Public *discovery* on Nostr (a `kind:1063` NIP-94 event) is a
+separate, explicit, opt-in "publish to Nostr" action per file, never automatic.
+
+## Sharing (post-1.0, no re-migration)
+
+To share a folder `F`:
+
+1. Generate a folder key `FK`.
+2. Re-encrypt `F` and its descendant nodes under `FK` instead of `DK`. A node
+   carries a small hint of which key encrypts it (a key-id), so a reader tries the
+   right key; the owner holds `FK` too (wrapped to self alongside `DK`).
+3. Wrap `FK` to the recipient: `NIP-44(FK -> recipient pubkey)`. They fetch the
+   subtree, unwrap `FK`, and read it.
+4. File blob keys for shared files travel inside those (now FK-encrypted) file
+   nodes, so the recipient can decrypt the blobs.
+
+Un-share = rotate `FK`, re-wrap to remaining parties, and re-key the subtree. A
+prior recipient keeps whatever they already fetched (state honestly in the UI).
+This needs no new kind and no migration: it is a key change on existing 30630
+nodes.
+
+## Crypto
+
+- **Index content:** NIP-44 v2, conversation key = `DK` (for owner content) or an
+  `FK` (for shared subtrees). Uses go-nostr's `nip44` primitives directly with a
+  provided conversation key; the identity signer is used only to wrap/unwrap `DK`
+  and the `FK`s.
+- **NIP-44 v3 (deferred, not required).** v3 (draft) adds context-rebinding
+  protection, binary payloads, signer access-control, and >65 KB plaintexts. None
+  of these are needed here: per-node events keep every payload well under the 64 KB
+  v2 cap, and blobs use AES-256-GCM directly (binary, uncapped). More importantly,
+  v3 signer support is currently Amber-only, and `DK` is wrapped through the user's
+  signer, so requiring v3 would break bunker/NIP-07 users, and pinning a one-way
+  migration to a low-adoption draft is the risk we are avoiding. Because `DK` is
+  just a 32-byte key and node-content encryption is local, adopting v3 later (once
+  signer + library support is broad) is a non-breaking internal re-encryption, no
+  schema change.
+- **Blobs:** AES-256-GCM, random key + nonce, whole-file. No base64-before-encrypt
+  (NIP-FS's 33% inflation), no chunking, no homegrown AEAD framing.
+- Clients MUST skip nodes they cannot decrypt. When two events share a `d`, the
+  highest `created_at` wins (replaceable-event rule).
+
+## Migration (one-way, pre-1.0)
+
+The drive subsumes three current kinds:
+
+- `kind:30000` `d="bloom-folder:<path>"`: folders (cleartext today).
+- `kind:30064`: private files (per-file NIP-44-to-self, current).
+- `kind:30065`: public files (plaintext index, current).
+
+Playbook (the proven private-files pattern):
+
+1. **Dual-read.** Build the library from the union of legacy (30000/30064/30065)
+   and new (30630), so nothing is ever stranded during the transition.
+2. **New writes go to 30630** under `DK`.
+3. **Migrate** (opt-in "migrate now" + lazy-on-edit, no forced signer storm):
+   - Each legacy folder -> a 30630 folder node with a fresh id; record path -> id.
+   - Each legacy private file -> a 30630 file node (`private`, reuse its existing
+     blob + key; `parent` = id resolved from its old folder path).
+   - Each legacy public file -> a 30630 file node (`public: true`; `parent` from
+     its old folder path).
+   - Publish new-before-delete-old; then NIP-09 the legacy events.
+4. When legacy events are gone, drop the dual-read.
+
+This is the **only** folder/file migration: 30630 is the final schema.
+
+## Kind reservation
+
+Reserve **one** kind, **30630**, via a nostr PR, and document this schema. The
+number is a nod to NIP-94 File Metadata (kind 1063) lifted into the
+parameterized-replaceable range (30000-39999), since the drive is exactly an
+encrypted file-metadata index; it is currently unused.
+
+**30064 (private files) and 30065 (public files) are retired.** Both were
+introduced only a couple releases ago; their data migrates into 30630 (see
+Migration) and no new events of either kind are ever written again. Likewise the
+`kind:30000` folder events go away. So the 1.0 stability contract freezes a
+**single** drive kind (30630), not three, and hanami stops publishing anything
+under 30000/30064/30065.
+
+## Divergence from NIP-FS (kind 34578)
+
+We keep NIP-FS's good ideas (one kind, one drive key unlocked once, per-file blob
+key in the encrypted index) and deliberately differ:
+
+- **First-class folder nodes** (not virtual) -> empty folders and folder metadata
+  (color/emoji/share-policy) exist.
+- **Id-based parent references** -> O(1) folder rename/move (NIP-FS is O(files)).
+- **Whole blobs, standard crypto** -> no chunking, no base64 inflation, no bespoke
+  AEAD; plain NIP-44 v2 + AES-256-GCM, preserving content-addressed dedup and
+  durability.
+- **Type in encrypted content**, not a cleartext `t` tag -> relays cannot even
+  distinguish files from folders.
+
+We do not adopt or interoperate with kind 34578; this is hanami's own schema.

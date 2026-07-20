@@ -1,41 +1,51 @@
-# hanami 0.8.0: App-specific data (NIP-78) + folder event-kind migration
+# hanami 0.8.0: App-specific data (NIP-78) + the Encrypted Drive
 
 Status: planned, not started. Decided 2026-07-19. It's the last feature train
 before the 0.9.0 freeze, so it carries two independent bodies of work: the NIP-78
-app-data layer (below) and the folder event-kind migration (next section, a
-pre-1.0 correctness fix).
+app-data layer (below) and the Encrypted Drive migration (next section, a pre-1.0
+correctness + privacy fix).
 
-## Folder event-kind migration (kind:30000 -> kind:30066)
+## The Encrypted Drive (unifies kinds 30000/30064/30065 -> one encrypted kind)
 
-**Why it's pre-1.0 and non-negotiable.** Folders currently publish as `kind:30000`
-(`FolderKind`), which is NIP-51 **Follow sets** (members are `p` tags = pubkeys of
-people you follow). hanami's folders instead carry `d="bloom-folder:<path>"` and
-`x` tags holding **blob SHAs**, so to any other nostr client they read as malformed
-follow sets. That's spec-abuse: ecosystem-visible the moment hanami goes public,
-and frozen by the 1.0 stability contract (fixing the kind after 1.0 = a breaking
-migration). Private files hit the identical problem and were already moved off
-kind:30000 to provisional per-file kinds 30064/30065 for exactly this reason.
+**Full schema: `docs/drive.md`.** This section is the plan; that doc is the spec.
 
-**The fix.** New provisional kind **30066** (next after 30064 private / 30065
-public) for folder structure. Same content shape (d=`bloom-folder:<path>`, `x`-tag
-SHA members, name hints, folder path, share policy, visibility), correct kind.
+**Why it's pre-1.0 and non-negotiable.** Folders currently publish as `kind:30000`,
+which is NIP-51 **Follow sets** (members are `p`-tag pubkeys); hanami puts `x`-tag
+blob SHAs there, so to any other client they read as malformed follow sets, spec
+abuse that becomes ecosystem-visible the moment we go public and gets frozen by the
+1.0 stability contract. Fixing this is the trigger; doing it right is the goal.
 
-**Migration playbook (reuse the private-files one):** dual-read (old kind:30000
-folders + new 30066), new writes use 30066, opt-in or automatic migrate,
-delete-both-formats (publish-new-before-delete-old). Surface: `internal/folders/
-{folders,write,fetch}.go` plus the dashboard callers (newfolder, movefolder,
-mergefolder, migrate, thumb, privateupload, folderops).
+**The decision (why unified, not just a folder kind swap).** Once folders are
+encrypted-by-default (they should be: public folder metadata leaks your whole
+organization to relays for zero benefit), the *kind* stops carrying meaning, a
+relay sees opaque events regardless of type. So the type belongs in encrypted
+content, not in three separate kinds. We therefore collapse 30064 (private files),
+30065 (public files), and the folder kind into **one encrypted drive-node kind
+(30630)**: one event per node (file or folder), `d` = opaque random id, content
+NIP-44-encrypted under a **drive key `DK`** that's unlocked once per session (the
+NIP-FS "one drive key" idea; `DK` lives in the app-data layer this release builds).
 
-**Design constraints:**
-- **Reserve 30066 upstream** via the nostr PR alongside 30064/30065 (ties into
-  0.9.0's 1.0 stability contract).
-- **Forward-compatible with drive-key.** Design the 30066 folder event so a folder
-  can later gain an encrypted (drive-key) variant without a *second* migration.
-  Drive-key encrypted drives ([[nip-fs-drivekey-idea]]) therefore take the NEXT
-  kind, **30067**, not 30066.
-- **Membership shape (open):** keep members as `x`-tag SHAs (recommended for now,
-  simplest, and empty folders + ordering need the event regardless), vs. deriving
-  membership from the per-file 30064/30065 events (bigger change, defer).
+**Key properties (see docs/drive.md for the full schema):**
+- Id-based `parent` references -> **O(1)** folder rename/move (no per-file rewrite).
+- First-class folder nodes -> empty folders + folder metadata (color/emoji/share
+  policy) have a home.
+- Whole-blob AES-256-GCM (no chunking) -> preserves content-addressed dedup +
+  durability. Public files keep a plaintext blob but a **private index entry**.
+- Sharing (post-1.0) = re-key a subtree under a folder key wrapped to a recipient;
+  **no new kind, no second migration** (there is no separate drive/share kind).
+- Crypto: NIP-44 v2 now (universal signer support); NIP-44 v3 deferred (Amber-only,
+  draft; a non-breaking future upgrade since node content is encrypted locally).
+
+**Migration (one-way, the proven private-files playbook):** dual-read legacy
+(30000 folders + 30064 private + 30065 public) ∪ new (30630); new writes go to
+30630 under `DK`; opt-in "migrate now" + lazy-on-edit; publish-new-before-delete-old;
+drop dual-read once legacy is gone. Reserve the single kind 30630 via the nostr PR
+(ties to 0.9.0's stability contract). 30064/30065 retire.
+
+**Sequence within 0.8.0:** build the drive (spec -> DK/app-data key storage ->
+schema + read/write -> migration) first, since it's the pre-1.0 correctness+privacy
+fix; then the rest of the app-data features below. Note `DK` storage rides the
+app-data layer, so the two workstreams reinforce each other.
 
 ## Goal & principles
 
@@ -53,7 +63,9 @@ namespaced, replaceable, encrypted document store.
 Event model:
 
 - Kind `30078` (NIP-78), one event per concern via distinct `d` tags:
-  `hanami/prefs`, `hanami/server-names`, `hanami/pins`, `hanami/folder-meta`.
+  `hanami/prefs`, `hanami/server-names`, `hanami/pins`, `hanami/drive-key`.
+  (Folder color/emoji do NOT get an app-data namespace, they live inside the drive
+  folder node, see the Encrypted Drive section.)
 - Content = NIP-44-to-self ciphertext of a JSON payload. Each feature owns its
   payload struct; the layer treats it as opaque JSON.
 
@@ -63,7 +75,7 @@ API shape:
 const Kind = 30078
 const (
     NSPrefs = "hanami/prefs"; NSServerNames = "hanami/server-names"
-    NSPins  = "hanami/pins";  NSFolderMeta  = "hanami/folder-meta"
+    NSPins  = "hanami/pins";  NSDriveKey    = "hanami/drive-key"
 )
 type EncryptFunc func(plaintext string) (string, error)  // sess.Signer.NIP44Encrypt(self)
 type DecryptFunc func(ciphertext string) (string, error) // sess.Signer.NIP44Decrypt(self)
@@ -80,7 +92,7 @@ uses.
 
 1. **Cookie** keeps the decrypted prefs doc, so per-render reads stay cookie-only
    (zero decrypt, zero relay), matching today's cost.
-2. **Per-session cache** holds the decrypted docs for pins/folder-meta.
+2. **Per-session cache** holds the decrypted docs (pins, drive key) + the drive tree.
 3. **Nostr** is the source of truth, hydrated in the background at session start.
 
 Flow:
@@ -127,50 +139,51 @@ per session. For a bunker that is a few background round-trips; acceptable.
 
 Wires into the LIBRARY -> Pinned sidebar slot reserved by 0.7.0.
 
-- Payload: ordered `[]Pin{Kind string /* file|folder */; ID string /* sha |
-  folder-id */}`. Files + folders.
+- Payload: ordered `[]Pin{Kind string /* file|folder */; ID string /* drive node
+  id */}`. Files + folders. In the drive era a pin references a **stable node id**
+  (the `d` of a 30630 node), which never changes on rename or move, so a pin
+  follows its target with no re-keying (a real simplification over path-based ids).
 - UI: pin/unpin in the file and folder overflow menus (toggle); the "Pinned" row
   appears in the LIBRARY zone. New `/app/pin` POST toggles the doc, republishes,
   swaps the section.
 - Graceful degrade: a pinned file whose bytes are not reachable on this instance
-  renders as an "unavailable" tile; a pinned folder that no longer exists is pruned
-  on render.
-- Re-key on rename/move (see cross-cutting).
-- Tests: toggle, prune-missing, re-key across a nested move.
+  renders as an "unavailable" tile; a pin whose node id no longer resolves is
+  pruned on render.
+- Tests: toggle, prune-missing, survives a rename/move (id stable).
 
-## Phase 3: Folder color / emoji (`hanami/folder-meta`)
+## Folder color / emoji (delivered with the Encrypted Drive, not a separate phase)
 
-Gives the 0.7.0 FOLDERS rows their color/emoji.
+Folder color/emoji are **fields on the drive folder node** (`color`, `emoji` in
+the 30630 folder content), not a separate `hanami/folder-meta` app-data doc. This
+is strictly better: they are encrypted with the folder, they follow the folder's
+stable id automatically (no re-keying), and there is one source of truth.
 
-- Payload: `map[folderID]FolderStyle{ Emoji string; Color string }`.
-- UI: folder overflow menu -> "Customize" modal: emoji input + preset grid, plus
-  ~6 color swatches + none. Folder tiles + sidebar rows render the emoji in place
-  of the default glyph, tinted by color.
+- UI: folder overflow menu -> "Customize" modal (emoji input + preset grid, ~6
+  color swatches + none). Folder tiles + sidebar rows render the emoji in place of
+  the default glyph, tinted by color. Editing republishes that one folder node.
 - Validation (security): sanitize emoji to a single grapheme with a byte cap;
   validate color against a fixed server-side palette and render it as a CSS class,
   not a raw value, so there is no style injection.
-- Re-key on rename/move (see cross-cutting).
-- Tests: set/clear, reject off-palette color, emoji sanitization, re-key across a
-  move.
+- Tests: set/clear, reject off-palette color, emoji sanitization.
 
 ## Cross-cutting concerns
 
-**Re-keying (the subtlest part).** One centralized helper
-`appdata.RepathFolder(oldID, newID)` updates both pins and folder-meta, called
-from all three folder-mutation flows (rename, move, merge). For a subtree move it
-must re-key every descendant folder id, not just the top, mirroring how members
-are repathed today in `movefolder.go`/`mergefolder.go`. Prune-on-render is the
-safety net if a re-key is ever missed.
+**Stable ids remove the re-keying problem.** Because drive nodes have stable
+random ids (rename/move edits one node's `name`/`parent`, never the id), pins and
+folder styling reference ids that do not change, so there is no "re-key on
+rename/move" work as there would be with path-based references. This is a
+deliberate benefit of the id-based drive schema.
 
 **Migration / back-compat.** Prefs: cookie persists; first hydrate seeds from
 nostr if present, else nostr is seeded from the cookie on next write. No data
 loss, no breaking event changes. Server-names: dual-format parse +
-republish-on-write.
+republish-on-write. The drive migration is covered in the Encrypted Drive section
+(and docs/drive.md).
 
-**Security / limits.** Bound every doc (pins count, folder-meta entries,
-name/emoji lengths) the way `servernames` bounds `maxName`, so a hostile signer
-cannot bloat events. Encrypted content is the whole privacy win: relays no longer
-see your prefs, pinned shas, or folder names.
+**Security / limits.** Bound every doc and node (pins count, per-node name/emoji
+lengths, child-count sanity) the way `servernames` bounds `maxName`, so a hostile
+signer cannot bloat events. Encrypted content is the whole privacy win: relays no
+longer see your prefs, pinned ids, or any file/folder name, path, or structure.
 
 **Multi-device races.** Replaceable event, last-writer-wins, same as server-names
 today. Acceptable; note it, do not over-engineer.
@@ -178,33 +191,51 @@ today. Acceptable; note it, do not over-engineer.
 ## Docs & release
 
 - `appVersion` -> `0.8.0`.
-- CHANGELOG 0.8.0: Added (settings/pins/folder-styling follow your npub; pinned
-  favorites; folder color/emoji), Changed (server-names now encrypted).
-- Help: extend "Files & folders" (pinning, folder customize) + a note that your
-  settings now follow your account. README feature list updated.
-- Four-lens review + deploy, same as prior releases.
+- CHANGELOG 0.8.0: Added (Encrypted Drive: private-by-default files & folders,
+  one-tap migration; settings/pins follow your npub; pinned favorites; folder
+  color/emoji), Changed (files & folders unified under one encrypted kind 30630;
+  server-names now encrypted), Removed (kinds 30000/30064/30065).
+- Help: rewrite "Files & folders" for the drive (private by default, migration),
+  add pinning + folder customize; note settings follow your account. README + the
+  private-files description updated to the drive model.
+- Reserve kind 30630 via a nostr PR; publish docs/drive.md as the schema reference.
+- Four-lens review + deploy, same as prior releases. Given a one-way migration,
+  weight the review toward the drive: migration idempotency, dual-read completeness
+  (nothing stranded), and crypto correctness.
 
 ## Risks
 
-1. Signer decrypt latency on hydrate (bunker), mitigated by backgrounding + cookie
-   cache; first paint falls back to cookie/defaults and fills in.
-2. Missed re-key on subtree moves -> orphaned pins/colors; mitigated by the
-   centralized helper, nested-move tests, and prune-on-render.
-3. Signer-less contexts cannot read encrypted server-names; verify none render
-   names without a signer (nil-safe hostname fallback already there).
+1. **One-way migration.** Irreversible per event; dual-read must be exhaustive so
+   nothing is stranded, and migration must be idempotent and
+   publish-new-before-delete-old. Highest-risk item; test hardest.
+2. Signer decrypt latency: `DK` unlock is one signer op per session, then all node
+   + app-data decrypts are local. Bunker users pay one round-trip on load, mitigated
+   by backgrounding + the stale-while-revalidate view cache; first paint falls back
+   to cached/last-good and fills in.
+3. Signer-less / read-only contexts cannot unlock `DK`, so the drive is unreadable
+   without a signer (same as private files today). Verify graceful empty/degraded
+   rendering, never an error.
 
 ## Build order
 
-Phase 1 (appdata pkg + tests -> crypto wiring -> hydrate goroutine -> prefs
-migration -> sidebar fold-in -> server-names encryption -> tests -> build/vet) ->
-Phase 2 (pins) -> Phase 3 (folder-meta) -> docs + version + review + deploy.
+1. **app-data layer core** (encrypted store + hydrate + tests): the drive's `DK`
+   rides this, so it comes first.
+2. **Encrypted Drive** (docs/drive.md): schema + node read/write, `DK`
+   create/unlock, dual-read of legacy 30000/30064/30065, migration (opt-in + lazy),
+   folder color/emoji fields, wire the existing folder/file UI onto drive nodes,
+   tests (migration idempotency, dual-read union, crypto round-trip).
+3. **Remaining app-data features:** prefs migration + sidebar-fold-in, server-names
+   encryption, pinned favorites (stable-id references).
+4. Docs + version + four-lens review + deploy.
 
 ## Out of scope
 
 - Recently-viewed (cut: sort-by-recent already covers it, and a relay write per
   file open is too chatty).
-- Drive-key encrypted private folders (separate track, see `docs/private-files.md`
-  and the drive-key design notes).
+- **Folder sharing** (handing an encrypted folder to another npub): the drive
+  schema is designed for it (re-key a subtree under a folder key wrapped to a
+  recipient, no new kind, no re-migration), but the sharing UX + file-key delivery
+  is post-1.0. 0.8.0 ships owner-only encrypted drives.
 - Instance/operator config (durability target, scrub interval, quotas, whitelist,
   owner, listen addr, restrict_servers_to_public, peers, instance key): stays in
   `config.toml` + data dir, per-instance not per-identity.
