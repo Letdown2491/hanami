@@ -221,9 +221,13 @@ today. Acceptable; note it, do not over-engineer.
 1. **app-data layer core** (encrypted store + hydrate + tests): the drive's `DK`
    rides this, so it comes first.
 2. **Encrypted Drive** (docs/drive.md): schema + node read/write, `DK`
-   create/unlock, dual-read of legacy 30000/30064/30065, migration (opt-in + lazy),
-   folder color/emoji fields, wire the existing folder/file UI onto drive nodes,
-   tests (migration idempotency, dual-read union, crypto round-trip).
+   create/unlock, dual-read of every legacy format (30000 folders, 30000 `d=private`
+   Bloom list, 30064, 30065, unnamed public blobs), **one unified "migrate to drive"
+   action** driven off the assembled library (opt-in + lazy) that **replaces the
+   current private-files migration tool** in Settings -> Storage (no more Bloom ->
+   30064 hop), folder color/emoji fields, wire the existing folder/file UI onto
+   drive nodes, tests (migration idempotency, dual-read union, crypto round-trip,
+   folder-first ordering + implicit-folder synthesis).
 3. **Remaining app-data features:** prefs migration + sidebar-fold-in, server-names
    encryption, pinned favorites (stable-id references).
 4. Docs + version + four-lens review + deploy.

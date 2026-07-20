@@ -202,32 +202,50 @@ nodes.
 
 ## Migration (one-way, pre-1.0)
 
-The drive subsumes three current kinds:
+The drive subsumes every legacy library format:
 
 - `kind:30000` `d="bloom-folder:<path>"`: folders (cleartext today).
-- `kind:30064`: private files (per-file NIP-44-to-self, current).
-- `kind:30065`: public files (plaintext index, current).
+- `kind:30000` `d="private"`: the original Bloom single private-list (pre-30064).
+- `kind:30064`: per-file private files (current, after the earlier migration).
+- `kind:30065`: per-file public files (current).
+- Unnamed public blobs: on Blossom `/list` with no relay event at all.
 
-Playbook (the proven private-files pattern):
+### One unified migration, driven off the assembled library
 
-1. **Dual-read.** Build the library from the union of legacy (30000/30064/30065)
-   and new (30630), so nothing is ever stranded during the transition. Reading a
-   legacy passphrase-locked private list uses the retained `envelope.go` path.
-2. **New writes go to 30630** under `DK`.
-3. **Migrate** (opt-in "migrate now" + lazy-on-edit, no forced signer storm):
-   - Each legacy folder -> a 30630 folder node with a fresh id; record path -> id.
-   - **Synthesize implicit folders:** a legacy file can name a folder path that has
-     no folder event (implicit folders exist today). Create a 30630 folder node for
-     any such path first, so no file is orphaned by a missing parent.
-   - Each legacy private file -> a 30630 file node (`private`, reuse its existing
-     blob + key; `parent` = id resolved from its old folder path).
-   - Each legacy public file -> a 30630 file node (`public: true`; `parent` from
-     its old folder path). NOTE: a public blob that had no name-hint event today
-     gets its **first** relay event here (see Performance & scale).
-   - Publish new-before-delete-old; then NIP-09 the legacy events.
-4. When legacy events are gone, drop the dual-read.
+There is **one** "Migrate to the encrypted drive" action, not a per-format tool.
+The **dual-read layer already normalizes all of the above into one in-memory
+library model** (folders + private entries + public items), so the migration
+operates on that assembled model and does not care which legacy kind a given item
+came from. It **replaces** the existing private-files migration tool (Bloom-list
+-> 30064); migrating via 30064 as an intermediate is pointless now that 30064 is
+itself retired, so we go straight to 30630.
 
-This is the **only** folder/file migration: 30630 is the final schema.
+Steps (idempotent + resumable, like the current tool; opt-in "migrate now" +
+lazy-on-edit, no forced signer storm):
+
+1. **Dual-read** assembles the library from the union of every legacy format above
+   plus any existing 30630 nodes, so nothing is stranded mid-transition. A legacy
+   passphrase-locked private list is read via the retained `envelope.go` path.
+2. **Folders first.** Each folder in the assembled model -> a 30630 folder node
+   with a fresh random id; build a `path -> newFolderId` map. **Synthesize implicit
+   folders:** a file may name a folder path with no folder event (implicit folders
+   exist today), create a 30630 folder node for any such path first, so no file is
+   orphaned.
+3. **Files.** Each file (private or public) -> a 30630 file node. `parent` is
+   resolved from the **file's own `FolderPath`** (the file is the source of truth
+   for where it lives; the legacy folder `x`-tag SHA lists are Bloom-compat baggage
+   that goes away). Private: reuse the existing ciphertext blob + per-file key,
+   `public:false`. Public: `public:true`, no key; a public blob that had no
+   name-hint event today gets its **first** relay event here (see Performance &
+   scale).
+4. **Delete legacy, new-before-old.** Only after an item's 30630 node exists,
+   NIP-09 the legacy event it came from (track provenance, or bulk-delete the
+   legacy kinds only after verifying every item has a 30630 node).
+5. When legacy events are gone, drop the dual-read.
+
+Idempotency: re-running migrates only items that lack a 30630 node, so a mid-run
+failure (or a fresh instance finishing the job) is safe. This is the **only**
+remaining folder/file migration; 30630 is the final schema.
 
 **Dual-read, not dual-write.** New writes go to 30630 only, there is no dual-write
 (that would reintroduce the O(n) cost the drive removes). Consequence: a hanami
