@@ -88,9 +88,12 @@ func TestKeepDriveBlobs(t *testing.T) {
 	priv := privatelist.PrivateList{Entries: []privatelist.PrivateEntry{{SHA256: "prv"}}}
 	public := map[string]bool{"pub": true}
 
-	got := keepDriveBlobs(lib, priv, public)
+	got, unindexed := keepDriveBlobs(lib, priv, public)
 	if len(got.Items) != 2 || got.TotalBlobs != 2 {
 		t.Fatalf("kept %d items (TotalBlobs %d), want 2", len(got.Items), got.TotalBlobs)
+	}
+	if len(unindexed) != 1 || unindexed[0].SHA256 != "extra" {
+		t.Errorf("unindexed = %+v, want [extra]", unindexed)
 	}
 	for _, it := range got.Items {
 		if it.SHA256 == "extra" {

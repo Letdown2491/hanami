@@ -87,11 +87,12 @@ func driveModel(tree *drive.Tree) ([]folders.Folder, privatelist.PrivateList, ma
 	return fl, priv, pubMeta
 }
 
-// keepDriveBlobs filters a /list library to the blobs the drive knows: public file
-// hashes plus private-entry ciphertext hashes. So the main view shows only drive
-// files (Model 2); the removed items are "unindexed" (bytes on a server with no
-// drive node), surfaced separately by the Unindexed view.
-func keepDriveBlobs(lib library.Library, priv privatelist.PrivateList, public map[string]bool) library.Library {
+// keepDriveBlobs splits a /list library into the blobs the drive knows (public
+// hashes plus private-entry ciphertext hashes) and the rest. The main view shows
+// only drive files (Model 2); the leftovers are "unindexed", bytes on a server
+// with no drive node (an interop upload, or not-yet-migrated), surfaced separately
+// by the Unindexed view.
+func keepDriveBlobs(lib library.Library, priv privatelist.PrivateList, public map[string]bool) (library.Library, []library.Item) {
 	known := make(map[string]bool, len(public)+len(priv.Entries))
 	for h := range public {
 		known[h] = true
@@ -100,12 +101,15 @@ func keepDriveBlobs(lib library.Library, priv privatelist.PrivateList, public ma
 		known[e.SHA256] = true
 	}
 	kept := make([]library.Item, 0, len(lib.Items))
+	var unindexed []library.Item
 	for _, it := range lib.Items {
 		if known[it.SHA256] {
 			kept = append(kept, it)
+		} else {
+			unindexed = append(unindexed, it)
 		}
 	}
 	lib.Items = kept
 	lib.TotalBlobs = len(kept)
-	return lib
+	return lib, unindexed
 }

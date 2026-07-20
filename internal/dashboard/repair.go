@@ -136,7 +136,7 @@ func (d *Dashboard) scopedHealth(ctx context.Context, sess *session.Session, r *
 
 	pubItems, privEntries := d.scopeItems(sess.Pubkey, folderList, lib, priv, livePlacement, server, path, kind)
 	for _, it := range pubItems {
-		if _, _, _, visible := classifyPub(it, privateShas, pred, kind, privateView, nameBySha, typeBySha); !visible {
+		if _, _, _, visible := classifyPub(it, privateShas, pred, kind, privateView, false, nameBySha, typeBySha); !visible {
 			continue
 		}
 		bump(&sum, healthState(d.copyCount(sess.Pubkey, it.SHA256, it.Servers, it.Local), sum.Target))

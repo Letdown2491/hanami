@@ -97,7 +97,8 @@ type hydrateEntry struct {
 	folders      []folders.Folder
 	priv         privatelist.PrivateList
 	lib          library.Library
-	pubMeta      map[string]privatelist.FileMeta // sha -> public kind:30065 metadata
+	pubMeta      map[string]privatelist.FileMeta // sha -> public metadata (kind:30065, or the drive's own when drive-active)
+	unindexed    []library.Item                  // /list blobs with no drive node (drive-active only); shown in the Unindexed view
 	serverNames  map[string]string               // server URL -> display name (kind:30078)
 	serverCounts map[string]int                  // server URL(trimmed) -> overlay-corrected blob count
 	kindCounts   map[string]int                  // display-kind -> whole-library count (lazily memoized; nil until first render)
@@ -342,13 +343,14 @@ func (d *Dashboard) doHydrate(sess *session.Session) hydrateView {
 	// The drive is gated behind config (drive_enabled, off by default) while its
 	// write path + migration hardening are incomplete: with the gate off the view
 	// is always legacy, so the half-built drive-defined state is unreachable.
+	var unindexed []library.Item
 	if tree, ok := d.driveActive(ctx, sess); ok {
 		fs, pl, pubMeta = driveModel(tree) // pubMeta keys = the drive's public hashes
 		public := make(map[string]bool, len(pubMeta))
 		for h := range pubMeta {
 			public[h] = true
 		}
-		lib = keepDriveBlobs(lib, pl, public)
+		lib, unindexed = keepDriveBlobs(lib, pl, public)
 		names = d.fetchServerNames(ctx, sess.Relays, sess.Pubkey) // no 30065 fetch; names come from the drive
 	} else {
 		fs, pl = d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt, sess.PassKey)
@@ -364,7 +366,7 @@ func (d *Dashboard) doHydrate(sess *session.Session) hydrateView {
 	if !signerReady {
 		delete(d.cache, sess.Pubkey)
 	} else {
-		d.cache[sess.Pubkey] = hydrateEntry{folders: fs, priv: pl, lib: lib, pubMeta: pubMeta, serverNames: names, serverCounts: serverCounts, at: time.Now(), passKeyLen: len(sess.PassKey)}
+		d.cache[sess.Pubkey] = hydrateEntry{folders: fs, priv: pl, lib: lib, pubMeta: pubMeta, unindexed: unindexed, serverNames: names, serverCounts: serverCounts, at: time.Now(), passKeyLen: len(sess.PassKey)}
 	}
 	d.mu.Unlock()
 	return hydrateView{folders: fs, priv: pl, lib: lib}
@@ -720,9 +722,12 @@ type libraryData struct {
 	AllFilesHref   string
 	PrivateHref    string
 	PrivateActive  bool
-	SharedActive   bool       // the Shared (share-links) view is the active sidebar item
-	Shares         []shareRow // active share-link rows, rendered in the main pane when SharedActive
-	SharesPending  bool       // a shared recipient's profile is still resolving; poll /shares again
+	SharedActive    bool       // the Shared (share-links) view is the active sidebar item
+	Shares          []shareRow // active share-link rows, rendered in the main pane when SharedActive
+	SharesPending   bool       // a shared recipient's profile is still resolving; poll /shares again
+	UnindexedHref   string     // the Unindexed view (drive-active only)
+	UnindexedActive bool
+	UnindexedCount  int // /list blobs with no drive node; row shown only when > 0
 	NewFolderHref  string
 	UploadHref     string
 	UploadTargets  []uploadOpt
@@ -1105,7 +1110,7 @@ func (d *Dashboard) copyCount(pubkey, sha string, listServers []string, local bo
 // and returns its display name (with a short-hash fallback), kind, and glyph ext.
 // Shared by the render loop and scopedHealth so the grid, footer, and durability
 // panel agree on exactly what a view contains.
-func classifyPub(it library.Item, privateShas map[string]bool, pred blossom.Predicate, kind string, privateView bool, nameBySha, typeBySha map[string]string) (name, itemKind, ext string, visible bool) {
+func classifyPub(it library.Item, privateShas map[string]bool, pred blossom.Predicate, kind string, privateView, unindexedView bool, nameBySha, typeBySha map[string]string) (name, itemKind, ext string, visible bool) {
 	if privateShas[it.SHA256] {
 		return "", "", "", false // a private ciphertext never renders as a public file
 	}
@@ -1117,7 +1122,9 @@ func classifyPub(it library.Item, privateShas map[string]bool, pred blossom.Pred
 		name = short(it.SHA256)
 	}
 	itemKind, ext = kindAndExt(effType(it.Type, typeBySha[it.SHA256]), name)
-	visible = !privateView && (kind == "" || itemKind == kind)
+	// The Unindexed view lists its items regardless of the kind filter (it is its
+	// own scope), so it isn't narrowed to a content kind.
+	visible = !privateView && (unindexedView || kind == "" || itemKind == kind)
 	return name, itemKind, ext, visible
 }
 
@@ -1287,6 +1294,23 @@ func kindLabel(k string) string {
 // an orthogonal axis to the content kinds (image/video/…), so it's its own view.
 const privateKind = "private"
 
+// unindexedKind is the pseudo-kind for the Unindexed view: /list blobs the drive
+// doesn't index (interop uploads, or not-yet-migrated bytes).
+const unindexedKind = "__unindexed__"
+
+// unindexedOf returns the session's unindexed /list items (bytes with no drive
+// node), computed during hydration. Empty when the drive is off or everything is
+// indexed.
+func (d *Dashboard) unindexedOf(ctx context.Context, sess *session.Session) []library.Item {
+	d.cachedView(ctx, sess) // warm the cache
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c, ok := d.cache[sess.Pubkey]; ok {
+		return c.unindexed
+	}
+	return nil
+}
+
 // navKind is a sidebar "Kinds" filter row.
 type navKind struct {
 	Label  string
@@ -1339,11 +1363,11 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	// kind filters the file list to one display kind (image/video/…). When set,
 	// the view goes flat, subfolders are hidden, like a search result.
 	kind := r.URL.Query().Get("kind")
-	privateView := kind == privateKind // show only encrypted files
-	// Keep the "private" pseudo-kind (it's a valid view, just not a content kind).
-	// Resetting it would make the Private view fall through to root behavior,
-	// rendering folders and hiding foldered private files.
-	if !validKind(kind) && !privateView {
+	privateView := kind == privateKind      // show only encrypted files
+	unindexedView := kind == unindexedKind  // /list blobs with no drive node
+	// Keep these pseudo-kinds (valid views, not content kinds); resetting them would
+	// fall through to root behavior, rendering folders and hiding their items.
+	if !validKind(kind) && !privateView && !unindexedView {
 		kind = ""
 	}
 
@@ -1383,6 +1407,14 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		// Which files belong in the current view (shared with the durability modal so
 		// the footer and the panel always agree on scope).
 		pubItems, privEntries = d.scopeItems(sess.Pubkey, folderList, lib, priv, livePlacement, server, path, kind)
+		if unindexedView {
+			// The Unindexed view is a flat list of /list blobs with no drive node,
+			// held aside during hydration, not part of the drive library.
+			pubItems, privEntries = d.unindexedOf(r.Context(), sess), nil
+			for i := range pubItems {
+				livePlacement[pubItems[i].SHA256] = &pubItems[i]
+			}
+		}
 	}
 	fp := newFolderPolicy(folderList)           // O(1) share-policy lookups, built once per render
 	blockedShas := fp.blockedShas()             // public blobs in a non-shareable folder subtree
@@ -1476,7 +1508,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 
 	fileItems := make([]fileItem, 0)
 	for _, it := range pubItems {
-		name, itemKind, ext, visible := classifyPub(it, privateShas, pred, kind, privateView, nameBySha, typeBySha)
+		name, itemKind, ext, visible := classifyPub(it, privateShas, pred, kind, privateView, unindexedView, nameBySha, typeBySha)
 		if !visible {
 			continue
 		}
@@ -1776,9 +1808,12 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		AllFilesHref:   viewHref(view, "", "", "", ""),
 		PrivateHref:    viewHref(view, "", "", "", privateKind),
 		PrivateActive:  privateView,
-		SharedActive:   sharedView,
-		Shares:         shareRows,
-		SharesPending:  sharesPending,
+		SharedActive:    sharedView,
+		Shares:          shareRows,
+		SharesPending:   sharesPending,
+		UnindexedHref:   viewHref(view, "", "", "", unindexedKind),
+		UnindexedActive: unindexedView,
+		UnindexedCount:  len(d.unindexedOf(r.Context(), sess)),
 		NewFolderHref:  opHref("/folder/new", "", path, backURI),
 		UploadHref:     "/upload-modal?" + url.Values{"path": {path}, "back": {backURI}}.Encode(),
 		UploadTargets:  uploadOptsFor(d, sess, r),
