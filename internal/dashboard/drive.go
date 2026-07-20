@@ -464,8 +464,13 @@ func (d *Dashboard) cachedDriveNodes(ctx context.Context, sess *session.Session,
 		}
 		raw[id] = fetchedNode{node: n, ts: ev.CreatedAt}
 	}
-	if len(raw) == 0 && have && len(e.nodes) > 0 {
-		return e.nodes // transient empty fetch: keep the last good snapshot, don't cache the blank
+	if have && len(raw) < len(e.nodes) {
+		// A drive's node set only grows within a session (deletes are tombstones,
+		// which are still events), so a fetch that returns *fewer* nodes than we last
+		// saw is a partial/flaky relay read. Keep the last-good snapshot rather than
+		// caching the shrunken one, which would make drivePending over-count and, worse,
+		// let a re-run republish already-migrated nodes as duplicates.
+		return e.nodes
 	}
 	d.mu.Lock()
 	d.driveNodes[sess.Pubkey] = driveNodesEntry{nodes: raw, at: time.Now()}
