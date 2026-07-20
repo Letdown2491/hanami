@@ -3,10 +3,13 @@ package dashboard
 import (
 	"context"
 	"errors"
+	"time"
 
 	"hanami/internal/appdata"
 	"hanami/internal/drive"
 	"hanami/internal/session"
+
+	"github.com/nbd-wtf/go-nostr"
 )
 
 // loadDriveKey returns the session user's drive key, unlocking it once and caching
@@ -83,4 +86,47 @@ func (d *Dashboard) forgetDriveKey(pubkey string) {
 	d.mu.Lock()
 	delete(d.driveKeys, pubkey)
 	d.mu.Unlock()
+}
+
+// fetchDriveNodes loads all of the user's drive-node events (kind:30630) from
+// relays. Each node is a parameterized-replaceable event, so FetchManyReplaceable
+// already returns the newest per node id. Guarded for nil pool / no relays; bounded
+// by a read timeout so a stalled relay can't hang the assembly (the NIP-65 lesson).
+func (d *Dashboard) fetchDriveNodes(ctx context.Context, relays []string, pubkey string) []*nostr.Event {
+	if d.pool == nil || len(relays) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	var out []*nostr.Event
+	d.pool.FetchManyReplaceable(ctx, relays, nostr.Filter{
+		Kinds:   []int{drive.NodeKind},
+		Authors: []string{pubkey},
+	}).Range(func(_ nostr.ReplaceableKey, ev *nostr.Event) bool {
+		if ev != nil {
+			out = append(out, ev)
+		}
+		return true
+	})
+	return out
+}
+
+// loadDriveTree fetches the user's drive nodes, decrypts them under the session's
+// drive key, and assembles the tree. Returns ok=false when there is no drive key
+// yet (no drive) or the session can't decrypt. A node that fails to decrypt or
+// parse is skipped, so a foreign or corrupt event never breaks the view.
+func (d *Dashboard) loadDriveTree(ctx context.Context, sess *session.Session) (*drive.Tree, bool) {
+	dk, ok := d.loadDriveKey(ctx, sess)
+	if !ok {
+		return nil, false
+	}
+	nodes := map[string]drive.Node{}
+	for _, ev := range d.fetchDriveNodes(ctx, sess.Relays, sess.Pubkey) {
+		id, n, err := drive.ParseNode(ev, dk)
+		if err != nil || id == "" {
+			continue
+		}
+		nodes[id] = n
+	}
+	return drive.BuildTree(nodes), true
 }

@@ -46,3 +46,37 @@ func TestLoadDriveKeyReadOnlyAndNil(t *testing.T) {
 		t.Error("signer-less session should not load a key")
 	}
 }
+
+// fetchDriveNodes is guarded; loadDriveTree yields no tree when there is no drive
+// key (nil pool means the key can't be loaded).
+func TestDriveReadGuards(t *testing.T) {
+	d, _ := testDash(t, session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil }))
+	if got := d.fetchDriveNodes(context.Background(), []string{"wss://r"}, "pk"); got != nil {
+		t.Errorf("nil pool should yield no nodes, got %d", len(got))
+	}
+	sk := nostr.GeneratePrivateKey()
+	ls, _ := signer.NewLocal(sk)
+	sess := &session.Session{Pubkey: ls.PublicKey(), Signer: ls}
+	if _, ok := d.loadDriveTree(context.Background(), sess); ok {
+		t.Error("no drive key (nil pool) should yield no tree")
+	}
+}
+
+// A cached drive key lets loadDriveTree assemble an (empty, since no relay) tree.
+func TestLoadDriveTreeWithCachedKey(t *testing.T) {
+	d, _ := testDash(t, session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil }))
+	sk := nostr.GeneratePrivateKey()
+	ls, _ := signer.NewLocal(sk)
+	sess := &session.Session{Pubkey: ls.PublicKey(), Signer: ls}
+	var dk [32]byte
+	dk[0] = 1
+	d.driveKeys[sess.Pubkey] = dk
+
+	tr, ok := d.loadDriveTree(context.Background(), sess)
+	if !ok || tr == nil {
+		t.Fatal("cached key should yield a (possibly empty) tree")
+	}
+	if len(tr.Children("root")) != 0 {
+		t.Error("no nodes fetched (nil pool) -> empty root")
+	}
+}
