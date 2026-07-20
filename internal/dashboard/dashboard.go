@@ -138,8 +138,9 @@ type Dashboard struct {
 	shareGone         *template.Template
 	shareAuth         *template.Template
 
-	mu    sync.Mutex
-	cache map[string]hydrateEntry // pubkey -> folders/private
+	mu        sync.Mutex
+	cache     map[string]hydrateEntry // pubkey -> folders/private
+	driveKeys map[string][32]byte     // pubkey -> unlocked drive key (in-memory only; one signer decrypt per session)
 
 	hydrateMu       sync.Mutex              // guards hydrateInflight
 	hydrateInflight map[string]*hydrateCall // pubkey -> in-flight background hydrate (single-flight)
@@ -212,6 +213,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		shareGone:         template.Must(template.New("sharegone").Parse(shareGoneHTML)),
 		shareAuth:         template.Must(template.New("shareauth").Parse(shareAuthHTML)),
 		cache:             map[string]hydrateEntry{},
+		driveKeys:         map[string][32]byte{},
 		hydrateInflight:   map[string]*hydrateCall{},
 		deletedFolders:    map[string]bool{},
 		repairSeen:        map[string]bool{},
@@ -1890,6 +1892,7 @@ func (d *Dashboard) Logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if sess := d.sessions.ForRequest(r); sess != nil {
+		d.forgetDriveKey(sess.Pubkey) // don't leave the unlocked drive key in memory
 		d.sessions.Disconnect(sess.Token)
 	}
 	d.clearSessionCookie(w)
