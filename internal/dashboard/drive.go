@@ -274,7 +274,16 @@ func (d *Dashboard) deleteNode(ctx context.Context, sess *session.Session, id st
 		Kind: 5,
 		Tags: nostr.Tags{{"a", fmt.Sprintf("%d:%s:%s", drive.NodeKind, sess.Pubkey, id)}},
 	}
-	return d.publishRetry(ctx, sess, ev)
+	if err := d.publishRetry(ctx, sess, ev); err != nil {
+		return err
+	}
+	// Relays don't reliably honor a NIP-09 delete of a parameterized-replaceable
+	// event, so suppress the re-fetch this session (mirrors deletedFolders), else a
+	// deleted node reappears on reload.
+	d.mu.Lock()
+	d.deletedNodes[id] = true
+	d.mu.Unlock()
+	return nil
 }
 
 // hasDrive reports whether mutations should write drive nodes: the gate is on AND
@@ -321,6 +330,12 @@ func (d *Dashboard) loadDriveTree(ctx context.Context, sess *session.Session) (*
 		id, n, err := drive.ParseNode(ev, dk)
 		if err != nil || id == "" {
 			continue
+		}
+		d.mu.Lock()
+		gone := d.deletedNodes[id]
+		d.mu.Unlock()
+		if gone {
+			continue // deleted this session; relay may still be serving it
 		}
 		nodes[id] = n
 	}

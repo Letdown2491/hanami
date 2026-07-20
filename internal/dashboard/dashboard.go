@@ -147,6 +147,7 @@ type Dashboard struct {
 	hydrateMu       sync.Mutex              // guards hydrateInflight
 	hydrateInflight map[string]*hydrateCall // pubkey -> in-flight background hydrate (single-flight)
 	deletedFolders  map[string]bool         // folder address -> deleted this session (NIP-09 suppression)
+	deletedNodes    map[string]bool         // drive node id -> deleted this session (relays may not honor a 30630 NIP-09 delete, so suppress the re-fetch)
 
 	scrubMu    sync.Mutex
 	scrubByPK  map[string]*scrubRun // per-member durability scrub (a member sees only their own)
@@ -218,6 +219,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		driveKeys:         map[string][32]byte{},
 		hydrateInflight:   map[string]*hydrateCall{},
 		deletedFolders:    map[string]bool{},
+		deletedNodes:      map[string]bool{},
 		repairSeen:        map[string]bool{},
 		scrubByPK:         map[string]*scrubRun{},
 		migrateBy:         map[string]migrateStatus{},
