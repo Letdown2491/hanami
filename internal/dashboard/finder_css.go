@@ -649,4 +649,46 @@ html[data-h-busy] .btn-go::after,html[data-h-busy] .btn-go2::after{content:"";po
 .batch-del{color:var(--accent)}
 .batch-del:hover{background:var(--accent);color:#fff;border-color:var(--accent)}
 .batch-clear{color:var(--muted)}
+
+/* Folder styling: a muted tag color tints the folder icon; the emoji is a corner
+   badge that overhangs the bottom-right. No separate dot. */
+.fc-red{--fc:color-mix(in srgb,#ff5f57 55%,var(--muted))}
+.fc-orange{--fc:color-mix(in srgb,#ff9f2f 55%,var(--muted))}
+.fc-yellow{--fc:color-mix(in srgb,#ffcf3f 55%,var(--muted))}
+.fc-green{--fc:color-mix(in srgb,#34c759 55%,var(--muted))}
+.fc-blue{--fc:color-mix(in srgb,#0a84ff 55%,var(--muted))}
+.fc-purple{--fc:color-mix(in srgb,#bf5af2 55%,var(--muted))}
+.fc-gray{--fc:color-mix(in srgb,#98989f 55%,var(--muted))}
+/* grid: tint the two-tone folder card (falls back to neutral when uncoloured) */
+.thumb.fico .fld-front{fill:var(--fc,var(--panel-2));stroke:color-mix(in srgb,var(--fc,var(--line)) 45%,var(--line))}
+.thumb.fico .fld-back{fill:color-mix(in srgb,var(--fc,var(--panel)) 60%,var(--panel));stroke:color-mix(in srgb,var(--fc,var(--line)) 45%,var(--line))}
+.fbadge{position:absolute;right:-4px;bottom:-2px;font-size:28px;line-height:1;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5));pointer-events:none}
+/* sidebar: tint the outline glyph (stroke + light fill) + mini badge */
+.sb-item .gi.fico{position:relative;color:var(--fc,var(--muted))}
+.sb-item.on .gi.fico{color:var(--fc,var(--accent))}
+.sb-item .gi.fico svg path{fill:color-mix(in srgb,var(--fc,transparent) 22%,transparent)}
+.fbadge-s{position:absolute;right:-5px;bottom:-4px;font-size:9px;line-height:1;filter:drop-shadow(0 1px 1px rgba(0,0,0,.5))}
+/* list: tint the folder box + mini badge */
+.list .ic.fold{position:relative}
+.list .ic.fold.fico{background:color-mix(in srgb,var(--fc) 45%,var(--panel-2));border-color:color-mix(in srgb,var(--fc) 55%,var(--line))}
+.fbadge-l{position:absolute;right:-5px;bottom:-5px;font-size:11px;line-height:1;filter:drop-shadow(0 1px 1px rgba(0,0,0,.5))}
+/* Customize-folder modal (swatch chips stay vivid, for clear picking) */
+.cz-swatch.tag-red .cz-chip{background:#ff5f57}
+.cz-swatch.tag-orange .cz-chip{background:#ff9f2f}
+.cz-swatch.tag-yellow .cz-chip{background:#ffcf3f}
+.cz-swatch.tag-green .cz-chip{background:#34c759}
+.cz-swatch.tag-blue .cz-chip{background:#0a84ff}
+.cz-swatch.tag-purple .cz-chip{background:#bf5af2}
+.cz-swatch.tag-gray .cz-chip{background:#98989f}
+.cz-label{font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:.75rem 0 .35rem}
+.cz-swatches,.cz-emojis{display:flex;flex-wrap:wrap;gap:.45rem}
+.cz-emojis{margin-bottom:.55rem}
+.cz-swatch,.cz-emoji{cursor:pointer;position:relative;margin:0}
+.cz-swatch input,.cz-emoji input{position:absolute;opacity:0;width:0;height:0}
+.cz-swatch .cz-chip{display:block;width:26px;height:26px;border-radius:50%;border:2px solid transparent;box-shadow:inset 0 0 0 1px rgba(128,128,128,.35)}
+.cz-swatch.cz-none .cz-chip{background:var(--panel-2)}
+.cz-swatch input:checked + .cz-chip{border-color:var(--text)}
+.cz-emoji span{display:flex;align-items:center;justify-content:center;width:36px;height:36px;font-size:20px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.cz-emoji.cz-none span{color:var(--muted);font-size:14px}
+.cz-emoji input:checked + span{border-color:var(--accent);background:var(--accent-soft)}
 `

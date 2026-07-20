@@ -46,6 +46,8 @@ func driveModel(tree *drive.Tree) ([]folders.Folder, privatelist.PrivateList, ma
 				Name:        n.Name,
 				Visibility:  "private",
 				SharePolicy: n.SharePolicy,
+				Color:       n.Color,
+				Emoji:       n.Emoji,
 			}
 			if f.SharePolicy == "" {
 				f.SharePolicy = "all"

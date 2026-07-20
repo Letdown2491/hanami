@@ -43,6 +43,8 @@ type Folder struct {
 	Files       []FolderFile
 	Visibility  string // "public" | "private"
 	SharePolicy string // "all" (default, shareable) | "none" (not shareable)
+	Color       string // Finder-style tag color preset (drive folders only); "" = none
+	Emoji       string // custom folder icon, one unicode emoji (drive folders only); "" = default glyph
 	// Raw is the source event, kept so edits (rename/move) republish a modified
 	// copy of the *original* tags, preserving folder/share-policy and any other
 	// tags the parser doesn't model. nil for synthesised folders.

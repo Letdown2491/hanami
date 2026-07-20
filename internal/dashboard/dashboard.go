@@ -106,36 +106,37 @@ type hydrateEntry struct {
 
 // Dashboard renders the UI over the config, store, and session manager.
 type Dashboard struct {
-	cfg               *config.Config
-	store             *blobstore.Store
-	sessions          *session.Manager
-	pool              *nostr.SimplePool
-	ingest            *ingestLimiter // caps concurrent in-flight blob ingestions (bounds memory)
-	hydrate           Hydrator
-	signIn            *template.Template
-	library           *template.Template
-	settings          *template.Template
-	transferModal     *template.Template
-	viewModal         *template.Template
-	renameModal       *template.Template
-	moveModal         *template.Template
-	moveFolderModal   *template.Template
-	mergeFolderModal  *template.Template
-	renameFolderModal *template.Template
-	uploadModal       *template.Template
-	newFolder         *template.Template
-	durabilityModal   *template.Template
-	migrateModal      *template.Template
-	bulkCopy          *template.Template
-	bulkMove          *template.Template
-	bulkDownload      *template.Template
-	shareDialog       *template.Template
-	shareCreated      *template.Template
-	help              *template.Template
-	shareView         *template.Template
-	shareFolderView   *template.Template
-	shareGone         *template.Template
-	shareAuth         *template.Template
+	cfg                  *config.Config
+	store                *blobstore.Store
+	sessions             *session.Manager
+	pool                 *nostr.SimplePool
+	ingest               *ingestLimiter // caps concurrent in-flight blob ingestions (bounds memory)
+	hydrate              Hydrator
+	signIn               *template.Template
+	library              *template.Template
+	settings             *template.Template
+	transferModal        *template.Template
+	viewModal            *template.Template
+	renameModal          *template.Template
+	moveModal            *template.Template
+	moveFolderModal      *template.Template
+	mergeFolderModal     *template.Template
+	renameFolderModal    *template.Template
+	customizeFolderModal *template.Template
+	uploadModal          *template.Template
+	newFolder            *template.Template
+	durabilityModal      *template.Template
+	migrateModal         *template.Template
+	bulkCopy             *template.Template
+	bulkMove             *template.Template
+	bulkDownload         *template.Template
+	shareDialog          *template.Template
+	shareCreated         *template.Template
+	help                 *template.Template
+	shareView            *template.Template
+	shareFolderView      *template.Template
+	shareGone            *template.Template
+	shareAuth            *template.Template
 
 	mu          sync.Mutex
 	cache       map[string]hydrateEntry // pubkey -> folders/private
@@ -206,6 +207,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		moveFolderModal:         template.Must(template.New("movefolder").Parse(moveFolderModalHTML)),
 		mergeFolderModal:        template.Must(template.New("mergefolder").Parse(mergeFolderModalHTML)),
 		renameFolderModal:       template.Must(template.New("renamefolder").Parse(renameFolderModalHTML)),
+		customizeFolderModal:    template.Must(template.New("customizefolder").Parse(customizeFolderModalHTML)),
 		uploadModal:             template.Must(template.New("upload").Funcs(iconFuncs).Parse(uploadModalHTML)),
 		newFolder:               template.Must(template.New("newfolder").Parse(newFolderModalHTML)),
 		durabilityModal:         template.Must(template.New("durability").Parse(durabilityModalHTML + duraMeterDefine)),
@@ -644,6 +646,8 @@ type navFolder struct {
 	Name   string
 	Href   string
 	Active bool
+	Color  string // tag-color preset ("" = none)
+	Emoji  string // custom icon emoji ("" = default folder glyph)
 }
 
 // navServer is a sidebar server, your sovereign storage locations, with a
@@ -709,6 +713,9 @@ type fileItem struct {
 	DownloadZipHref  string // /app/folder-zip?path=<this folder> ; folders with public files only
 	ShareFolderHref  string // /folder/share?path=<this folder> ; folders, sharing on + policy allows
 	IsPinned         bool   // pinned favorite: flips the Pin/Unpin menu label
+	Color            string // folder tag-color preset ("" = none); folders only
+	Emoji            string // folder custom-icon emoji ("" = default glyph); folders only
+	CustomizeHref    string // /folder/customize?… ; drive folders + writable only ("" hides the menu item)
 	Shareable        bool   // folder's own share policy allows links (for the menu toggle label)
 	CanPolicy        bool   // show the per-folder share-policy toggle (writable + sharing on)
 	Back             string // current view URL, for folder delete's redirect
@@ -1498,6 +1505,9 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 				CanWrite:         canWrite,
 				FolderID:         f.Identifier,
 				IsPinned:         isPinned(pins, "folder", f.Identifier),
+				Color:            f.Color,
+				Emoji:            f.Emoji,
+				CustomizeHref:    customizeHref(driveOn, canWrite, f.Identifier, backURI),
 				NewSubHref:       opHref("/folder/new", "", f.Path, backURI),
 				MoveFolderHref:   opHref("/folder/move", "", f.Path, backURI),
 				MergeFolderHref:  opHref("/folder/merge", "", f.Path, backURI),
@@ -1723,6 +1733,8 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			Name:   f.Name,
 			Href:   viewHref(view, f.Path, "", "", ""),
 			Active: server == "" && kind == "" && (path == f.Path || strings.HasPrefix(path, f.Path+"/")),
+			Color:  f.Color,
+			Emoji:  f.Emoji,
 		})
 	}
 
@@ -2107,6 +2119,8 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/app/folder-move", d.authed(d.MoveFolderApply))
 	mux.HandleFunc("/app/folder-merge", d.authed(d.MergeFolderApply))
 	mux.HandleFunc("/app/folder-rename", d.authed(d.RenameFolderApply))
+	mux.HandleFunc("/app/folder-style", d.authed(d.SetFolderStyle))
+	mux.HandleFunc("/folder/customize", d.authed(d.CustomizeFolder))
 	mux.HandleFunc("/app/folder-zip", d.authed(d.FolderZip))
 	mux.HandleFunc("/rename", d.authed(d.Rename))
 	mux.HandleFunc("/move", d.authed(d.Move))
