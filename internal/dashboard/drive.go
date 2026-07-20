@@ -228,7 +228,32 @@ func (d *Dashboard) putNode(ctx context.Context, sess *session.Session, id strin
 	if err != nil {
 		return err
 	}
-	return d.publish(ctx, sess, ev)
+	return d.publishRetry(ctx, sess, ev)
+}
+
+// publishRetry publishes with a few backoff retries, so a transient signer/relay
+// failure (notably a browser (NIP-07) signer timing out mid-bulk-import) doesn't
+// abort the whole operation. Each attempt re-signs a fresh event; safe for the
+// replaceable 30630 nodes and NIP-09 deletes. Aborts immediately if the context is
+// cancelled.
+func (d *Dashboard) publishRetry(ctx context.Context, sess *session.Session, ev nostr.Event) error {
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Duration(attempt) * time.Second):
+			}
+		}
+		if err = d.publish(ctx, sess, ev); err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return err
+		}
+	}
+	return err
 }
 
 // createNode generates a fresh node id, publishes the node, and returns the id.
@@ -249,7 +274,7 @@ func (d *Dashboard) deleteNode(ctx context.Context, sess *session.Session, id st
 		Kind: 5,
 		Tags: nostr.Tags{{"a", fmt.Sprintf("%d:%s:%s", drive.NodeKind, sess.Pubkey, id)}},
 	}
-	return d.publish(ctx, sess, ev)
+	return d.publishRetry(ctx, sess, ev)
 }
 
 // hasDrive reports whether mutations should write drive nodes: the gate is on AND
