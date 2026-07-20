@@ -75,9 +75,20 @@ namespaced, replaceable, encrypted document store.
 Event model:
 
 - Kind `30078` (NIP-78), one event per concern via distinct `d` tags:
-  `hanami/prefs`, `hanami/server-names`, `hanami/pins`, `hanami/drive-key`.
-  (Folder color/emoji do NOT get an app-data namespace, they live inside the drive
-  folder node, see the Encrypted Drive section.)
+  `hanami/prefs`, `hanami/server-names`, `hanami/pins`, `hanami/drive-key`,
+  `hanami/migrated`. (Folder color/emoji do NOT get an app-data namespace, they
+  live inside the drive folder node, see the Encrypted Drive section.)
+- `hanami/migrated` = migration-complete marker (`{completedAt, itemCount}`), so
+  "have I migrated?" is a durable fact that follows the npub instead of being
+  re-inferred each render by diffing the drive against the legacy library (a flaky,
+  partial-fetch-prone read). When set, the Bloom Migration page shows "Migrated on
+  <date>", drops the default import action (an explicit re-scan for stragglers
+  stays), and lets the nav item auto-hide without a per-render drive fetch. Set via
+  an explicit "Mark as migrated" button shown when the drive verifies 0 pending and
+  no marker exists (one deliberate signed write, no signer prompt on a GET render).
+  A prior fix already makes re-runs safe regardless (the node cache keeps its
+  last-good set on a shrinking/partial fetch, so a re-run can't republish duplicates
+  off a bad read); this marker is the robustness + UX layer on top.
 - Content = NIP-44-to-self ciphertext of a JSON payload. Each feature owns its
   payload struct; the layer treats it as opaque JSON.
 
@@ -88,6 +99,7 @@ const Kind = 30078
 const (
     NSPrefs = "hanami/prefs"; NSServerNames = "hanami/server-names"
     NSPins  = "hanami/pins";  NSDriveKey    = "hanami/drive-key"
+    NSMigrated = "hanami/migrated"
 )
 type EncryptFunc func(plaintext string) (string, error)  // sess.Signer.NIP44Encrypt(self)
 type DecryptFunc func(ciphertext string) (string, error) // sess.Signer.NIP44Decrypt(self)
@@ -124,7 +136,7 @@ signer decrypt, but only once per session on the backgrounded hydrate, never per
 render (cookie/session cache absorb it). With <=4 namespaces that is <=4 decrypts
 per session. For a bunker that is a few background round-trips; acceptable.
 
-## Phase 1: layer + Tier-1 migration + server-names encryption
+## Phase 1: layer + Tier-1 migration + server-names encryption + migration marker
 
 1. `internal/appdata`: Kind, namespaces, `Event`/`Parse`, crypto func types. Unit
    tests with a fake crypto (round-trip).
