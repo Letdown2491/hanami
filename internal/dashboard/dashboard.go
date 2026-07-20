@@ -692,6 +692,7 @@ type fileItem struct {
 	Health           string // healthy|atrisk|critical|missing (empty for folders)
 	IsFolder         bool
 	CanWrite         bool   // member/uploader: show mirror + delete in the action bar
+	CanMove          bool   // show "Move to…": public files always; private files only in the drive (id-based reparent)
 	MoveHref         string // /move?… (empty to hide the menu item)
 	RenameHref       string // /rename?…
 	IsWallpaper      bool   // this image is the current desktop wallpaper (toggles the menu label)
@@ -1434,6 +1435,10 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	// Subfolders (navigation) show above the files, but not in a server view,
 	// which is a flat list of that server's blobs.
 	canWrite := sess.CanUpload() || d.cfg.IsMember(sess.Pubkey)
+	// In the drive, a private file is a node with a parent, so it can be moved
+	// between folders like a public file (legacy couldn't, folder membership was a
+	// public-event mechanism). driveOn gates that private "Move to…".
+	driveOn := d.hasDrive(r.Context(), sess)
 	// The "back" URL (where move/rename/delete redirect to) must be the real view,
 	// never an infinite-scroll fragment: files loaded via ?page=N&partial=1 would
 	// otherwise carry that bare-fragment URL as their back and dump you onto it.
@@ -1545,7 +1550,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			Open: "/blob?sha=" + it.SHA256, Direct: direct, Thumb: thumb, Capture: capture,
 			CanShare:    canWrite && d.sharingOn() && !blockedShas[it.SHA256],
 			CanCopyLink: !blockedShas[it.SHA256],
-			Local:       it.Local, Servers: len(servers), Copies: copies, Health: hs, CanWrite: canWrite,
+			Local:       it.Local, Servers: len(servers), Copies: copies, Health: hs, CanWrite: canWrite, CanMove: canWrite,
 			MoveHref: opHref("/move", it.SHA256, path, backURI), RenameHref: opHref("/rename", it.SHA256, path, backURI),
 			IsWallpaper: it.SHA256 == prefs.Wallpaper, Back: backURI,
 			bytes: it.Size, uploaded: it.Uploaded,
@@ -1592,12 +1597,15 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			Kind: itemKind, Ext: ext, Size: humanBytes(size),
 			Open: open, Thumb: thumb, Capture: capture, Private: true,
 			Local: local, Servers: copies, Copies: copies, Health: hs,
-			// Renaming re-encrypts the name into the file's kind:30064 event,
-			// no folder needed. (Move/Copy stay public-only.)
+			// Renaming re-encrypts the name (drive: one node edit). Move to another
+			// folder works in the drive (id-based reparent); Copy stays public-only
+			// (private ciphertext replication is limited to permissive servers).
 			RenameHref: opHref("/rename", e.SHA256, path, backURI),
+			MoveHref:   opHref("/move", e.SHA256, path, backURI),
 			// Deleting a private file rewrites the encrypted list, so it needs a
 			// signer (not just membership).
 			CanWrite: sess.CanUpload(),
+			CanMove:  sess.CanUpload() && driveOn,
 			CanShare: sess.CanUpload() && d.sharingOn() && !fp.blockedPath(e.FolderPath),
 			bytes:    size,
 			uploaded: uploaded,
