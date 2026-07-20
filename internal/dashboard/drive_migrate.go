@@ -35,7 +35,7 @@ type folderPlan struct {
 // lacking a folder event, are synthesized so no file is orphaned. The file's own
 // folder is the source of truth (private entries carry FolderPath; a public file's
 // folder comes from the legacy folder that lists its sha).
-func planMigration(folderList []folders.Folder, priv privatelist.PrivateList, pubItems []library.Item, names map[string]string, newID func() string) ([]folderPlan, []drive.Node) {
+func planMigration(folderList []folders.Folder, priv privatelist.PrivateList, pubItems []library.Item, pubMeta map[string]privatelist.FileMeta, newID func() string) ([]folderPlan, []drive.Node) {
 	// Explicit-folder metadata (share policy) keyed by path.
 	meta := map[string]folders.Folder{}
 	for _, f := range folderList {
@@ -129,7 +129,8 @@ func planMigration(folderList []folders.Folder, priv privatelist.PrivateList, pu
 		n := drive.Node{
 			Type: drive.TypeFile, Name: e.Name, Parent: parentOf(e.FolderPath),
 			BlobHash: e.SHA256, Size: size, MIME: e.Type, Public: false,
-			Servers: e.Servers, // preserve placement so a private blob stays findable
+			Servers:  e.Servers, // preserve placement so a private blob stays findable
+			PlainSHA: e.PlainSHA, Dim: e.Dim, Alt: e.Alt,
 		}
 		if e.Encryption != nil {
 			n.BlobKey, n.BlobNonce = e.Encryption.Key, e.Encryption.IV
@@ -140,10 +141,12 @@ func planMigration(folderList []folders.Folder, priv privatelist.PrivateList, pu
 		if privShas[it.SHA256] {
 			continue // a private ciphertext blob, already handled above
 		}
+		m := pubMeta[it.SHA256]
 		files = append(files, drive.Node{
-			Type: drive.TypeFile, Name: names[it.SHA256], Parent: parentOf(shaFolder[it.SHA256]),
+			Type: drive.TypeFile, Name: m.Name, Parent: parentOf(shaFolder[it.SHA256]),
 			BlobHash: it.SHA256, Size: it.Size, MIME: it.Type, Public: true,
 			Servers: it.Servers, UploadedAt: it.Uploaded,
+			Dim: m.Dim, Alt: m.Alt,
 		})
 	}
 	return fps, files
@@ -153,7 +156,7 @@ func planMigration(folderList []folders.Folder, priv privatelist.PrivateList, pu
 // items, and a sha->name map), bypassing cachedView, which, once a drive exists,
 // returns the drive model rather than legacy. The migration is the sole legacy
 // reader, so it must read the legacy events itself.
-func (d *Dashboard) legacyModel(ctx context.Context, sess *session.Session) ([]folders.Folder, privatelist.PrivateList, []library.Item, map[string]string) {
+func (d *Dashboard) legacyModel(ctx context.Context, sess *session.Session) ([]folders.Folder, privatelist.PrivateList, []library.Item, map[string]privatelist.FileMeta) {
 	var decrypt privatelist.DecryptFunc
 	if sess.Signer != nil {
 		sgn := sess.Signer
@@ -161,13 +164,19 @@ func (d *Dashboard) legacyModel(ctx context.Context, sess *session.Session) ([]f
 	}
 	fs, pl := d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt, sess.PassKey)
 	lib := library.Load(ctx, d.store, d.libraryServers(sess), sess.Pubkey, sess.Signer)
-	names := folders.BuildNameMap(fs)
+	// Public metadata for the migration: kind:30065 events (name/dim/alt), overlaid
+	// with folder name hints where a file has no meta name.
+	pubMeta := map[string]privatelist.FileMeta{}
 	for sha, meta := range d.fetchPublicMeta(ctx, sess.Relays, sess.Pubkey) {
-		if meta.Name != "" && names[sha] == "" {
-			names[sha] = meta.Name
+		pubMeta[sha] = meta
+	}
+	for sha, name := range folders.BuildNameMap(fs) {
+		if m := pubMeta[sha]; m.Name == "" {
+			m.SHA256, m.Name = sha, name
+			pubMeta[sha] = m
 		}
 	}
-	return fs, pl, lib.Items, names
+	return fs, pl, lib.Items, pubMeta
 }
 
 // drivePending counts the drive nodes the migration would still publish: legacy

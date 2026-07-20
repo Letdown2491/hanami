@@ -44,6 +44,9 @@ type Node struct {
 	BlobNonce  string   `json:"blobNonce,omitempty"` // base64 12-byte nonce; private files only
 	Servers    []string `json:"servers,omitempty"`   // server hints that hold the blob (so a private blob is findable even if the server left your list)
 	UploadedAt int64    `json:"uploadedAt,omitempty"`
+	PlainSHA   string   `json:"plainSha,omitempty"` // ox: plaintext hash, for integrity check (private files; != BlobHash)
+	Dim        string   `json:"dim,omitempty"`      // image dimensions "WxH"
+	Alt        string   `json:"alt,omitempty"`      // accessibility text
 
 	// Folder fields.
 	Color       string `json:"color,omitempty"`

@@ -337,23 +337,27 @@ func (d *Dashboard) doHydrate(sess *session.Session) hydrateView {
 	// back to the legacy folder/private hydrate so nothing changes pre-migration.
 	var fs []folders.Folder
 	var pl privatelist.PrivateList
+	var pubMeta map[string]privatelist.FileMeta
+	var names map[string]string
 	// The drive is gated behind config (drive_enabled, off by default) while its
 	// write path + migration hardening are incomplete: with the gate off the view
 	// is always legacy, so the half-built drive-defined state is unreachable.
 	if tree, ok := d.driveActive(ctx, sess); ok {
-		var public map[string]bool
-		fs, pl, public = driveModel(tree)
+		fs, pl, pubMeta = driveModel(tree) // pubMeta keys = the drive's public hashes
+		public := make(map[string]bool, len(pubMeta))
+		for h := range pubMeta {
+			public[h] = true
+		}
 		lib = keepDriveBlobs(lib, pl, public)
+		names = d.fetchServerNames(ctx, sess.Relays, sess.Pubkey) // no 30065 fetch; names come from the drive
 	} else {
 		fs, pl = d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt, sess.PassKey)
+		var metaWG sync.WaitGroup
+		metaWG.Add(2)
+		go func() { defer metaWG.Done(); pubMeta = d.fetchPublicMeta(ctx, sess.Relays, sess.Pubkey) }()
+		go func() { defer metaWG.Done(); names = d.fetchServerNames(ctx, sess.Relays, sess.Pubkey) }()
+		metaWG.Wait()
 	}
-	var pubMeta map[string]privatelist.FileMeta
-	var names map[string]string
-	var metaWG sync.WaitGroup
-	metaWG.Add(2)
-	go func() { defer metaWG.Done(); pubMeta = d.fetchPublicMeta(ctx, sess.Relays, sess.Pubkey) }()
-	go func() { defer metaWG.Done(); names = d.fetchServerNames(ctx, sess.Relays, sess.Pubkey) }()
-	metaWG.Wait()
 	serverCounts := d.computeServerCounts(sess.Pubkey, lib, pl)
 
 	d.mu.Lock()

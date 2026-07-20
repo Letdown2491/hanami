@@ -180,6 +180,7 @@ func (d *Dashboard) uploadPrivate(w http.ResponseWriter, r *http.Request, sess *
 			Type: drive.TypeFile, Name: filename, Parent: parent, Public: false,
 			BlobHash: sha, Size: size, MIME: ctype, Servers: stored,
 			BlobKey: keyB64, BlobNonce: ivB64,
+			PlainSHA: blossom.SHA256Hex(body), Dim: imageDim(body),
 		}
 		if _, err := d.createNode(ctx, sess, node); err != nil {
 			rows = append(rows, transferRow{Label: "Drive", OK: false, Note: err.Error()})

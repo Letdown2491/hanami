@@ -26,9 +26,9 @@ func TestPlanMigration(t *testing.T) {
 			Encryption: &privatelist.Encryption{Algorithm: "aes-gcm", Key: "K==", IV: "N=="}},
 	}}
 	pubItems := []library.Item{{SHA256: "hpub", Size: 10, Type: "image/jpeg"}}
-	names := map[string]string{"hpub": "pic.jpg"}
+	pubMeta := map[string]privatelist.FileMeta{"hpub": {Name: "pic.jpg", Dim: "800x600"}}
 
-	folderPlans, files := planMigration(folderList, priv, pubItems, names, counterID())
+	folderPlans, files := planMigration(folderList, priv, pubItems, pubMeta, counterID())
 
 	// Two folders, parent-first: Docs (root) then Work (under Docs).
 	if len(folderPlans) != 2 {
@@ -58,7 +58,7 @@ func TestPlanMigration(t *testing.T) {
 	if prv == nil || prv.Public || prv.Parent != work.ID || prv.BlobKey != "K==" || prv.BlobNonce != "N==" || prv.Name != "secret.pdf" {
 		t.Errorf("private file node = %+v", prv)
 	}
-	if pub == nil || !pub.Public || pub.Parent != docs.ID || pub.Name != "pic.jpg" {
+	if pub == nil || !pub.Public || pub.Parent != docs.ID || pub.Name != "pic.jpg" || pub.Dim != "800x600" {
 		t.Errorf("public file node = %+v", pub)
 	}
 }

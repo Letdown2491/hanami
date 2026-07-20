@@ -205,7 +205,7 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 			}
 			node := drive.Node{
 				Type: drive.TypeFile, Name: filename, Parent: parent, Public: true,
-				BlobHash: sha, Size: size, MIME: ctype, Servers: stored,
+				BlobHash: sha, Size: size, MIME: ctype, Servers: stored, Dim: imageDim(body),
 			}
 			if _, err := d.createNode(ctx, sess, node); err != nil {
 				rows = append(rows, transferRow{Label: "Drive", OK: false, Note: err.Error()})

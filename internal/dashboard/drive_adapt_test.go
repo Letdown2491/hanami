@@ -17,7 +17,7 @@ func TestDriveModel(t *testing.T) {
 		"orp": {Type: drive.TypeFile, Name: "loose.txt", Parent: "gone", BlobHash: "h_orp"}, // orphan -> root
 	})
 
-	fl, priv, public := driveModel(tree)
+	fl, priv, pubMeta := driveModel(tree)
 
 	// Folders: Docs (holds the public pic) and Work (holds the private pdf).
 	byPath := map[string]struct {
@@ -40,9 +40,9 @@ func TestDriveModel(t *testing.T) {
 		t.Errorf("Work folder = %+v", w)
 	}
 
-	// Public set: just the public blob.
-	if len(public) != 1 || !public["h_pub"] {
-		t.Errorf("public hashes = %v, want {h_pub}", public)
+	// Public meta: just the public blob, carrying its name + mime.
+	if len(pubMeta) != 1 || pubMeta["h_pub"].Name != "pic.jpg" || pubMeta["h_pub"].Type != "image/jpeg" {
+		t.Errorf("public meta = %+v, want {h_pub: pic.jpg image/jpeg}", pubMeta)
 	}
 
 	// Private entries: the nested one keeps its folder path + key; the orphan sits
@@ -71,8 +71,8 @@ func TestDriveModel(t *testing.T) {
 }
 
 func TestDriveModelNilTree(t *testing.T) {
-	fl, priv, public := driveModel(nil)
-	if len(fl) != 0 || len(priv.Entries) != 0 || len(public) != 0 {
+	fl, priv, pubMeta := driveModel(nil)
+	if len(fl) != 0 || len(priv.Entries) != 0 || len(pubMeta) != 0 {
 		t.Error("nil tree should yield empty model")
 	}
 }

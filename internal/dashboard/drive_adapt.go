@@ -17,14 +17,16 @@ import (
 //     the derived Path, folder ops keyed by the node id in Identifier),
 //   - the private-file list (one PrivateEntry per private file node; the per-file
 //     key/nonce pass straight through as base64, matching privblob), and
-//   - the set of PUBLIC file blob hashes the drive knows, so the caller keeps only
-//     those /list items in the main view and routes the rest to Unindexed.
-func driveModel(tree *drive.Tree) ([]folders.Folder, privatelist.PrivateList, map[string]bool) {
+//   - public-file metadata by blob hash (name/type/size/dim/alt/servers). Its keys
+//     are exactly the PUBLIC hashes the drive knows, so the caller keeps only those
+//     /list items in the main view (the rest are Unindexed), and it feeds the view
+//     public names + dimensions without the retired kind:30065 events.
+func driveModel(tree *drive.Tree) ([]folders.Folder, privatelist.PrivateList, map[string]privatelist.FileMeta) {
 	var fl []folders.Folder
 	var priv privatelist.PrivateList
-	public := map[string]bool{}
+	pubMeta := map[string]privatelist.FileMeta{}
 	if tree == nil {
-		return fl, priv, public
+		return fl, priv, pubMeta
 	}
 
 	nodes := tree.Nodes()
@@ -54,16 +56,19 @@ func driveModel(tree *drive.Tree) ([]folders.Folder, privatelist.PrivateList, ma
 			}
 			fl = append(fl, f)
 		case drive.TypeFile:
-			if n.Public {
-				if n.BlobHash != "" {
-					public[n.BlobHash] = true
-				}
-				continue
-			}
 			var size *int64
 			if n.Size > 0 {
 				s := n.Size
 				size = &s
+			}
+			if n.Public {
+				if n.BlobHash != "" {
+					pubMeta[n.BlobHash] = privatelist.FileMeta{
+						SHA256: n.BlobHash, Name: n.Name, Type: n.MIME, Size: size,
+						Dim: n.Dim, Alt: n.Alt, Servers: n.Servers,
+					}
+				}
+				continue
 			}
 			priv.Entries = append(priv.Entries, privatelist.PrivateEntry{
 				SHA256:     n.BlobHash,
@@ -72,11 +77,14 @@ func driveModel(tree *drive.Tree) ([]folders.Folder, privatelist.PrivateList, ma
 				Size:       size,
 				FolderPath: tree.Path(n.Parent),
 				Servers:    n.Servers, // placement hint, so the private blob stays locatable
+				PlainSHA:   n.PlainSHA,
+				Dim:        n.Dim,
+				Alt:        n.Alt,
 				Encryption: &privatelist.Encryption{Algorithm: "aes-gcm", Key: n.BlobKey, IV: n.BlobNonce},
 			})
 		}
 	}
-	return fl, priv, public
+	return fl, priv, pubMeta
 }
 
 // keepDriveBlobs filters a /list library to the blobs the drive knows: public file
