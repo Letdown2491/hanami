@@ -35,10 +35,8 @@ import (
 	"hanami/internal/config"
 	"hanami/internal/folders"
 	"hanami/internal/library"
-	"hanami/internal/nostrfetch"
 	"hanami/internal/peers"
 	"hanami/internal/privatelist"
-	"hanami/internal/servernames"
 	"hanami/internal/session"
 	"hanami/internal/shares"
 )
@@ -359,13 +357,13 @@ func (d *Dashboard) doHydrate(sess *session.Session) hydrateView {
 			public[h] = true
 		}
 		lib, unindexed = keepDriveBlobs(lib, pl, public)
-		names = d.fetchServerNames(ctx, sess.Relays, sess.Pubkey) // no 30065 fetch; names come from the drive
+		names = d.fetchServerNames(ctx, sess) // no 30065 fetch; names come from the drive
 	} else {
 		fs, pl = d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt, sess.PassKey)
 		var metaWG sync.WaitGroup
 		metaWG.Add(2)
 		go func() { defer metaWG.Done(); pubMeta = d.fetchPublicMeta(ctx, sess.Relays, sess.Pubkey) }()
-		go func() { defer metaWG.Done(); names = d.fetchServerNames(ctx, sess.Relays, sess.Pubkey) }()
+		go func() { defer metaWG.Done(); names = d.fetchServerNames(ctx, sess) }()
 		metaWG.Wait()
 	}
 	serverCounts := d.computeServerCounts(sess.Pubkey, lib, pl)
@@ -419,32 +417,25 @@ func (d *Dashboard) publicMeta(ctx context.Context, sess *session.Session) map[s
 	return nil
 }
 
-// fetchServerNames loads the user's Blossom-server display names (NIP-78 kind
-// 30078). Guarded so tests (nil pool) and relay-less sessions get an empty map.
-func (d *Dashboard) fetchServerNames(ctx context.Context, relays []string, pubkey string) map[string]string {
-	if d.pool == nil || len(relays) == 0 {
-		return map[string]string{}
+// serverNamesOf resolves the Blossom-server display names to show. When app-data
+// sync is off it's the device-local cookie; when on, the encrypted hanami/server-names
+// hydrated into the view cache (warming it first, like publicMeta), with the cookie as
+// the instant fallback while that's cold. Mirrors effectivePrefs.
+func (d *Dashboard) serverNamesOf(r *http.Request, sess *session.Session) map[string]string {
+	if !d.appdataSyncOn(r) {
+		return readServerNamesCookie(r)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
-	defer cancel()
-	ev := nostrfetch.NewestReplaceable(ctx, d.pool, relays, nostr.Filter{
-		Kinds:   []int{servernames.Kind},
-		Authors: []string{pubkey},
-		Tags:    nostr.TagMap{"d": []string{servernames.Identifier}},
-	})
-	return servernames.Parse(ev)
-}
-
-// serverNamesOf returns the cached server-name map, warming the view cache first
-// (mirrors publicMeta), so callers get names without threading cachedView.
-func (d *Dashboard) serverNamesOf(ctx context.Context, sess *session.Session) map[string]string {
-	d.cachedView(ctx, sess)
+	d.cachedView(r.Context(), sess)
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	names := map[string]string{}
 	if c, ok := d.cache[sess.Pubkey]; ok {
-		return c.serverNames
+		names = c.serverNames
 	}
-	return nil
+	d.mu.Unlock()
+	if len(names) == 0 {
+		return readServerNamesCookie(r) // cold hydrate: fall back to the local cache
+	}
+	return names
 }
 
 // computeServerCounts tallies, per remote server, how many of the user's blobs it
@@ -918,7 +909,7 @@ type uploadOpt struct {
 // upload destination checkboxes.
 func uploadOptsFor(d *Dashboard, sess *session.Session, r *http.Request) []uploadOpt {
 	pref, has := uploadPref(r)
-	return d.uploadOpts(sess, pref, has, d.serverNamesOf(r.Context(), sess))
+	return d.uploadOpts(sess, pref, has, d.serverNamesOf(r, sess))
 }
 
 // uploadOpts lists the upload destinations, the built-in store (members only)
@@ -1427,7 +1418,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	}
 	fp := newFolderPolicy(folderList)           // O(1) share-policy lookups, built once per render
 	blockedShas := fp.blockedShas()             // public blobs in a non-shareable folder subtree
-	names := d.serverNamesOf(r.Context(), sess) // user's server display names (kind:30078)
+	names := d.serverNamesOf(r, sess) // user's server display names (kind:30078)
 	serverCrumb := ""
 	if server != "" {
 		serverCrumb = "This server"

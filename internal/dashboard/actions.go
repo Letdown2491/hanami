@@ -171,7 +171,7 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 	}
 	// Replicate to the chosen declared servers via the user's signer.
 	if sess.Signer != nil {
-		names := d.serverNamesOf(ctx, sess)
+		names := d.serverNamesOf(r, sess)
 		for _, srv := range sess.Servers {
 			if !wants(srv) {
 				continue

@@ -336,7 +336,7 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 		CanWrite:     sess.CanUpload(),
 		IsAdmin:      isAdmin,
 		RelayRows:    listRows(sess.Relays),
-		ServerRows:   serverRows(sess.Servers, d.serverNamesOf(r.Context(), sess)),
+		ServerRows:   serverRows(sess.Servers, d.serverNamesOf(r, sess)),
 		PeerRows:     d.peerRows(),
 		InstanceNpub: d.cfg.InstanceNpub(),
 		Err:          r.URL.Query().Get("e"),
