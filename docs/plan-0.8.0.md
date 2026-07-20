@@ -212,14 +212,16 @@ today. Acceptable; note it, do not over-engineer.
   private-files description updated to the drive model.
 - Reserve kind 30630 via a nostr PR; publish docs/drive.md as the schema reference.
 - Four-lens review + deploy, same as prior releases. Given a one-way migration,
-  weight the review toward the drive: migration idempotency, dual-read completeness
-  (nothing stranded), and crypto correctness.
+  weight the review toward the drive: the migration tool's legacy-read completeness
+  (every legacy format captured, nothing stranded), migration idempotency, and
+  crypto correctness.
 
 ## Risks
 
-1. **One-way migration.** Irreversible per event; dual-read must be exhaustive so
-   nothing is stranded, and migration must be idempotent and
-   publish-new-before-delete-old. Highest-risk item; test hardest.
+1. **One-way migration.** Irreversible per event; the migration tool's legacy read
+   must capture every format, migration must be idempotent + resumable, and legacy
+   is deleted only after the migration is verified complete (untouched backup until
+   then). Highest-risk item; test hardest.
 2. Signer decrypt latency: `DK` unlock is one signer op per session, then all node
    + app-data decrypts are local. Bunker users pay one round-trip on load, mitigated
    by backgrounding + the stale-while-revalidate view cache; first paint falls back
