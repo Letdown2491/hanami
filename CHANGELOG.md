@@ -24,11 +24,12 @@ by default) while it is finished and hardened, so a stable instance is untouched
   NIP-09 is not honored. Hardened by an adversarial review before release.
 - **Bloom Migration.** A one-way, non-destructive tool imports a Bloom-format
   library (folders, public and private files) into drive nodes, with a progress
-  bar; it reads the passphrase-unlocked private list so private files carry their
-  keys across, and your original Bloom events are left intact so it can be re-run.
-  It lives on its own `drive_enabled`-gated Settings page. Mutations are refused
-  while a migration runs, so a concurrent change can't be lost to or resurrected by
-  the import.
+  bar. Private files carry their keys across from the private list; when that list
+  is passphrase-locked the modal prompts for the passphrase inline (the drive view
+  no longer shows the library's unlock bar). Your original Bloom events are left
+  intact so it can be re-run. It lives on its own `drive_enabled`-gated Settings
+  page. Mutations are refused while a migration runs, so a concurrent change can't
+  be lost to or resurrected by the import.
 
 ## [0.7.0] - 2026-07-19
 

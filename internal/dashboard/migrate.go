@@ -176,9 +176,11 @@ func (d *Dashboard) ciphertextReachable(ctx context.Context, sess *session.Sessi
 }
 
 type migrateData struct {
-	Status  migrateStatus
-	Pending int  // legacy entries still migratable (computed when not running)
-	CanRun  bool // has a signer
+	Status     migrateStatus
+	Pending    int  // legacy entries still migratable (computed when not running)
+	CanRun     bool // has a signer
+	Locked     bool // the legacy private list is passphrase-locked: show an unlock field so private files aren't left behind
+	UnlockFail bool // the last passphrase attempt didn't match
 }
 
 // MigratePrivate renders the migration panel (polls itself while running).
@@ -200,16 +202,44 @@ func (d *Dashboard) MigratePrivateRun(w http.ResponseWriter, r *http.Request) {
 	d.renderMigrate(w, r, sess)
 }
 
+// MigrateUnlock unlocks the passphrase-locked legacy private list from within the
+// migration modal, then re-renders it. The drive view no longer shows the library's
+// unlock bar (there is no private-list view once migrated), so this is the only place
+// left to enter the passphrase, without it, a re-run would leave private files behind.
+func (d *Dashboard) MigrateUnlock(w http.ResponseWriter, r *http.Request) {
+	sess, ok := d.requireSession(w, r)
+	if !ok {
+		return
+	}
+	fail := false
+	if passphrase := r.PostFormValue("passphrase"); passphrase != "" && d.pool != nil && len(sess.Relays) > 0 {
+		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+		defer cancel()
+		content := privatelist.FetchRaw(ctx, d.pool, sess.Relays, sess.Pubkey)
+		if key, err := privatelist.Unlock(content, passphrase); err == nil {
+			d.sessions.SetPassKey(sess.Token, key)
+			sess.PassKey = key // sess is a per-request copy; reflect it so this re-render unlocks now
+		} else {
+			fail = true
+		}
+	}
+	d.renderMigrateWith(w, r, sess, fail)
+}
+
 func (d *Dashboard) renderMigrate(w http.ResponseWriter, r *http.Request, sess *session.Session) {
+	d.renderMigrateWith(w, r, sess, false)
+}
+
+func (d *Dashboard) renderMigrateWith(w http.ResponseWriter, r *http.Request, sess *session.Session, unlockFail bool) {
 	st := d.migrateSnapshot(sess.Pubkey)
-	pending := 0
+	pending, locked := 0, false
 	if !st.Running {
 		var blocked string
 		pending, blocked = d.drivePending(r.Context(), sess)
 		if blocked != "" && st.Err == "" && !st.Done {
-			st.Err = blocked // e.g. "unlock your private list first"
+			locked = true // the only blocked reason is a passphrase-locked private list
 		}
 	}
 	w.Header().Set("content-type", "text/html; charset=utf-8")
-	_ = d.migrateModal.Execute(w, migrateData{Status: st, Pending: pending, CanRun: sess.CanUpload()})
+	_ = d.migrateModal.Execute(w, migrateData{Status: st, Pending: pending, CanRun: sess.CanUpload(), Locked: locked, UnlockFail: unlockFail})
 }
