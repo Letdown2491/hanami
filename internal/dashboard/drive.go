@@ -119,6 +119,45 @@ func (d *Dashboard) fetchDriveNodes(ctx context.Context, relays []string, pubkey
 	return out
 }
 
+// driveFileNodeID resolves a file's drive node id from its blob hash (drive
+// nodes are keyed by opaque id, but the UI/handlers address files by sha). Returns
+// false if the drive isn't active or no file node holds that hash.
+func (d *Dashboard) driveFileNodeID(ctx context.Context, sess *session.Session, sha string) (string, bool) {
+	tree, ok := d.loadDriveTree(ctx, sess)
+	if !ok {
+		return "", false
+	}
+	for id, n := range tree.Nodes() {
+		if n.Type == drive.TypeFile && n.BlobHash == sha {
+			return id, true
+		}
+	}
+	return "", false
+}
+
+// deleteDriveNodesForShas deletes the drive file nodes for a set of blob hashes in
+// one tree load (for bulk operations). No-op when the drive isn't active.
+func (d *Dashboard) deleteDriveNodesForShas(ctx context.Context, sess *session.Session, shas []string) {
+	if !d.hasDrive(ctx, sess) {
+		return
+	}
+	tree, ok := d.loadDriveTree(ctx, sess)
+	if !ok {
+		return
+	}
+	byHash := map[string]string{}
+	for id, n := range tree.Nodes() {
+		if n.Type == drive.TypeFile && n.BlobHash != "" {
+			byHash[n.BlobHash] = id
+		}
+	}
+	for _, sha := range shas {
+		if id, ok := byHash[sha]; ok {
+			_ = d.deleteNode(ctx, sess, id)
+		}
+	}
+}
+
 // putNode publishes (creates or replaces) a drive node under the session's drive
 // key, ensuring the drive key exists first. Shared by the write path and the
 // migration. d.publish invalidates the view cache, so the change shows on reload.

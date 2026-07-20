@@ -37,9 +37,15 @@ func (d *Dashboard) DeletePrivate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Remove the references first, so no reference outlives its blob. Both are
-	// safe no-ops for the format the file isn't in: a kind:5 for a non-existent
-	// event, and a legacy-list rewrite that isn't in the list.
+	// Remove the references first, so no reference outlives its blob. When the drive
+	// is active, delete its node; the legacy removals below are safe no-ops for a
+	// drive-only file (a kind:5 for a non-existent event, a list rewrite for a file
+	// not in the list), so we run both and cover either format.
+	if d.hasDrive(ctx, sess) {
+		if id, ok := d.driveFileNodeID(ctx, sess, sha); ok {
+			_ = d.deleteNode(ctx, sess, id)
+		}
+	}
 	_ = d.deleteFileEvent(ctx, sess, sha) // new format (kind:30064)
 	if err := d.removeFromLegacyList(ctx, sess, sha); err != nil {
 		http.Error(w, "couldn't update your private list: "+err.Error(), http.StatusBadGateway)

@@ -517,6 +517,8 @@ func (d *Dashboard) BulkDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	// Private files: one list rewrite for the whole selection.
 	d.bulkDeletePrivate(ctx, sess, shas, private)
+	// Drive nodes (public + private) for the whole selection, in one tree load.
+	d.deleteDriveNodesForShas(ctx, sess, shas)
 
 	for _, sha := range shas {
 		d.verified.forget(sess.Pubkey, sha)

@@ -270,6 +270,11 @@ func (d *Dashboard) Delete(w http.ResponseWriter, r *http.Request) {
 		for _, srv := range sess.Servers {
 			_ = blossom.Delete(ctx, srv, sha, sess.Signer)
 		}
+		if d.hasDrive(ctx, sess) {
+			if id, ok := d.driveFileNodeID(ctx, sess, sha); ok {
+				_ = d.deleteNode(ctx, sess, id) // drop the drive node
+			}
+		}
 		// Retire the public name event too, so it doesn't dangle past the blob.
 		_ = d.deletePublicMeta(ctx, sess, sha)
 	}
