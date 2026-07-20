@@ -10,6 +10,7 @@ import (
 
 	"github.com/nbd-wtf/go-nostr"
 
+	"hanami/internal/drive"
 	"hanami/internal/folders"
 	"hanami/internal/library"
 	"hanami/internal/privatelist"
@@ -166,11 +167,28 @@ func (d *Dashboard) SetFolderSharePolicy(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "bad policy", http.StatusBadRequest)
 		return
 	}
+	ctx := r.Context()
+
+	// Drive-active: set the folder node's share policy.
+	if d.hasDrive(ctx, sess) {
+		if tree, ok := d.loadDriveTree(ctx, sess); ok {
+			if node, exists := tree.Get(id); exists && node.Type == drive.TypeFolder {
+				node.SharePolicy = policy
+				if err := d.putNode(ctx, sess, id, node); err != nil {
+					opError(w, "Couldn't update the folder: "+err.Error())
+					return
+				}
+			}
+		}
+		d.invalidateCacheFor(sess.Pubkey)
+		redirectHelm(w, backOf(r))
+		return
+	}
+
 	if !strings.HasPrefix(id, folders.FolderPrefix) {
 		http.Error(w, "bad folder id", http.StatusBadRequest)
 		return
 	}
-	ctx := r.Context()
 	folderList, _, _ := d.cachedView(ctx, sess)
 	src := folderByID(folderList, id)
 	if src == nil {

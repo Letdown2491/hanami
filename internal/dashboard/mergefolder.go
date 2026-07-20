@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"hanami/internal/drive"
 	"hanami/internal/folders"
 	"hanami/internal/session"
 
@@ -70,6 +71,42 @@ func (d *Dashboard) MergeFolder(w http.ResponseWriter, r *http.Request) {
 // one already exists), and the source's events are deleted (NIP-09). Updated and
 // new lists publish before the old ones are removed, so nothing briefly vanishes.
 // Blobs and private lists are untouched — it's all hash references.
+// driveMerge dissolves the srcID folder's contents into dstID: files reparent to
+// dst; a subfolder whose name matches a dst child recurses (union), then its
+// emptied source is deleted; a subfolder with no name match reparents whole. It
+// reads from the loaded tree snapshot (consistent for the pass) and writes as it
+// goes. The caller deletes the top-level source folder afterward.
+func (d *Dashboard) driveMerge(ctx context.Context, sess *session.Session, tree *drive.Tree, srcID, dstID string) error {
+	for _, c := range tree.ChildFiles(srcID) {
+		node := c.Node
+		node.Parent = dstID
+		if err := d.putNode(ctx, sess, c.ID, node); err != nil {
+			return err
+		}
+	}
+	dstByName := map[string]string{}
+	for _, c := range tree.ChildFolders(dstID) {
+		dstByName[c.Node.Name] = c.ID
+	}
+	for _, c := range tree.ChildFolders(srcID) {
+		if existing, ok := dstByName[c.Node.Name]; ok {
+			if err := d.driveMerge(ctx, sess, tree, c.ID, existing); err != nil {
+				return err
+			}
+			if err := d.deleteNode(ctx, sess, c.ID); err != nil {
+				return err
+			}
+		} else {
+			node := c.Node
+			node.Parent = dstID
+			if err := d.putNode(ctx, sess, c.ID, node); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (d *Dashboard) MergeFolderApply(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSigner(w, r, "merge folders")
 	if !ok {
@@ -77,15 +114,53 @@ func (d *Dashboard) MergeFolderApply(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PostFormValue("id")
 	to := strings.Trim(r.PostFormValue("to"), "/")
-	if !strings.HasPrefix(id, folders.FolderPrefix) {
-		http.Error(w, "bad folder id", http.StatusBadRequest)
-		return
-	}
 	if to == "" {
 		opError(w, "Choose a folder to merge into.")
 		return
 	}
 	ctx := r.Context()
+
+	// Drive-active: dissolve the source folder into the target, unioning same-named
+	// subfolders, then delete the emptied source folder node.
+	if d.hasDrive(ctx, sess) {
+		tree, ok := d.loadDriveTree(ctx, sess)
+		if !ok {
+			redirectHelm(w, backOf(r))
+			return
+		}
+		src, exists := tree.Get(id)
+		if !exists || src.Type != drive.TypeFolder {
+			redirectHelm(w, backOf(r))
+			return
+		}
+		dstID := driveFolderIDByPath(tree, to)
+		if dstID == drive.Root {
+			opError(w, "That destination folder no longer exists.")
+			return
+		}
+		for _, sub := range driveFolderSubtree(tree, id) {
+			if sub == dstID {
+				opError(w, "You can't merge a folder into itself.")
+				return
+			}
+		}
+		if err := d.driveMerge(ctx, sess, tree, id, dstID); err != nil {
+			opError(w, "Merge failed: "+err.Error())
+			return
+		}
+		if err := d.deleteNode(ctx, sess, id); err != nil { // remove the emptied source
+			opError(w, "Merge failed: "+err.Error())
+			return
+		}
+		d.invalidateCacheFor(sess.Pubkey)
+		redirectHelm(w, backOf(r))
+		return
+	}
+
+	if !strings.HasPrefix(id, folders.FolderPrefix) {
+		http.Error(w, "bad folder id", http.StatusBadRequest)
+		return
+	}
 	folderList, _, _ := d.cachedView(ctx, sess)
 	src := folderByID(folderList, id)
 	if src == nil {

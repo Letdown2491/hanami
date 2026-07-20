@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"hanami/internal/drive"
 	"hanami/internal/folders"
 	"hanami/internal/session"
 
@@ -114,11 +115,39 @@ func (d *Dashboard) MoveFolderApply(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PostFormValue("id")
 	to := strings.Trim(r.PostFormValue("to"), "/") // destination parent ("" = root)
+	ctx := r.Context()
+
+	// Drive-active: move is a single node edit (set the folder's parent), and the
+	// whole subtree follows because children reference the id, not a path.
+	if d.hasDrive(ctx, sess) {
+		if tree, ok := d.loadDriveTree(ctx, sess); ok {
+			node, exists := tree.Get(id)
+			if !exists || node.Type != drive.TypeFolder {
+				redirectHelm(w, backOf(r))
+				return
+			}
+			parentID := driveFolderIDByPath(tree, to) // "" -> Root
+			for _, sub := range driveFolderSubtree(tree, id) {
+				if sub == parentID {
+					opError(w, "You can't move a folder into itself.")
+					return
+				}
+			}
+			node.Parent = parentID
+			if err := d.putNode(ctx, sess, id, node); err != nil {
+				opError(w, "Move failed: "+err.Error())
+				return
+			}
+		}
+		d.invalidateCacheFor(sess.Pubkey)
+		redirectHelm(w, backOf(r))
+		return
+	}
+
 	if !strings.HasPrefix(id, folders.FolderPrefix) {
 		http.Error(w, "bad folder id", http.StatusBadRequest)
 		return
 	}
-	ctx := r.Context()
 	folderList, _, _ := d.cachedView(ctx, sess)
 	src := folderByID(folderList, id)
 	if src == nil {

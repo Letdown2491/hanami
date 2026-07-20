@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"hanami/internal/drive"
 	"hanami/internal/folders"
 )
 
@@ -51,10 +52,6 @@ func (d *Dashboard) RenameFolderApply(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PostFormValue("id")
 	newName := strings.TrimSpace(r.PostFormValue("name"))
-	if !strings.HasPrefix(id, folders.FolderPrefix) {
-		http.Error(w, "bad folder id", http.StatusBadRequest)
-		return
-	}
 	switch {
 	case newName == "":
 		opError(w, "Please enter a folder name.")
@@ -70,6 +67,36 @@ func (d *Dashboard) RenameFolderApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+
+	// Drive-active: rename is a single node edit (id-based, so no subtree repath).
+	if d.hasDrive(ctx, sess) {
+		if tree, ok := d.loadDriveTree(ctx, sess); ok {
+			node, exists := tree.Get(id)
+			if !exists || node.Type != drive.TypeFolder {
+				redirectHelm(w, backOf(r))
+				return
+			}
+			for _, c := range tree.ChildFolders(node.Parent) {
+				if c.ID != id && c.Node.Name == newName {
+					opError(w, "A folder named “"+newName+"” already exists here.")
+					return
+				}
+			}
+			node.Name = newName
+			if err := d.putNode(ctx, sess, id, node); err != nil {
+				opError(w, "Rename failed: "+err.Error())
+				return
+			}
+		}
+		d.invalidateCacheFor(sess.Pubkey)
+		redirectHelm(w, backOf(r))
+		return
+	}
+
+	if !strings.HasPrefix(id, folders.FolderPrefix) {
+		http.Error(w, "bad folder id", http.StatusBadRequest)
+		return
+	}
 	folderList, _, _ := d.cachedView(ctx, sess)
 	src := folderByID(folderList, id)
 	if src == nil {
