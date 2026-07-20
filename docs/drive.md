@@ -139,6 +139,37 @@ file in the folder) and versus hanami-today (re-address the whole subtree).
   the plaintext; `public: true`, no `blobKey`. Anyone with the hash can fetch it;
   share links serve it directly.
 
+## Library discovery: the drive defines the library
+
+**The drive index is the source of truth for "what files do I have."** The main
+library view lists the user's **drive nodes** (30630), decrypted under `DK`, so
+every listed item is named, placed in its folder, and correctly public/private.
+Blossom `/list` is *not* the discovery mechanism for the library; it is used for
+placement and durability (which servers hold a blob), as today.
+
+This is a shift from the pre-drive model, where `/list` discovered blobs and the
+Nostr index merely decorated them. Listing from the drive is what makes the view
+private by default (relays/servers reveal nothing) and is why an un-migrated drive
+reads as **empty** rather than a flat pile of hash-named blobs, crucially, private
+ciphertext is never surfaced, because the view lists from the drive, not from
+`/list`.
+
+### Unindexed blobs (interop)
+
+A blob can exist on your Blossom server with **no drive node**, e.g. another
+Blossom client uploaded it to your server, or your legacy library hasn't been
+migrated yet. These are **unindexed**: `/list` blobs whose hash matches no 30630
+file node. hanami surfaces them in a separate, clearly-labeled **"Unindexed"**
+area (not the main library), where you can name one / add it to your drive. This:
+
+- preserves Blossom interop (externally-uploaded blobs stay discoverable), and
+- doubles as the pre-migration reassurance, your existing bytes appear here as
+  "not yet imported," so a blank main library never reads as "my data is gone."
+
+Private ciphertext blobs that predate migration also appear here (as opaque tiles)
+until migrated; on your own single-user instance that transient exposure is
+acceptable and clears the moment you import.
+
 ## Operations
 
 - **Create file:** encrypt (if private) and store the blob; publish a file node
@@ -210,50 +241,60 @@ The drive subsumes every legacy library format:
 - `kind:30065`: per-file public files (current).
 - Unnamed public blobs: on Blossom `/list` with no relay event at all.
 
-### One unified migration, driven off the assembled library
+### The main view never reads legacy; the migration tool does
+
+Because the library is **drive-defined** (see Library discovery), the main view
+reads **only** 30630 nodes, there is no dual-read union in the view. The **only**
+reader of the legacy formats is the migration tool. This is simpler than a
+transitional dual-read: one permanent read path (the drive), plus a self-contained
+importer.
+
+**First-run / import prompt.** On load, if the drive is empty, hanami does a cheap
+**presence check** for legacy events (any 30000/30064/30065 for this npub?). If
+found, it shows an **"Import your existing library"** banner into the migration
+tool; the un-imported bytes are meanwhile visible under Unindexed, so nothing reads
+as lost. (A Bloom user pointing hanami at their npub gets the same import
+onboarding.)
+
+### One unified migration tool
 
 There is **one** "Migrate to the encrypted drive" action, not a per-format tool.
-The **dual-read layer already normalizes all of the above into one in-memory
-library model** (folders + private entries + public items), so the migration
-operates on that assembled model and does not care which legacy kind a given item
-came from. It **replaces** the existing private-files migration tool (Bloom-list
--> 30064); migrating via 30064 as an intermediate is pointless now that 30064 is
-itself retired, so we go straight to 30630.
+It reads every legacy format directly, normalizes it into folders + files, and
+writes 30630 nodes. It **replaces** the existing private-files tool (Bloom-list ->
+30064); going via 30064 is pointless now that 30064 is itself retired, so we go
+straight to 30630.
 
-Steps (idempotent + resumable, like the current tool; opt-in "migrate now" +
-lazy-on-edit, no forced signer storm):
+Steps (idempotent + resumable; opt-in "migrate now" + lazy-on-edit, no forced
+signer storm):
 
-1. **Dual-read** assembles the library from the union of every legacy format above
-   plus any existing 30630 nodes, so nothing is stranded mid-transition. A legacy
-   passphrase-locked private list is read via the retained `envelope.go` path.
-2. **Folders first.** Each folder in the assembled model -> a 30630 folder node
-   with a fresh random id; build a `path -> newFolderId` map. **Synthesize implicit
-   folders:** a file may name a folder path with no folder event (implicit folders
-   exist today), create a 30630 folder node for any such path first, so no file is
-   orphaned.
-3. **Files.** Each file (private or public) -> a 30630 file node. `parent` is
-   resolved from the **file's own `FolderPath`** (the file is the source of truth
-   for where it lives; the legacy folder `x`-tag SHA lists are Bloom-compat baggage
-   that goes away). Private: reuse the existing ciphertext blob + per-file key,
-   `public:false`. Public: `public:true`, no key; a public blob that had no
-   name-hint event today gets its **first** relay event here (see Performance &
-   scale).
-4. **Delete legacy, new-before-old.** Only after an item's 30630 node exists,
-   NIP-09 the legacy event it came from (track provenance, or bulk-delete the
-   legacy kinds only after verifying every item has a 30630 node).
-5. When legacy events are gone, drop the dual-read.
+1. **Read legacy** (the tool's own read path): folders (30000 `bloom-folder`),
+   private files (30064 and the original 30000 `d=private` Bloom list, via the
+   retained `envelope.go` path for a passphrase-locked list), public files (30065),
+   and public blobs from `/list`.
+2. **Folders first.** Each legacy folder -> a 30630 folder node with a fresh random
+   id; build a `path -> newFolderId` map. **Synthesize implicit folders:** a file
+   may name a folder path with no folder event (implicit folders exist today),
+   create a node for any such path first so no file is orphaned.
+3. **Files.** Each file -> a 30630 file node. `parent` is resolved from the
+   **file's own `FolderPath`** (the file is the source of truth for where it lives;
+   the legacy folder `x`-tag SHA lists are Bloom-compat baggage that goes away).
+   Private: reuse the existing ciphertext blob + per-file key, `public:false`.
+   Public: `public:true`, no key; a public blob that had no name-hint event today
+   gets its **first** relay event here (see Performance & scale).
+4. **Delete legacy, new-before-old.** Only after an item's 30630 node exists, and
+   only once the whole migration is **verified complete**, NIP-09 the legacy
+   events. Until then legacy stays as an untouched backup, so an interrupted,
+   irreversible migration loses nothing (re-run to finish). Cleanup can even be a
+   separate explicit "remove old data" step.
 
 Idempotency: re-running migrates only items that lack a 30630 node, so a mid-run
 failure (or a fresh instance finishing the job) is safe. This is the **only**
 remaining folder/file migration; 30630 is the final schema.
 
-**Dual-read, not dual-write.** New writes go to 30630 only, there is no dual-write
-(that would reintroduce the O(n) cost the drive removes). Consequence: a hanami
-instance still running an older build (or any non-hanami client) will **not see**
-migrated or newly created items, it only reads the legacy kinds. This matters only
-if you run several dashboards on one npub during the transition; the guidance is
-**upgrade all your instances** together. (The private-files migration had the same
-property.)
+**Drive-only writes.** New writes go to 30630 only. An older hanami build (or any
+non-hanami client) reads the legacy kinds and so will **not see** the drive, and a
+new build does not read legacy in its main view. The guidance is simply **upgrade
+all your instances**; on a single-user instance this is a non-issue.
 
 ## Performance & scale
 
@@ -272,10 +313,14 @@ every node decrypts **locally** (AES-GCM / NIP-44), microseconds each, so even a
   round-trip each, so a big bulk migrate is slow and chatty. Mitigate with progress
   UI + chunking; lazy-on-edit spreads the rest out. (Same family as the
   private-files migration, now spanning public files too.)
-- **Fetch-all load semantics.** Resolving paths and a folder's children needs the
-  full node set, so a session fetches all 30630 events (background, via the
-  existing stale-while-revalidate view cache), no partial/paginated tree load. Same
-  shape as today's fetch-all-folders model; fine for personal-scale drives.
+- **Fetch-all load semantics.** The drive node fetch *is* library discovery now
+  (Model 2), and resolving paths + a folder's children needs the full node set, so
+  a session fetches all 30630 events (background, via the existing
+  stale-while-revalidate view cache), no partial/paginated tree load. Comparable to
+  today's fetch-all-folders + private-list; fine for personal-scale drives.
+- **Unindexed check.** Surfacing unindexed blobs is a set difference (`/list`
+  hashes minus drive-node blob hashes), both already fetched, so it adds no relay
+  round-trips.
 
 ## Kind reservation
 

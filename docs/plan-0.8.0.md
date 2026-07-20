@@ -26,6 +26,14 @@ NIP-44-encrypted under a **drive key `DK`** that's unlocked once per session (th
 NIP-FS "one drive key" idea; `DK` lives in the app-data layer this release builds).
 
 **Key properties (see docs/drive.md for the full schema):**
+- **Drive-defined library (Model 2).** The library view lists the user's drive
+  nodes (named, foldered, private-aware); Blossom `/list` is placement/durability,
+  not discovery. So an un-migrated drive reads as **empty**, and private ciphertext
+  never surfaces (the view lists from the drive, not `/list`).
+- **Unindexed view.** `/list` blobs with no drive node (interop uploads, or
+  not-yet-migrated bytes) show in a separate "Unindexed" area, preserving Blossom
+  interop and reassuring during migration that bytes aren't lost. It's a cheap set
+  difference, no extra relay round-trips.
 - Id-based `parent` references -> **O(1)** folder rename/move (no per-file rewrite).
 - First-class folder nodes -> empty folders + folder metadata (color/emoji/share
   policy) have a home.
@@ -36,16 +44,20 @@ NIP-FS "one drive key" idea; `DK` lives in the app-data layer this release build
 - Crypto: NIP-44 v2 now (universal signer support); NIP-44 v3 deferred (Amber-only,
   draft; a non-breaking future upgrade since node content is encrypted locally).
 
-**Migration (one-way, the proven private-files playbook):** dual-read legacy
-(30000 folders + 30064 private + 30065 public) ∪ new (30630); new writes go to
-30630 under `DK`; opt-in "migrate now" + lazy-on-edit; publish-new-before-delete-old;
-drop dual-read once legacy is gone. Reserve the single kind 30630 via the nostr PR
-(ties to 0.9.0's stability contract). 30064/30065 retire.
+**Migration (one-way):** the main view never reads legacy, the **migration tool is
+the sole legacy reader**. On first run with an empty drive, a cheap legacy presence
+check drives an "Import your existing library" prompt. The tool reads every legacy
+format (30000 folders, 30000 `d=private` Bloom list, 30064, 30065, `/list` public
+blobs), writes 30630 nodes under `DK`, and deletes legacy **only after the
+migration is verified complete** (until then legacy is an untouched backup;
+idempotent + resumable). New writes are 30630-only. Reserve the single kind 30630
+via the nostr PR (ties to 0.9.0's stability contract); 30000/30064/30065 retire.
 
 **Sequence within 0.8.0:** build the drive (spec -> DK/app-data key storage ->
-schema + read/write -> migration) first, since it's the pre-1.0 correctness+privacy
-fix; then the rest of the app-data features below. Note `DK` storage rides the
-app-data layer, so the two workstreams reinforce each other.
+node schema + tree -> **drive-only read path + unindexed view** -> write path ->
+migration tool) first, since it's the pre-1.0 correctness+privacy fix; then the
+rest of the app-data features below. `DK` storage rides the app-data layer, so the
+two workstreams reinforce each other.
 
 ## Goal & principles
 
@@ -220,14 +232,17 @@ today. Acceptable; note it, do not over-engineer.
 
 1. **app-data layer core** (encrypted store + hydrate + tests): the drive's `DK`
    rides this, so it comes first.
-2. **Encrypted Drive** (docs/drive.md): schema + node read/write, `DK`
-   create/unlock, dual-read of every legacy format (30000 folders, 30000 `d=private`
-   Bloom list, 30064, 30065, unnamed public blobs), **one unified "migrate to drive"
-   action** driven off the assembled library (opt-in + lazy) that **replaces the
-   current private-files migration tool** in Settings -> Storage (no more Bloom ->
-   30064 hop), folder color/emoji fields, wire the existing folder/file UI onto
-   drive nodes, tests (migration idempotency, dual-read union, crypto round-trip,
-   folder-first ordering + implicit-folder synthesis).
+2. **Encrypted Drive** (docs/drive.md): node schema + tree (done), `DK`
+   create/unlock (done), **drive-only read path** (list drive nodes into the view)
+   + **unindexed view** (`/list` blobs with no node), then the **write path**
+   (create/rename/move/delete as node ops), folder color/emoji fields, wire the
+   existing folder/file UI onto drive nodes. Finally the **one unified "migrate to
+   drive" tool** (the sole legacy reader; reads 30000/30064/30065 + `/list`, writes
+   30630, deletes legacy only after verification) that **replaces the current
+   private-files migration tool** in Settings -> Storage (no Bloom -> 30064 hop),
+   plus the first-run legacy-detection import prompt. Tests: migration idempotency,
+   crypto round-trip, folder-first ordering + implicit-folder synthesis,
+   unindexed set-difference.
 3. **Remaining app-data features:** prefs migration + sidebar-fold-in, server-names
    encryption, pinned favorites (stable-id references).
 4. Docs + version + four-lens review + deploy.
