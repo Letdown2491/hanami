@@ -11,6 +11,7 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 
 	"hanami/internal/blossom"
+	"hanami/internal/drive"
 	"hanami/internal/folders"
 	"hanami/internal/privatelist"
 	"hanami/internal/session"
@@ -211,6 +212,40 @@ func (d *Dashboard) BulkMoveRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+
+	// Drive-active: reparent each selected file node to the target folder (or Root).
+	// Drive files (public and private) are all foldered, so both move.
+	if d.hasDrive(ctx, sess) {
+		if tree, ok := d.loadDriveTree(ctx, sess); ok {
+			type fileNode struct {
+				id   string
+				node drive.Node
+			}
+			byHash := map[string]fileNode{}
+			for id, n := range tree.Nodes() {
+				if n.Type == drive.TypeFile && n.BlobHash != "" {
+					byHash[n.BlobHash] = fileNode{id, n}
+				}
+			}
+			parent := drive.Root
+			if to != "" {
+				parent = to // the target folder's drive node id
+			}
+			for _, sha := range shas {
+				if e, ok := byHash[sha]; ok {
+					e.node.Parent = parent
+					if err := d.putNode(ctx, sess, e.id, e.node); err != nil {
+						opError(w, "Move failed: "+err.Error())
+						return
+					}
+				}
+			}
+		}
+		d.invalidateCacheFor(sess.Pubkey)
+		redirectHelm(w, viewHref(orDefault(r.PostFormValue("view"), "icons"), from, r.PostFormValue("server"), r.PostFormValue("q"), r.PostFormValue("kind")))
+		return
+	}
+
 	folderList, priv, _ := d.cachedView(ctx, sess)
 	shas = dropPrivateShas(shas, priv) // move applies to public blobs only
 	if len(shas) == 0 {
