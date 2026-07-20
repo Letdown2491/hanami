@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 
@@ -11,6 +12,11 @@ import (
 	"hanami/internal/privatelist"
 	"hanami/internal/session"
 )
+
+// errLockedList blocks the import when the legacy private list is a
+// passphrase-locked envelope that hasn't been unlocked: reading it would silently
+// omit every private file, so we refuse rather than migrate a partial library.
+var errLockedList = errors.New("Unlock your private list first, then import (otherwise your private files would be left behind).")
 
 // folderPlan is a folder node to create during migration, with its assigned id so
 // children can reference it as their parent, and its derived path for idempotent
@@ -123,6 +129,7 @@ func planMigration(folderList []folders.Folder, priv privatelist.PrivateList, pu
 		n := drive.Node{
 			Type: drive.TypeFile, Name: e.Name, Parent: parentOf(e.FolderPath),
 			BlobHash: e.SHA256, Size: size, MIME: e.Type, Public: false,
+			Servers: e.Servers, // preserve placement so a private blob stays findable
 		}
 		if e.Encryption != nil {
 			n.BlobKey, n.BlobNonce = e.Encryption.Key, e.Encryption.IV
@@ -136,6 +143,7 @@ func planMigration(folderList []folders.Folder, priv privatelist.PrivateList, pu
 		files = append(files, drive.Node{
 			Type: drive.TypeFile, Name: names[it.SHA256], Parent: parentOf(shaFolder[it.SHA256]),
 			BlobHash: it.SHA256, Size: it.Size, MIME: it.Type, Public: true,
+			Servers: it.Servers, UploadedAt: it.Uploaded,
 		})
 	}
 	return fps, files
@@ -165,11 +173,14 @@ func (d *Dashboard) legacyModel(ctx context.Context, sess *session.Session) ([]f
 // drivePending counts the drive nodes the migration would still publish: legacy
 // folders not yet in the drive plus files not yet in it (by blob hash). The modal
 // uses it to show whether there's anything to import (a dry run of migrateToDrive).
-func (d *Dashboard) drivePending(ctx context.Context, sess *session.Session) int {
+func (d *Dashboard) drivePending(ctx context.Context, sess *session.Session) (int, string) {
 	if !d.cfg.DriveEnabled {
-		return 0
+		return 0, ""
 	}
 	fs, pl, pubItems, names := d.legacyModel(ctx, sess)
+	if pl.Locked {
+		return 0, errLockedList.Error() // block: private files would be silently dropped
+	}
 	existingByPath := map[string]bool{}
 	existingHashes := map[string]bool{}
 	if tree, ok := d.loadDriveTree(ctx, sess); ok {
@@ -195,7 +206,7 @@ func (d *Dashboard) drivePending(ctx context.Context, sess *session.Session) int
 			n++
 		}
 	}
-	return n
+	return n, ""
 }
 
 // migrateToDrive imports the legacy library into the encrypted drive (Model 2,
@@ -206,6 +217,11 @@ func (d *Dashboard) drivePending(ctx context.Context, sess *session.Session) int
 // loses data. Returns the number of nodes published.
 func (d *Dashboard) migrateToDrive(ctx context.Context, sess *session.Session) (int, error) {
 	fs, pl, pubItems, names := d.legacyModel(ctx, sess)
+	if pl.Locked {
+		// Never import a locked list: its private files (and their keys) would be
+		// dropped, and their ciphertext blobs would be miscategorized as public.
+		return 0, errLockedList
+	}
 
 	// Current drive state, for idempotency.
 	existingByPath := map[string]string{} // folder path -> existing node id

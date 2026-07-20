@@ -140,7 +140,8 @@ type Dashboard struct {
 
 	mu        sync.Mutex
 	cache     map[string]hydrateEntry // pubkey -> folders/private
-	driveKeys map[string][32]byte     // pubkey -> unlocked drive key (in-memory only; one signer decrypt per session)
+	driveKeys   map[string][32]byte // pubkey -> unlocked drive key (in-memory only; one signer decrypt per session)
+	driveKeyGen sync.Mutex          // serializes drive-key create-on-first-use so two writers can't mint divergent keys
 
 	hydrateMu       sync.Mutex              // guards hydrateInflight
 	hydrateInflight map[string]*hydrateCall // pubkey -> in-flight background hydrate (single-flight)

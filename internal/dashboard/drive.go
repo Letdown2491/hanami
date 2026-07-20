@@ -56,6 +56,13 @@ func (d *Dashboard) loadDriveKey(ctx context.Context, sess *session.Session) ([d
 // on first use. It requires a signer (to encrypt + publish); a read-only session or
 // a publish failure returns an error.
 func (d *Dashboard) ensureDriveKey(ctx context.Context, sess *session.Session) ([drive.KeyLen]byte, error) {
+	// Serialize create-on-first-use: without this, two concurrent writers could both
+	// miss the key and each publish a different one (last-writer-wins on the
+	// replaceable event), permanently orphaning nodes encrypted under the loser. The
+	// lock is held only around the rare first-use creation; loadDriveKey hits the
+	// in-memory cache on the common path.
+	d.driveKeyGen.Lock()
+	defer d.driveKeyGen.Unlock()
 	if k, ok := d.loadDriveKey(ctx, sess); ok {
 		return k, nil
 	}

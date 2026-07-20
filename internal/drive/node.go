@@ -36,13 +36,14 @@ type Node struct {
 	Parent string   `json:"parent"` // parent folder id, or Root
 
 	// File fields.
-	BlobHash   string `json:"blobHash,omitempty"`
-	Size       int64  `json:"size,omitempty"`
-	MIME       string `json:"mime,omitempty"`
-	Public     bool   `json:"public,omitempty"`
-	BlobKey    string `json:"blobKey,omitempty"`   // base64 AES-256 key; private files only
-	BlobNonce  string `json:"blobNonce,omitempty"` // base64 12-byte nonce; private files only
-	UploadedAt int64  `json:"uploadedAt,omitempty"`
+	BlobHash   string   `json:"blobHash,omitempty"`
+	Size       int64    `json:"size,omitempty"`
+	MIME       string   `json:"mime,omitempty"`
+	Public     bool     `json:"public,omitempty"`
+	BlobKey    string   `json:"blobKey,omitempty"`   // base64 AES-256 key; private files only
+	BlobNonce  string   `json:"blobNonce,omitempty"` // base64 12-byte nonce; private files only
+	Servers    []string `json:"servers,omitempty"`   // server hints that hold the blob (so a private blob is findable even if the server left your list)
+	UploadedAt int64    `json:"uploadedAt,omitempty"`
 
 	// Folder fields.
 	Color       string `json:"color,omitempty"`

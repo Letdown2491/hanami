@@ -1,6 +1,7 @@
 package drive
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -45,7 +46,7 @@ func TestNodeEventRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id != "node1" || got != file {
+	if id != "node1" || !reflect.DeepEqual(got, file) {
 		t.Errorf("round-trip: id=%q node=%+v", id, got)
 	}
 }

@@ -171,7 +171,11 @@ func (d *Dashboard) renderMigrate(w http.ResponseWriter, r *http.Request, sess *
 	st := d.migrateSnapshot(sess.Pubkey)
 	pending := 0
 	if !st.Running {
-		pending = d.drivePending(r.Context(), sess)
+		var blocked string
+		pending, blocked = d.drivePending(r.Context(), sess)
+		if blocked != "" && st.Err == "" && !st.Done {
+			st.Err = blocked // e.g. "unlock your private list first"
+		}
 	}
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.migrateModal.Execute(w, migrateData{Status: st, Pending: pending, CanRun: sess.CanUpload()})

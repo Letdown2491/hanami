@@ -63,6 +63,34 @@ func TestPlanMigration(t *testing.T) {
 	}
 }
 
+// P0: a private file's server hints and a public file's placement/timestamp are
+// preserved through the migration (so a private blob on a since-removed server
+// stays locatable, and public upload dates + sort order survive).
+func TestPlanMigrationPreservesServersAndTime(t *testing.T) {
+	priv := privatelist.PrivateList{Entries: []privatelist.PrivateEntry{
+		{SHA256: "hprv", Name: "s.pdf", FolderPath: "", Servers: []string{"https://a.example", "https://b.example"},
+			Encryption: &privatelist.Encryption{Key: "K", IV: "N"}},
+	}}
+	pubItems := []library.Item{{SHA256: "hpub", Servers: []string{"https://c.example"}, Uploaded: 1700}}
+
+	_, files := planMigration(nil, priv, pubItems, nil, counterID())
+	var prv, pub *drive.Node
+	for i := range files {
+		switch files[i].BlobHash {
+		case "hprv":
+			prv = &files[i]
+		case "hpub":
+			pub = &files[i]
+		}
+	}
+	if prv == nil || len(prv.Servers) != 2 || prv.Servers[0] != "https://a.example" {
+		t.Errorf("private server hints not preserved: %+v", prv)
+	}
+	if pub == nil || len(pub.Servers) != 1 || pub.UploadedAt != 1700 {
+		t.Errorf("public placement/timestamp not preserved: %+v", pub)
+	}
+}
+
 // A file naming a folder path with no folder event gets synthesized ancestor
 // folders, so it isn't orphaned.
 func TestPlanMigrationSynthesizesImplicitFolders(t *testing.T) {

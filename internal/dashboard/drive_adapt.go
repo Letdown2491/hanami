@@ -71,6 +71,7 @@ func driveModel(tree *drive.Tree) ([]folders.Folder, privatelist.PrivateList, ma
 				Type:       n.MIME,
 				Size:       size,
 				FolderPath: tree.Path(n.Parent),
+				Servers:    n.Servers, // placement hint, so the private blob stays locatable
 				Encryption: &privatelist.Encryption{Algorithm: "aes-gcm", Key: n.BlobKey, IV: n.BlobNonce},
 			})
 		}
