@@ -93,8 +93,8 @@ A **file** adds:
   "size":      <plaintext size, bytes>,
   "mime":      "<MIME type>",
   "public":    true | false,
-  "blobKey":   "<hex AES-256 key>",   // present iff public == false
-  "blobNonce": "<hex 12-byte nonce>", // present iff public == false
+  "blobKey":   "<base64 AES-256 key>",   // present iff public == false
+  "blobNonce": "<base64 12-byte nonce>", // present iff public == false
   "uploadedAt": <unix ms>
 ```
 
@@ -133,8 +133,9 @@ file in the folder) and versus hanami-today (re-address the whole subtree).
   the stored bytes. Chunking is rejected: it breaks the whole-blob content
   addressing that dedup, durability, and hash-healing rely on.
 - **Private file:** AES-256-GCM over the plaintext with a random 32-byte key and
-  12-byte nonce (both in the node content). Stored bytes = ciphertext; `blobHash`
-  = SHA-256 of the ciphertext. Server sees octet-stream ciphertext only.
+  12-byte nonce (both base64 in the node content, matching `privblob`, so the drive
+  feeds the existing decrypt-and-serve path with no conversion). Stored bytes =
+  ciphertext; `blobHash` = SHA-256 of the ciphertext. Server sees ciphertext only.
 - **Public file:** the plaintext bytes are stored as-is; `blobHash` = SHA-256 of
   the plaintext; `public: true`, no `blobKey`. Anyone with the hash can fetch it;
   share links serve it directly.

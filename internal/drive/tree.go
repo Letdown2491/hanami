@@ -48,6 +48,9 @@ func (t *Tree) Get(id string) (Node, bool) {
 	return n, ok
 }
 
+// Nodes returns all nodes by id. Read-only: callers must not mutate the map.
+func (t *Tree) Nodes() map[string]Node { return t.nodes }
+
 // Children returns the child ids of a folder (or of Root), in stable order.
 func (t *Tree) Children(parentID string) []string {
 	return t.children[parentID]

@@ -1,0 +1,78 @@
+package dashboard
+
+import (
+	"sort"
+
+	"hanami/internal/drive"
+	"hanami/internal/folders"
+	"hanami/internal/privatelist"
+)
+
+// driveModel converts an assembled drive tree into the legacy view types the
+// existing render path consumes (Model 2: the drive is the source of truth, but
+// serveLibrary keeps rendering folders.Folder / privatelist.PrivateEntry). It
+// returns:
+//   - the folder list (one folders.Folder per folder node; hierarchy carried by
+//     the derived Path, folder ops keyed by the node id in Identifier),
+//   - the private-file list (one PrivateEntry per private file node; the per-file
+//     key/nonce pass straight through as base64, matching privblob), and
+//   - the set of PUBLIC file blob hashes the drive knows, so the caller keeps only
+//     those /list items in the main view and routes the rest to Unindexed.
+func driveModel(tree *drive.Tree) ([]folders.Folder, privatelist.PrivateList, map[string]bool) {
+	var fl []folders.Folder
+	var priv privatelist.PrivateList
+	public := map[string]bool{}
+	if tree == nil {
+		return fl, priv, public
+	}
+
+	nodes := tree.Nodes()
+	ids := make([]string, 0, len(nodes))
+	for id := range nodes {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	for _, id := range ids {
+		n := nodes[id]
+		switch n.Type {
+		case drive.TypeFolder:
+			f := folders.Folder{
+				Path:        tree.Path(id),
+				Identifier:  id,
+				Name:        n.Name,
+				Visibility:  "private",
+				SharePolicy: n.SharePolicy,
+			}
+			if f.SharePolicy == "" {
+				f.SharePolicy = "all"
+			}
+			for _, c := range tree.ChildFiles(id) {
+				f.SHAs = append(f.SHAs, c.Node.BlobHash)
+				f.Files = append(f.Files, folders.FolderFile{SHA: c.Node.BlobHash, Name: c.Node.Name})
+			}
+			fl = append(fl, f)
+		case drive.TypeFile:
+			if n.Public {
+				if n.BlobHash != "" {
+					public[n.BlobHash] = true
+				}
+				continue
+			}
+			var size *int64
+			if n.Size > 0 {
+				s := n.Size
+				size = &s
+			}
+			priv.Entries = append(priv.Entries, privatelist.PrivateEntry{
+				SHA256:     n.BlobHash,
+				Name:       n.Name,
+				Type:       n.MIME,
+				Size:       size,
+				FolderPath: tree.Path(n.Parent),
+				Encryption: &privatelist.Encryption{Algorithm: "aes-gcm", Key: n.BlobKey, IV: n.BlobNonce},
+			})
+		}
+	}
+	return fl, priv, public
+}

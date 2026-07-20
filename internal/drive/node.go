@@ -40,8 +40,8 @@ type Node struct {
 	Size       int64  `json:"size,omitempty"`
 	MIME       string `json:"mime,omitempty"`
 	Public     bool   `json:"public,omitempty"`
-	BlobKey    string `json:"blobKey,omitempty"`   // hex AES-256 key; private files only
-	BlobNonce  string `json:"blobNonce,omitempty"` // hex 12-byte nonce; private files only
+	BlobKey    string `json:"blobKey,omitempty"`   // base64 AES-256 key; private files only
+	BlobNonce  string `json:"blobNonce,omitempty"` // base64 12-byte nonce; private files only
 	UploadedAt int64  `json:"uploadedAt,omitempty"`
 
 	// Folder fields.
