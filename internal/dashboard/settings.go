@@ -122,6 +122,7 @@ type settingsData struct {
 	Members      []string
 	AdminMembers []memberRow // full whitelist for the owner-only Members pane
 	PublicReads  bool
+	DriveEnabled bool // experimental encrypted drive: gates the Storage import row
 	MemberCount  int
 
 	// Sharing
@@ -343,6 +344,7 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 		Members:      members,
 		AdminMembers: adminMembers,
 		PublicReads:  d.cfg.AllowPublicReadsNow(),
+		DriveEnabled: d.cfg.DriveEnabled,
 		MemberCount:  d.cfg.MemberCount(),
 
 		SharingEnabled: d.sharingOn(),

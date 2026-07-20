@@ -36,9 +36,9 @@ func (s migrateStatus) Pct() int {
 }
 
 // StartMigrate launches the background migration (single flight). Returns false
-// if one is already running or the session can't sign.
+// if the drive is disabled, one is already running, or the session can't sign.
 func (d *Dashboard) StartMigrate(sess *session.Session) bool {
-	if sess == nil || sess.Signer == nil {
+	if sess == nil || sess.Signer == nil || !d.cfg.DriveEnabled {
 		return false
 	}
 	d.migrateMu.Lock()

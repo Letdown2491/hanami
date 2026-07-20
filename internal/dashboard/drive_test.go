@@ -63,6 +63,23 @@ func TestDriveReadGuards(t *testing.T) {
 	}
 }
 
+// The config gate keeps the drive inactive even when a drive key is cached, so an
+// instance with drive_enabled off (the default) can never enter the drive-defined
+// view. testDash builds a Config with DriveEnabled defaulting false.
+func TestDriveGateOff(t *testing.T) {
+	d, _ := testDash(t, session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil }))
+	sk := nostr.GeneratePrivateKey()
+	ls, _ := signer.NewLocal(sk)
+	sess := &session.Session{Pubkey: ls.PublicKey(), Signer: ls}
+	var dk [32]byte
+	dk[0] = 1
+	d.driveKeys[sess.Pubkey] = dk // even with a cached key...
+
+	if _, ok := d.driveActive(context.Background(), sess); ok {
+		t.Error("drive must be inactive when drive_enabled is off (the default)")
+	}
+}
+
 // The write primitives fail gracefully without a relay pool (no panic); node
 // construction itself is covered in the drive package.
 func TestWritePrimitivesNoPool(t *testing.T) {

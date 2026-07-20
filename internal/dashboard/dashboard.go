@@ -336,7 +336,10 @@ func (d *Dashboard) doHydrate(sess *session.Session) hydrateView {
 	// back to the legacy folder/private hydrate so nothing changes pre-migration.
 	var fs []folders.Folder
 	var pl privatelist.PrivateList
-	if tree, ok := d.loadDriveTree(ctx, sess); ok {
+	// The drive is gated behind config (drive_enabled, off by default) while its
+	// write path + migration hardening are incomplete: with the gate off the view
+	// is always legacy, so the half-built drive-defined state is unreachable.
+	if tree, ok := d.driveActive(ctx, sess); ok {
 		var public map[string]bool
 		fs, pl, public = driveModel(tree)
 		lib = keepDriveBlobs(lib, pl, public)

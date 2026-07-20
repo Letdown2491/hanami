@@ -148,6 +148,17 @@ func (d *Dashboard) deleteNode(ctx context.Context, sess *session.Session, id st
 	return d.publish(ctx, sess, ev)
 }
 
+// driveActive reports whether the drive-defined view should be used: the config
+// gate (drive_enabled) must be on AND a drive must exist for this session. The gate
+// keeps the incomplete drive path unreachable on a stable instance, so migrating
+// or an accidental drive event can't switch the view into the half-built state.
+func (d *Dashboard) driveActive(ctx context.Context, sess *session.Session) (*drive.Tree, bool) {
+	if !d.cfg.DriveEnabled {
+		return nil, false
+	}
+	return d.loadDriveTree(ctx, sess)
+}
+
 // loadDriveTree fetches the user's drive nodes, decrypts them under the session's
 // drive key, and assembles the tree. Returns ok=false when there is no drive key
 // yet (no drive) or the session can't decrypt. A node that fails to decrypt or

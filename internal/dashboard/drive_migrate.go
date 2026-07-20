@@ -166,6 +166,9 @@ func (d *Dashboard) legacyModel(ctx context.Context, sess *session.Session) ([]f
 // folders not yet in the drive plus files not yet in it (by blob hash). The modal
 // uses it to show whether there's anything to import (a dry run of migrateToDrive).
 func (d *Dashboard) drivePending(ctx context.Context, sess *session.Session) int {
+	if !d.cfg.DriveEnabled {
+		return 0
+	}
 	fs, pl, pubItems, names := d.legacyModel(ctx, sess)
 	existingByPath := map[string]bool{}
 	existingHashes := map[string]bool{}
