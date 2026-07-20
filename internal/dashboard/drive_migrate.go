@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"context"
 	"sort"
 	"strings"
 
@@ -8,12 +9,15 @@ import (
 	"hanami/internal/folders"
 	"hanami/internal/library"
 	"hanami/internal/privatelist"
+	"hanami/internal/session"
 )
 
 // folderPlan is a folder node to create during migration, with its assigned id so
-// children can reference it as their parent.
+// children can reference it as their parent, and its derived path for idempotent
+// dedup against an already-partly-migrated drive.
 type folderPlan struct {
 	ID   string
+	Path string
 	Node drive.Node
 }
 
@@ -98,7 +102,7 @@ func planMigration(folderList []folders.Folder, priv privatelist.PrivateList, pu
 		if m, ok := meta[p]; ok {
 			node.SharePolicy = m.SharePolicy
 		}
-		fps = append(fps, folderPlan{ID: id, Node: node})
+		fps = append(fps, folderPlan{ID: id, Path: p, Node: node})
 	}
 
 	parentOf := func(path string) string {
@@ -135,4 +139,84 @@ func planMigration(folderList []folders.Folder, priv privatelist.PrivateList, pu
 		})
 	}
 	return fps, files
+}
+
+// legacyModel reads the pre-drive library directly (folders, private list, /list
+// items, and a sha->name map), bypassing cachedView, which, once a drive exists,
+// returns the drive model rather than legacy. The migration is the sole legacy
+// reader, so it must read the legacy events itself.
+func (d *Dashboard) legacyModel(ctx context.Context, sess *session.Session) ([]folders.Folder, privatelist.PrivateList, []library.Item, map[string]string) {
+	var decrypt privatelist.DecryptFunc
+	if sess.Signer != nil {
+		sgn := sess.Signer
+		decrypt = func(peer, ct string) (string, error) { return sgn.NIP44Decrypt(ctx, peer, ct) }
+	}
+	fs, pl := d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt, sess.PassKey)
+	lib := library.Load(ctx, d.store, d.libraryServers(sess), sess.Pubkey, sess.Signer)
+	names := folders.BuildNameMap(fs)
+	for sha, meta := range d.fetchPublicMeta(ctx, sess.Relays, sess.Pubkey) {
+		if meta.Name != "" && names[sha] == "" {
+			names[sha] = meta.Name
+		}
+	}
+	return fs, pl, lib.Items, names
+}
+
+// migrateToDrive imports the legacy library into the encrypted drive (Model 2,
+// one-way). Idempotent + resumable: an existing drive folder (by path) is reused
+// and a file already present (by blob hash) is skipped, so a re-run after an
+// interruption only publishes what's missing. It does NOT delete legacy events,
+// that stays a separate, verified cleanup step, so an interrupted migration never
+// loses data. Returns the number of nodes published.
+func (d *Dashboard) migrateToDrive(ctx context.Context, sess *session.Session) (int, error) {
+	fs, pl, pubItems, names := d.legacyModel(ctx, sess)
+
+	// Current drive state, for idempotency.
+	existingByPath := map[string]string{} // folder path -> existing node id
+	existingHashes := map[string]bool{}   // file blob hashes already in the drive
+	if tree, ok := d.loadDriveTree(ctx, sess); ok {
+		for id, n := range tree.Nodes() {
+			if n.Type == drive.TypeFolder {
+				existingByPath[tree.Path(id)] = id
+			}
+		}
+		existingHashes = tree.FileHashes()
+	}
+
+	folderPlans, fileNodes := planMigration(fs, pl, pubItems, names, func() string {
+		id, _ := drive.NewID()
+		return id
+	})
+
+	published := 0
+	remap := map[string]string{} // plan id -> actual id (existing or newly published)
+	for _, fp := range folderPlans {
+		node := fp.Node
+		if r, ok := remap[node.Parent]; ok {
+			node.Parent = r
+		}
+		if existing, ok := existingByPath[fp.Path]; ok {
+			remap[fp.ID] = existing // already migrated: reuse its id for children
+			continue
+		}
+		if err := d.putNode(ctx, sess, fp.ID, node); err != nil {
+			return published, err
+		}
+		remap[fp.ID] = fp.ID
+		existingByPath[fp.Path] = fp.ID
+		published++
+	}
+	for _, fn := range fileNodes {
+		if existingHashes[fn.BlobHash] {
+			continue // already migrated
+		}
+		if r, ok := remap[fn.Parent]; ok {
+			fn.Parent = r
+		}
+		if _, err := d.createNode(ctx, sess, fn); err != nil {
+			return published, err
+		}
+		published++
+	}
+	return published, nil
 }
