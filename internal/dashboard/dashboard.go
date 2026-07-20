@@ -149,6 +149,8 @@ type Dashboard struct {
 	deletedFolders  map[string]bool             // folder address -> deleted this session (NIP-09 suppression)
 	pendingNodes    map[string]map[string]pendingNode // pubkey -> node id -> recent local drive write (create/edit/tombstone), overlaid on the relay fetch so writes show instantly and survive propagation lag; TTL-aged
 	driveNodes      map[string]driveNodesEntry        // pubkey -> cached decrypted drive nodes, so a mutation resolves its target and a render assembles the tree without re-fetching every node; dropped on any publish (invalidateCacheFor)
+	appdataPrefs    map[string]appdataPrefsEntry      // pubkey -> browsing prefs hydrated from hanami/prefs (NIP-78), the identity-portable copy that overrides the local cookie when sync is on
+	appdataPrefsFetching map[string]bool              // pubkey -> a background hanami/prefs hydrate is in flight (single-flight)
 
 	scrubMu    sync.Mutex
 	scrubByPK  map[string]*scrubRun // per-member durability scrub (a member sees only their own)
@@ -222,6 +224,8 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		deletedFolders:    map[string]bool{},
 		pendingNodes:      map[string]map[string]pendingNode{},
 		driveNodes:        map[string]driveNodesEntry{},
+		appdataPrefs:         map[string]appdataPrefsEntry{},
+		appdataPrefsFetching: map[string]bool{},
 		repairSeen:        map[string]bool{},
 		scrubByPK:         map[string]*scrubRun{},
 		migrateBy:         map[string]migrateStatus{},
@@ -1331,7 +1335,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	// Browsing state: view mode, sort field, direction. A URL param wins; else
 	// the saved default (cookie); else the built-in default. An explicit param
 	// updates the cookie so the choice sticks.
-	prefs := readPrefs(r)
+	prefs := d.effectivePrefs(r)
 	qView, qSort, qDir := r.URL.Query().Get("view"), r.URL.Query().Get("sort"), r.URL.Query().Get("dir")
 	view := prefs.View
 	if qView == "list" || qView == "icons" {
@@ -1350,7 +1354,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		// dir change here.
 		p := prefs
 		p.View, p.Sort, p.Dir = view, sortBy, dir
-		writePrefs(w, p)
+		d.writePrefsSynced(w, r, p)
 	}
 	// Whether to render image thumbnails in the current view.
 	showThumbs := prefs.GridThumbs
@@ -2030,6 +2034,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/settings/share-defaults", d.authed(d.SetShareDefaults))
 	mux.HandleFunc("/settings/theme", d.authed(d.SetTheme))
 	mux.HandleFunc("/settings/layout", d.authed(d.SetLayout))
+	mux.HandleFunc("/settings/appdata-sync", d.authed(d.SetAppdataSync))
 	mux.HandleFunc("/settings/uploads", d.authed(d.SetUploads))
 	mux.HandleFunc("/settings/clear-thumbs", d.authed(d.ClearThumbCache))
 	mux.HandleFunc("/settings/servers", d.authed(d.EditServers))

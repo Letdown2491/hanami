@@ -182,7 +182,7 @@ func (d *Dashboard) Share(w http.ResponseWriter, r *http.Request) {
 	if tgt.Public {
 		note = "Revoking or expiring stops the link, but a public file stays reachable by anyone who already has its hash."
 	}
-	prefs := readPrefs(r)
+	prefs := d.effectivePrefs(r)
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.shareDialog.Execute(w, shareDialogData{
 		Action:      "/app/share",

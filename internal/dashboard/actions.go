@@ -104,7 +104,7 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 	// Privacy: strip EXIF/XMP/comments from JPEGs before they leave the device
 	// (opt-out in Settings → Uploads). Lossless, pixels are untouched, but it
 	// changes the bytes, so the content hash is computed on the cleaned image.
-	prefs := readPrefs(r)
+	prefs := d.effectivePrefs(r)
 	// Resize: downscale images past the user's cap (Settings → Uploads) and
 	// re-encode, before hashing and before the public/private split, so private
 	// files are resized in plaintext then encrypted. JPEG/PNG only; others pass through.

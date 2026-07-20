@@ -161,6 +161,7 @@ type settingsData struct {
 	PrefResizeMax  int
 	ResizeOptions  []int
 	WallpaperSha   string // current desktop wallpaper ("" = none)
+	SyncAppData    bool   // this browser syncs settings to the NIP-78 app-data layer
 	SortMeta       []sortDef
 }
 
@@ -323,7 +324,7 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 	default:
 		pane = "appearance"
 	}
-	prefs := readPrefs(r)
+	prefs := d.effectivePrefs(r)
 
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.settings.Execute(w, settingsData{
@@ -381,6 +382,7 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 		PrefListThumbs: prefs.ListThumbs,
 		PrefStripMeta:  prefs.StripMeta,
 		PrefResizeMax:  prefs.ResizeMax,
+		SyncAppData:    d.appdataSyncOn(r),
 		ResizeOptions:  resizeOptions,
 		WallpaperSha:   prefs.Wallpaper,
 		SortMeta:       sortDefs(),

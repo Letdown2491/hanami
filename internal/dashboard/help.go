@@ -43,7 +43,7 @@ func (d *Dashboard) ServeHelp(w http.ResponseWriter, r *http.Request) {
 		Pane:         pane,
 		IsAdmin:      isAdmin,
 		Theme:        themeAttr(r),
-		WallpaperSha: readPrefs(r).Wallpaper,
+		WallpaperSha: d.effectivePrefs(r).Wallpaper,
 		AcctNpub:     npub,
 		AcctNpubFull: npubFull,
 		AvatarVer:    avatarVer,

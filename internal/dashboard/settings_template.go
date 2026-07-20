@@ -232,6 +232,13 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
             <div class="srow-ctl">{{if .WallpaperSha}}<img class="wp-preview" src="/wallpaper?sha={{.WallpaperSha}}" alt="Current wallpaper" width="72" height="44"><form method="post" action="/app/wallpaper-clear" h-boost="false"><input type="hidden" name="back" value="/settings?p=appearance"><button type="submit" class="sbtn">Clear</button></form>{{else}}<span class="srow-none">None</span>{{end}}</div>
           </div>
         </div>
+        <div class="scard">
+          <div class="scard-h">Sync</div>
+          <div class="srow">
+            <div class="srow-main"><div class="srow-label">Sync settings across devices</div><div class="srow-desc">Store your view, sort, server names, and pinned favorites encrypted on your relays, so they follow your account instead of this browser. Off keeps them on this device only.</div></div>
+            <div class="srow-ctl">{{template "onoff" dict "Action" "/settings/appdata-sync" "Name" "sync" "On" .SyncAppData}}</div>
+          </div>
+        </div>
 
       {{else if eq .Pane "uploads"}}
         <h2 class="pane-title">Uploads</h2>

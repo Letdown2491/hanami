@@ -12,16 +12,22 @@ import (
 // like the theme). URL params always override; an explicit param also updates
 // the cookie so the choice sticks.
 type uiPrefs struct {
-	View       string // icons | list
-	Sort       string // name | recent | size | copies
-	Dir        string // asc | desc
-	GridThumbs bool   // show image thumbnails in icon view
-	ListThumbs bool   // show image thumbnails in list view
-	StripMeta  bool   // strip EXIF/metadata from JPEGs on upload
-	ResizeMax  int    // downscale images past this long-edge (px) on upload; 0 = off
-	Wallpaper  string // sha256 of the image shown as the desktop behind the window ("" = none)
-	ShareMode  string // default share recipient mode: anyone | npub
-	ShareExp   string // default share expiry preset: 1h | 1d | 7d | 30d | never
+	View       string `json:"view"`       // icons | list
+	Sort       string `json:"sort"`       // name | recent | size | copies
+	Dir        string `json:"dir"`        // asc | desc
+	GridThumbs bool   `json:"gridThumbs"` // show image thumbnails in icon view
+	ListThumbs bool   `json:"listThumbs"` // show image thumbnails in list view
+	StripMeta  bool   `json:"stripMeta"`  // strip EXIF/metadata from JPEGs on upload
+	ResizeMax  int    `json:"resizeMax"`  // downscale images past this long-edge (px) on upload; 0 = off
+	Wallpaper  string `json:"wallpaper"`  // sha256 of the image shown as the desktop behind the window ("" = none)
+	ShareMode  string `json:"shareMode"`  // default share recipient mode: anyone | npub
+	ShareExp   string `json:"shareExp"`   // default share expiry preset: 1h | 1d | 7d | 30d | never
+}
+
+// defaultPrefs are the built-in browsing defaults, before any cookie or synced
+// (hanami/prefs) override.
+func defaultPrefs() uiPrefs {
+	return uiPrefs{View: "icons", Sort: "name", Dir: "asc", GridThumbs: true, ListThumbs: true, StripMeta: true, ShareMode: "anyone", ShareExp: "7d"}
 }
 
 const prefsCookie = "hanami_prefs"
@@ -93,7 +99,7 @@ func sortLabel(s string) string {
 // readPrefs resolves the stored browsing defaults (falling back to icons / name
 // / ascending).
 func readPrefs(r *http.Request) uiPrefs {
-	p := uiPrefs{View: "icons", Sort: "name", Dir: "asc", GridThumbs: true, ListThumbs: true, StripMeta: true, ShareMode: "anyone", ShareExp: "7d"}
+	p := defaultPrefs()
 	if c, err := r.Cookie(prefsCookie); err == nil {
 		v, _ := url.ParseQuery(c.Value)
 		if s := v.Get("smode"); s == "anyone" || s == "npub" {
@@ -164,7 +170,7 @@ func (d *Dashboard) SetLayout(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	p := readPrefs(r)
+	p := d.effectivePrefs(r)
 	if v := r.PostFormValue("view"); v == "list" || v == "icons" {
 		p.View = v
 	}
@@ -180,7 +186,7 @@ func (d *Dashboard) SetLayout(w http.ResponseWriter, r *http.Request) {
 	if v := r.PostFormValue("lthumb"); v == "0" || v == "1" {
 		p.ListThumbs = v == "1"
 	}
-	writePrefs(w, p)
+	d.writePrefsSynced(w, r, p)
 	http.Redirect(w, r, "/settings?p=appearance", http.StatusSeeOther)
 }
 
@@ -191,14 +197,14 @@ func (d *Dashboard) SetShareDefaults(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	p := readPrefs(r)
+	p := d.effectivePrefs(r)
 	if v := r.PostFormValue("smode"); v == "anyone" || v == "npub" {
 		p.ShareMode = v
 	}
 	if v := r.PostFormValue("sexp"); validShareExpiry(v) {
 		p.ShareExp = v
 	}
-	writePrefs(w, p)
+	d.writePrefsSynced(w, r, p)
 	http.Redirect(w, r, "/settings?p=sharing", http.StatusSeeOther)
 }
 
@@ -208,7 +214,7 @@ func (d *Dashboard) SetUploads(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	p := readPrefs(r)
+	p := d.effectivePrefs(r)
 	if v := r.PostFormValue("strip"); v == "0" || v == "1" {
 		p.StripMeta = v == "1"
 	}
@@ -217,6 +223,6 @@ func (d *Dashboard) SetUploads(w http.ResponseWriter, r *http.Request) {
 			p.ResizeMax = n
 		}
 	}
-	writePrefs(w, p)
+	d.writePrefsSynced(w, r, p)
 	http.Redirect(w, r, "/settings?p=uploads", http.StatusSeeOther)
 }

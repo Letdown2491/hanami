@@ -248,7 +248,7 @@ func (d *Dashboard) ShareFolder(w http.ResponseWriter, r *http.Request) {
 		opError(w, "This folder has no files to share yet.")
 		return
 	}
-	prefs := readPrefs(r)
+	prefs := d.effectivePrefs(r)
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.shareDialog.Execute(w, shareDialogData{
 		Action:      "/app/folder-share",
