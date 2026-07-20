@@ -234,17 +234,24 @@ today. Acceptable; note it, do not over-engineer.
 
 1. **app-data layer core** (encrypted store + hydrate + tests): the drive's `DK`
    rides this, so it comes first.
-2. **Encrypted Drive** (docs/drive.md): node schema + tree (done), `DK`
-   create/unlock (done), **drive-only read path** (list drive nodes into the view)
-   + **unindexed view** (`/list` blobs with no node), then the **write path**
-   (create/rename/move/delete as node ops), folder color/emoji fields, wire the
-   existing folder/file UI onto drive nodes. Finally the **one unified "migrate to
-   drive" tool** (the sole legacy reader; reads 30000/30064/30065 + `/list`, writes
+2. **Encrypted Drive** (docs/drive.md). Done: node schema + tree, `DK`
+   create/unlock, fetch+assemble (`loadDriveTree`), scoping helpers.
+   **Read-path seam (decided):** do NOT rewrite `serveLibrary` (it's deeply coupled
+   across folders/kinds/private-view/server-view/search/sort/per-item build).
+   Instead adapt at the **data layer**: a pure `drive.Tree -> ([]folders.Folder,
+   privatelist.PrivateList, nameMap)` converter feeds the *existing*
+   hydrate/`cachedView` output, so all of `serveLibrary`'s rendering works unchanged,
+   just sourced from the drive. Mapping: folder node -> `folders.Folder`
+   (Path=derived, Name, SHAs=child file blobHashes, Identifier=node id); private
+   file node -> `privatelist.PrivateEntry` (+ Encryption from blobKey/blobNonce);
+   public file node -> name/folder for its `/list` item. Then: **unindexed view**
+   (`/list` blobs with no node), the **write path** (create/rename/move/delete as
+   node ops), folder color/emoji fields. Finally the **one unified "migrate to
+   drive" tool** (sole legacy reader; reads 30000/30064/30065 + `/list`, writes
    30630, deletes legacy only after verification) that **replaces the current
-   private-files migration tool** in Settings -> Storage (no Bloom -> 30064 hop),
-   plus the first-run legacy-detection import prompt. Tests: migration idempotency,
-   crypto round-trip, folder-first ordering + implicit-folder synthesis,
-   unindexed set-difference.
+   private-files tool** in Settings -> Storage, plus the first-run legacy-detection
+   import prompt. Tests: adapter mapping, migration idempotency, crypto round-trip,
+   folder-first ordering + implicit-folder synthesis, unindexed set-difference.
 3. **Remaining app-data features:** prefs migration + sidebar-fold-in, server-names
    encryption, pinned favorites (stable-id references).
 4. Docs + version + four-lens review + deploy.
