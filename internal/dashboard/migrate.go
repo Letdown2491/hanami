@@ -71,35 +71,17 @@ func (d *Dashboard) runMigrate(ctx context.Context, sess *session.Session) {
 		d.invalidateCacheFor(pk) // new-format events now exist; re-fetch the view
 	}()
 
-	work, errMsg := d.legacyToMigrate(ctx, sess)
-	if errMsg != "" {
-		d.migrateMu.Lock()
-		st := d.migrateBy[pk]
-		st.Err = errMsg
-		d.migrateBy[pk] = st
-		d.migrateMu.Unlock()
-		return
-	}
+	// Import the legacy library into the encrypted drive (Model 2). migrateToDrive
+	// is idempotent + resumable and does not delete legacy, so re-running is safe.
+	n, err := d.migrateToDrive(ctx, sess)
 	d.migrateMu.Lock()
 	st := d.migrateBy[pk]
-	st.Total = len(work)
+	st.Migrated, st.Total, st.Checked = n, n, n
+	if err != nil {
+		st.Err = err.Error()
+	}
 	d.migrateBy[pk] = st
 	d.migrateMu.Unlock()
-
-	for _, e := range work {
-		if ctx.Err() != nil {
-			return
-		}
-		if !d.ciphertextReachable(ctx, sess, e.SHA256, e.Servers) {
-			d.recordMigrate(pk, "unreachable")
-			continue
-		}
-		if err := d.publishFileEvent(ctx, sess, e); err == nil {
-			d.recordMigrate(pk, "migrated")
-		} else {
-			d.recordMigrate(pk, "failed")
-		}
-	}
 }
 
 func (d *Dashboard) recordMigrate(pubkey, kind string) {
