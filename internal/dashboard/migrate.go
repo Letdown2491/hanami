@@ -171,11 +171,7 @@ func (d *Dashboard) renderMigrate(w http.ResponseWriter, r *http.Request, sess *
 	st := d.migrateSnapshot(sess.Pubkey)
 	pending := 0
 	if !st.Running {
-		work, msg := d.legacyToMigrate(r.Context(), sess)
-		pending = len(work)
-		if msg != "" && st.Err == "" && !st.Done {
-			st.Err = msg // surface "unlock first" instead of silently showing nothing
-		}
+		pending = d.drivePending(r.Context(), sess)
 	}
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.migrateModal.Execute(w, migrateData{Status: st, Pending: pending, CanRun: sess.CanUpload()})

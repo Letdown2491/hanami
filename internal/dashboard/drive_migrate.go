@@ -162,6 +162,39 @@ func (d *Dashboard) legacyModel(ctx context.Context, sess *session.Session) ([]f
 	return fs, pl, lib.Items, names
 }
 
+// drivePending counts the drive nodes the migration would still publish: legacy
+// folders not yet in the drive plus files not yet in it (by blob hash). The modal
+// uses it to show whether there's anything to import (a dry run of migrateToDrive).
+func (d *Dashboard) drivePending(ctx context.Context, sess *session.Session) int {
+	fs, pl, pubItems, names := d.legacyModel(ctx, sess)
+	existingByPath := map[string]bool{}
+	existingHashes := map[string]bool{}
+	if tree, ok := d.loadDriveTree(ctx, sess); ok {
+		for id, n := range tree.Nodes() {
+			if n.Type == drive.TypeFolder {
+				existingByPath[tree.Path(id)] = true
+			}
+		}
+		existingHashes = tree.FileHashes()
+	}
+	folderPlans, fileNodes := planMigration(fs, pl, pubItems, names, func() string {
+		id, _ := drive.NewID()
+		return id
+	})
+	n := 0
+	for _, fp := range folderPlans {
+		if !existingByPath[fp.Path] {
+			n++
+		}
+	}
+	for _, fn := range fileNodes {
+		if !existingHashes[fn.BlobHash] {
+			n++
+		}
+	}
+	return n
+}
+
 // migrateToDrive imports the legacy library into the encrypted drive (Model 2,
 // one-way). Idempotent + resumable: an existing drive folder (by path) is reused
 // and a file already present (by blob hash) is skipped, so a re-run after an

@@ -313,7 +313,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
         </div>
         {{if .CanWrite}}<div class="scard">
           <div class="scard-h">Private files <span class="aside">format</span></div>
-          <div class="srow"><div class="srow-main"><div class="srow-label">Encrypted-file format</div><div class="srow-desc">Move your private library to the per-file scheme (kind 30064), scalable and spec-aligned. Non-destructive: your legacy list is left intact.</div></div><div class="srow-ctl"><button class="sbtn" type="button" h-get="/migrate-private" h-target="#modal" h-swap="inner">Migrate…</button></div></div>
+          <div class="srow"><div class="srow-main"><div class="srow-label">Encrypted drive</div><div class="srow-desc">Import your library into the encrypted drive, so your folders, file names, and structure live encrypted on your relays. Non-destructive: your existing library is left intact, so you can re-run it safely.</div></div><div class="srow-ctl"><button class="sbtn" type="button" h-get="/migrate-private" h-target="#modal" h-swap="inner">Import…</button></div></div>
         </div>{{end}}
 
       {{else if eq .Pane "servers"}}
