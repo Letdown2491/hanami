@@ -53,6 +53,47 @@ func (t *Tree) Children(parentID string) []string {
 	return t.children[parentID]
 }
 
+// Child is a node paired with its id, for scoped listings.
+type Child struct {
+	ID   string
+	Node Node
+}
+
+// ChildFolders returns the folder children of a parent (or Root), stable order.
+func (t *Tree) ChildFolders(parentID string) []Child {
+	var out []Child
+	for _, id := range t.children[parentID] {
+		if n := t.nodes[id]; n.Type == TypeFolder {
+			out = append(out, Child{ID: id, Node: n})
+		}
+	}
+	return out
+}
+
+// ChildFiles returns the file children of a parent (or Root), stable order.
+func (t *Tree) ChildFiles(parentID string) []Child {
+	var out []Child
+	for _, id := range t.children[parentID] {
+		if n := t.nodes[id]; n.Type == TypeFile {
+			out = append(out, Child{ID: id, Node: n})
+		}
+	}
+	return out
+}
+
+// FileHashes returns the set of blob hashes referenced by all file nodes. Used to
+// compute unindexed blobs (bytes on a server with no drive node): the library's
+// /list hashes minus this set.
+func (t *Tree) FileHashes() map[string]bool {
+	out := map[string]bool{}
+	for _, n := range t.nodes {
+		if n.Type == TypeFile && n.BlobHash != "" {
+			out[n.BlobHash] = true
+		}
+	}
+	return out
+}
+
 // Path returns a node's derived virtual path: the names from the root down to and
 // including the node, joined by "/". Root's path is "". Cycle-safe (a corrupt
 // parent cycle stops rather than looping).

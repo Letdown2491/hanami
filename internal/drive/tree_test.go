@@ -60,6 +60,41 @@ func TestNonFolderParentReparents(t *testing.T) {
 	}
 }
 
+func TestChildFoldersAndFiles(t *testing.T) {
+	tr := BuildTree(sampleNodes())
+
+	folders := tr.ChildFolders(Root)
+	if len(folders) != 1 || folders[0].ID != "a" {
+		t.Errorf("root folders = %+v, want [a]", folders)
+	}
+	files := tr.ChildFiles(Root)
+	// g (file) + o (orphan file reparented to root); a is a folder, excluded.
+	if len(files) != 2 {
+		t.Errorf("root files = %+v, want g and o", files)
+	}
+	for _, f := range files {
+		if f.Node.Type != TypeFile {
+			t.Errorf("ChildFiles returned a non-file: %+v", f)
+		}
+	}
+	if bf := tr.ChildFiles("b"); len(bf) != 1 || bf[0].ID != "f" {
+		t.Errorf("b files = %+v, want [f]", bf)
+	}
+}
+
+func TestFileHashes(t *testing.T) {
+	nodes := map[string]Node{
+		"a": {Type: TypeFolder, Name: "a", Parent: Root},
+		"f": {Type: TypeFile, Name: "f", Parent: "a", BlobHash: "h1"},
+		"g": {Type: TypeFile, Name: "g", Parent: Root, BlobHash: "h2"},
+		"n": {Type: TypeFile, Name: "n", Parent: Root}, // no blob hash: skipped
+	}
+	got := BuildTree(nodes).FileHashes()
+	if len(got) != 2 || !got["h1"] || !got["h2"] {
+		t.Errorf("FileHashes = %v, want {h1,h2}", got)
+	}
+}
+
 // A corrupt parent cycle must not hang Path.
 func TestPathCycleSafe(t *testing.T) {
 	nodes := map[string]Node{
