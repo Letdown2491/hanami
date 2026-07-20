@@ -6,6 +6,7 @@ import (
 
 	"github.com/nbd-wtf/go-nostr"
 
+	"hanami/internal/drive"
 	"hanami/internal/folders"
 )
 
@@ -68,11 +69,46 @@ func (d *Dashboard) NewFolderApply(w http.ResponseWriter, r *http.Request) {
 		opError(w, "A folder named “"+name+"” already exists here.")
 		return
 	}
+	shas := cleanShaList(r.PostForm["sha"])
+
+	// Drive-active: create a folder node under the resolved parent, and re-parent
+	// any riding-along files (the move modals' inline "＋ New folder") to it.
+	if d.hasDrive(ctx, sess) {
+		tree, _ := d.loadDriveTree(ctx, sess)
+		parentID := drive.Root
+		if tree != nil {
+			parentID = driveFolderIDByPath(tree, parent)
+		}
+		newID, err := d.createNode(ctx, sess, drive.Node{Type: drive.TypeFolder, Name: name, Parent: parentID})
+		if err != nil {
+			opError(w, "Couldn't create the folder: "+err.Error())
+			return
+		}
+		if len(shas) > 0 && tree != nil {
+			byHash := map[string]string{}
+			for id, n := range tree.Nodes() {
+				if n.Type == drive.TypeFile && n.BlobHash != "" {
+					byHash[n.BlobHash] = id
+				}
+			}
+			for _, sha := range shas {
+				if fid, ok := byHash[sha]; ok {
+					node, _ := tree.Get(fid)
+					node.Parent = newID
+					_ = d.putNode(ctx, sess, fid, node)
+				}
+			}
+			d.invalidateCacheFor(sess.Pubkey)
+			redirectHelm(w, backOf(r))
+			return
+		}
+		redirectHelm(w, viewHref("icons", child, "", "", ""))
+		return
+	}
 
 	// If file(s) are riding along (the move modals' inline "＋ New folder"), add
 	// them as members of the new folder in the same event, no re-fetch, no race.
 	ev := folders.NewFolderEvent(child)
-	shas := cleanShaList(r.PostForm["sha"])
 	moveInto := len(shas) > 0
 	if moveInto {
 		names := folders.BuildNameMap(folderList)
@@ -117,11 +153,29 @@ func (d *Dashboard) DeleteFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PostFormValue("id")
+	ctx := r.Context()
+	// Drive-active: the id is a drive node id. Delete the folder node and its
+	// descendant folders; child files become orphans (shown at root), matching the
+	// legacy "your files are not deleted".
+	if d.hasDrive(ctx, sess) {
+		if tree, ok := d.loadDriveTree(ctx, sess); ok {
+			if _, exists := tree.Get(id); exists {
+				for _, fid := range driveFolderSubtree(tree, id) {
+					if err := d.deleteNode(ctx, sess, fid); err != nil {
+						opError(w, "Couldn't delete the folder: "+err.Error())
+						return
+					}
+				}
+			}
+		}
+		d.invalidateCacheFor(sess.Pubkey)
+		redirectHelm(w, backOf(r))
+		return
+	}
 	if !strings.HasPrefix(id, folders.FolderPrefix) {
 		http.Error(w, "bad folder id", http.StatusBadRequest)
 		return
 	}
-	ctx := r.Context()
 	folderList, _, _ := d.cachedView(ctx, sess)
 	target := folderByID(folderList, id)
 	if target == nil {

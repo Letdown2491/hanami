@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"hanami/internal/appdata"
@@ -133,6 +134,38 @@ func (d *Dashboard) driveFileNodeID(ctx context.Context, sess *session.Session, 
 		}
 	}
 	return "", false
+}
+
+// driveFolderIDByPath resolves a folder's drive node id from its derived path
+// (URLs/handlers still address folders by path in the drive era). Returns Root for
+// the empty path or a path that resolves to no folder.
+func driveFolderIDByPath(tree *drive.Tree, path string) string {
+	path = strings.Trim(path, "/")
+	if path == "" {
+		return drive.Root
+	}
+	for id, n := range tree.Nodes() {
+		if n.Type == drive.TypeFolder && tree.Path(id) == path {
+			return id
+		}
+	}
+	return drive.Root
+}
+
+// driveFolderSubtree returns a folder node id plus all its descendant folder ids
+// (depth-first). Used to delete a folder and its subfolders; file children are left
+// alone (they become orphans -> root, matching "your files are not deleted").
+func driveFolderSubtree(tree *drive.Tree, rootID string) []string {
+	var out []string
+	var walk func(id string)
+	walk = func(id string) {
+		out = append(out, id)
+		for _, c := range tree.ChildFolders(id) {
+			walk(c.ID)
+		}
+	}
+	walk(rootID)
+	return out
 }
 
 // deleteDriveNodesForShas deletes the drive file nodes for a set of blob hashes in
