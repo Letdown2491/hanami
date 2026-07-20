@@ -22,11 +22,13 @@ by default) while it is finished and hardened, so a stable instance is untouched
   `30000`/`30064`/`30065` kinds it supersedes. Recent writes overlay instantly and
   are confirmed against relays, and deletes are tombstoned so they survive where
   NIP-09 is not honored. Hardened by an adversarial review before release.
-- **One-way migration into the drive.** A tool converts an existing instance's
-  folders and public/private files into drive nodes, with a progress bar; it reads
-  the passphrase-unlocked private list so private files carry their keys across.
-  Mutations are refused while a migration runs, so a concurrent change can't be
-  lost to or resurrected by the in-flight import.
+- **Bloom Migration.** A one-way, non-destructive tool imports a Bloom-format
+  library (folders, public and private files) into drive nodes, with a progress
+  bar; it reads the passphrase-unlocked private list so private files carry their
+  keys across, and your original Bloom events are left intact so it can be re-run.
+  It lives on its own `drive_enabled`-gated Settings page. Mutations are refused
+  while a migration runs, so a concurrent change can't be lost to or resurrected by
+  the import.
 
 ## [0.7.0] - 2026-07-19
 

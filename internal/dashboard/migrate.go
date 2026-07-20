@@ -11,10 +11,11 @@ import (
 	"hanami/internal/session"
 )
 
-// migrateStatus is the live state of a private-library migration: republishing
-// each legacy kind:30000 entry as a per-file kind:30064 event. Non-destructive
-// (the legacy list is never touched) and verify-first (a file whose ciphertext
-// isn't retrievable is skipped, not migrated into a dangling reference).
+// migrateStatus is the live state of a Bloom-to-drive migration: publishing each
+// legacy Bloom-format entry (folders, public and private files) as an encrypted
+// kind:30630 drive node. Non-destructive (the original Bloom events are never
+// touched) and verify-first (a file whose blob isn't retrievable is skipped, not
+// imported into a dangling reference).
 type migrateStatus struct {
 	Running     bool
 	Checked     int

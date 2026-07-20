@@ -145,6 +145,8 @@ const (
 	icMembers = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5.5" r="2.2"/><path d="M1.8 12.6a4.3 4.3 0 0 1 8.4 0"/><path d="M10.6 3.7a2.2 2.2 0 0 1 0 4.1M11 12.6a4.3 4.3 0 0 0-1.1-2.8"/></svg>`
 	icSharing = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.2" cy="8" r="1.9"/><circle cx="11.4" cy="4.2" r="1.9"/><circle cx="11.4" cy="11.8" r="1.9"/><path d="M5.9 7.1 9.7 5.1M5.9 8.9l3.8 2"/></svg>`
 	icPeers   = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.4" width="4.6" height="4.6" rx="1"/><rect x="9.2" y="9" width="4.6" height="4.6" rx="1"/><path d="M6.8 4.7h3a1.4 1.4 0 0 1 1.4 1.4V9"/></svg>`
+	// icMigrate: an arrow descending into a tray (import into the drive).
+	icMigrate = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v7"/><path d="M5 6.5 8 9.5 11 6.5"/><path d="M2.8 11.4v1.4a1 1 0 0 0 1 1h8.4a1 1 0 0 0 1-1v-1.4"/></svg>`
 )
 
 var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBlock + `
@@ -170,6 +172,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
       <a class="sb-item {{if eq .Pane "sharing"}}on{{end}}" href="/settings?p=sharing"><span class="gi">` + icSharing + `</span>Sharing</a>
       {{if .IsAdmin}}<a class="sb-item {{if eq .Pane "members"}}on{{end}}" href="/settings?p=members"><span class="gi">` + icMembers + `</span>Members</a>{{end}}
       {{if .IsAdmin}}<a class="sb-item {{if eq .Pane "peers"}}on{{end}}" href="/settings?p=peers"><span class="gi">` + icPeers + `</span>Peers</a>{{end}}
+      {{if and .DriveEnabled .CanWrite}}<a class="sb-item {{if eq .Pane "migrate"}}on{{end}}" href="/settings?p=migrate"><span class="gi">` + icMigrate + `</span>Bloom Migration</a>{{end}}
       <a class="sb-item {{if eq .Pane "about"}}on{{end}}" href="/settings?p=about"><span class="gi">` + icAbout + `</span>About</a>
     </aside>
 
@@ -285,7 +288,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
 
       {{else if eq .Pane "storage"}}
         <h2 class="pane-title">Storage</h2>
-        <div class="pane-sub">How safely your files are kept: the redundancy target, this instance's built-in store, and the private-file format.</div>
+        <div class="pane-sub">How safely your files are kept: the redundancy target and this instance's built-in store.</div>
         <div class="scard">
           <div class="scard-h">Redundancy <span class="aside">{{.LocationCount}} location{{if ne .LocationCount 1}}s{{end}}</span></div>
           <div class="srow">
@@ -311,10 +314,6 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
           <div class="srow"><div class="srow-main"><div class="srow-label">Thumbnail cache</div><div class="srow-desc">Cached previews on disk. Cleared caches regenerate on demand.</div></div><div class="srow-ctl">{{if .IsAdmin}}<form method="post" action="/settings/clear-thumbs" h-boost="false"><button class="sbtn" type="submit">Clear cache</button></form>{{end}}</div></div>
           {{if .BuiltinWarn}}<div class="scard-foot"><span class="swarn">⚠ service_url points at a local address, blob URLs won't be reachable by other clients. Set it to your public/Tailscale URL in config.toml.</span></div>{{end}}
         </div>
-        {{if .CanWrite}}<div class="scard">
-          <div class="scard-h">Private files <span class="aside">format</span></div>
-          {{if .DriveEnabled}}<div class="srow"><div class="srow-main"><div class="srow-label">Encrypted drive <span class="ptag">experimental</span></div><div class="srow-desc">Import your library into the encrypted drive, so your folders, file names, and structure live encrypted on your relays. Non-destructive: your existing library is left intact, so you can re-run it safely.</div></div><div class="srow-ctl"><button class="sbtn" type="button" h-get="/migrate-private" h-target="#modal" h-swap="inner">Import…</button></div></div>{{end}}
-        </div>{{end}}
 
       {{else if eq .Pane "servers"}}
         <h2 class="pane-title">Servers</h2>
@@ -360,6 +359,14 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
           <div class="scard-h">Peers <span class="n">{{len .PeerRows}}</span></div>
           {{if .PeerRows}}<ul class="elist">{{range .PeerRows}}<li><span class="elabel">{{if .Name}}<span class="pname">{{.Name}}</span> {{end}}<span class="phost">{{if .HasURL}}{{.Host}}{{else}}inbound only{{end}}</span></span><span class="pstatus">{{if .HasURL}}{{if .Pending}}<span class="aside">pending…</span>{{else}}<span class="dot {{if .Synced}}up{{else if .OK}}warn{{end}}"></span><span class="aside">{{if .OK}}{{.PresentLabel}}/{{.TotalLabel}} backed up{{else}}unreachable{{end}}</span>{{end}}{{end}}{{if .HasKey}}<span class="ptag" title="Accepts backups signed by {{.Npub}}">accepts ↓</span>{{end}}</span><span class="row-acts">{{if .Pinned}}<span class="ptag" title="Set in this server's config file; edit it there">config</span>{{else}}<button class="sbtn" type="button" h-get="/peer-modal?key={{.Key | urlquery}}" h-target="#modal" h-swap="inner">Edit</button><form method="post" action="/settings/peers" h-boost="false" h-confirm="Remove this peer? Its backup copies are left in place."><input type="hidden" name="action" value="remove"><input type="hidden" name="key" value="{{.Key}}"><button class="sbtn" type="submit">Remove</button></form>{{end}}</span></li>{{end}}</ul>{{else}}<p class="sempty">No peers yet. Add one below.</p>{{end}}
           <div class="add-row"><button class="sbtn" type="button" h-get="/peer-modal" h-target="#modal" h-swap="inner">＋ Add peer</button></div>
+        </div>
+
+      {{else if eq .Pane "migrate"}}
+        <h2 class="pane-title">Bloom Migration</h2>
+        <div class="pane-sub">Bring a library made with Bloom into hanami's new encrypted drive.</div>
+        <div class="scard">
+          <div class="scard-h">Encrypted drive <span class="aside">experimental</span></div>
+          <div class="srow"><div class="srow-main"><div class="srow-label">Import into the encrypted drive</div><div class="srow-desc">Import your Bloom library, folders, files, and structure, into hanami's encrypted drive, so your folder names and layout live encrypted on your relays instead of as public events. One-way and non-destructive: imported items no longer sync back to Bloom, but your Bloom originals are left untouched.</div></div><div class="srow-ctl"><button class="sbtn" type="button" h-get="/migrate-private" h-target="#modal" h-swap="inner">Import…</button></div></div>
         </div>
 
       {{else if eq .Pane "about"}}

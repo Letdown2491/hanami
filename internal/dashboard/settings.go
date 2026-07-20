@@ -316,6 +316,10 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 		if !isAdmin {
 			pane = "appearance" // members + peers admin is owner-only
 		}
+	case "migrate":
+		if !d.cfg.DriveEnabled || !sess.CanUpload() {
+			pane = "appearance" // the Bloom migration surfaces only with the drive gate on, for members who can write
+		}
 	default:
 		pane = "appearance"
 	}

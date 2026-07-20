@@ -1,14 +1,15 @@
 package dashboard
 
-// migrateModalHTML is the private-library migration panel. While a migration
-// runs it polls itself every 2s for live progress (helm `every` trigger; the
-// poll stops when the re-render no longer carries it). Non-destructive: the
-// legacy list is never modified.
+// migrateModalHTML is the Bloom-to-drive migration panel: it imports the
+// legacy Bloom-format library (folders, public and private files) into the
+// encrypted drive. While a migration runs it polls itself every 2s for live
+// progress (helm `every` trigger; the poll stops when the re-render no longer
+// carries it). Non-destructive: the original Bloom events are never modified.
 const migrateModalHTML = `
 <a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
 <div class="modal-card modal-sm" role="dialog" aria-modal="true"{{if .Status.Running}} h-get="/migrate-private" h-trigger="every 2s" h-target="#modal" h-swap="inner"{{end}}>
   <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
-  <h2 class="modal-title">Import into your drive</h2>
+  <h2 class="modal-title">Import from Bloom</h2>
 
   {{if .Status.Err}}
     <div class="modal-note swarn">{{.Status.Err}}</div>

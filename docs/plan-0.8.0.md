@@ -246,11 +246,13 @@ today. Acceptable; note it, do not over-engineer.
    file node -> `privatelist.PrivateEntry` (+ Encryption from blobKey/blobNonce);
    public file node -> name/folder for its `/list` item. Then: **unindexed view**
    (`/list` blobs with no node), the **write path** (create/rename/move/delete as
-   node ops), folder color/emoji fields. Finally the **one unified "migrate to
-   drive" tool** (sole legacy reader; reads 30000/30064/30065 + `/list`, writes
-   30630, deletes legacy only after verification) that **replaces the current
-   private-files tool** in Settings -> Storage, plus the first-run legacy-detection
-   import prompt. Tests: adapter mapping, migration idempotency, crypto round-trip,
+   node ops), folder color/emoji fields. Finally the **one unified Bloom-to-drive
+   migration tool** (sole legacy reader; reads 30000/30064/30065 + `/list`, writes
+   30630) that is **non-destructive** (the original Bloom events are left intact,
+   so it is re-runnable) and lives on its own `drive_enabled`-gated **Bloom
+   Migration** Settings page (moved out of Settings -> Storage). The first-run
+   import prompt was dropped: the config gate is the opt-in. Tests: adapter
+   mapping, migration idempotency, crypto round-trip,
    folder-first ordering + implicit-folder synthesis, unindexed set-difference.
 3. **Remaining app-data features:** prefs migration + sidebar-fold-in, server-names
    encryption, pinned favorites (stable-id references).
