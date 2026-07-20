@@ -52,6 +52,16 @@ func (d *Dashboard) StartMigrate(sess *session.Session) bool {
 	return true
 }
 
+// bumpMigrate updates live progress (done of total) while a migration runs, so the
+// modal's progress bar advances as each node is published. Preserves Running.
+func (d *Dashboard) bumpMigrate(pubkey string, done, total int) {
+	d.migrateMu.Lock()
+	st := d.migrateBy[pubkey]
+	st.Migrated, st.Checked, st.Total = done, done, total
+	d.migrateBy[pubkey] = st
+	d.migrateMu.Unlock()
+}
+
 // migrateSnapshot returns pubkey's migration state (zero value if they never ran
 // one), so a member never sees another member's migration progress.
 func (d *Dashboard) migrateSnapshot(pubkey string) migrateStatus {

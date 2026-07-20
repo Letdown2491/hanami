@@ -13,7 +13,9 @@ const migrateModalHTML = `
   {{if .Status.Err}}
     <div class="modal-note swarn">{{.Status.Err}}</div>
   {{else if .Status.Running}}
-    <div class="modal-note">Importing your library into the encrypted drive… this can take a moment while each folder and file is published.</div>
+    <div class="modal-note">Importing your library into the encrypted drive… you can close this; it keeps running, and reopening shows the progress.</div>
+    <div class="dura-prog"><div class="dura-bar" style="width:{{.Status.Pct}}%"></div></div>
+    <div class="dura-progtext mono">{{.Status.Migrated}} / {{.Status.Total}} published{{if .Status.Total}} · {{.Status.Pct}}%{{end}}</div>
   {{else}}
     {{if .Status.Done}}
     <div class="dura-grid">

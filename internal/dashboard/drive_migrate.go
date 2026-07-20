@@ -195,7 +195,7 @@ func (d *Dashboard) drivePending(ctx context.Context, sess *session.Session) (in
 	if !d.cfg.DriveEnabled {
 		return 0, ""
 	}
-	fs, pl, pubItems, names := d.legacyModel(ctx, sess)
+	fs, pl, pubItems, pubMeta := d.legacyModel(ctx, sess)
 	if pl.Locked {
 		return 0, errLockedList.Error() // block: private files would be silently dropped
 	}
@@ -209,7 +209,7 @@ func (d *Dashboard) drivePending(ctx context.Context, sess *session.Session) (in
 		}
 		existingHashes = tree.FileHashes()
 	}
-	folderPlans, fileNodes := planMigration(fs, pl, pubItems, names, func() string {
+	folderPlans, fileNodes := planMigration(fs, pl, pubItems, pubMeta, func() string {
 		id, _ := drive.NewID()
 		return id
 	})
@@ -234,7 +234,7 @@ func (d *Dashboard) drivePending(ctx context.Context, sess *session.Session) (in
 // that stays a separate, verified cleanup step, so an interrupted migration never
 // loses data. Returns the number of nodes published.
 func (d *Dashboard) migrateToDrive(ctx context.Context, sess *session.Session) (int, error) {
-	fs, pl, pubItems, names := d.legacyModel(ctx, sess)
+	fs, pl, pubItems, pubMeta := d.legacyModel(ctx, sess)
 	if pl.Locked {
 		// Never import a locked list: its private files (and their keys) would be
 		// dropped, and their ciphertext blobs would be miscategorized as public.
@@ -253,10 +253,25 @@ func (d *Dashboard) migrateToDrive(ctx context.Context, sess *session.Session) (
 		existingHashes = tree.FileHashes()
 	}
 
-	folderPlans, fileNodes := planMigration(fs, pl, pubItems, names, func() string {
+	folderPlans, fileNodes := planMigration(fs, pl, pubItems, pubMeta, func() string {
 		id, _ := drive.NewID()
 		return id
 	})
+
+	// Count what actually needs publishing (not already migrated), for the progress
+	// bar the modal shows while running.
+	total := 0
+	for _, fp := range folderPlans {
+		if _, ok := existingByPath[fp.Path]; !ok {
+			total++
+		}
+	}
+	for _, fn := range fileNodes {
+		if !existingHashes[fn.BlobHash] {
+			total++
+		}
+	}
+	d.bumpMigrate(sess.Pubkey, 0, total)
 
 	published := 0
 	remap := map[string]string{} // plan id -> actual id (existing or newly published)
@@ -275,6 +290,7 @@ func (d *Dashboard) migrateToDrive(ctx context.Context, sess *session.Session) (
 		remap[fp.ID] = fp.ID
 		existingByPath[fp.Path] = fp.ID
 		published++
+		d.bumpMigrate(sess.Pubkey, published, total)
 	}
 	for _, fn := range fileNodes {
 		if existingHashes[fn.BlobHash] {
@@ -287,6 +303,7 @@ func (d *Dashboard) migrateToDrive(ctx context.Context, sess *session.Session) (
 			return published, err
 		}
 		published++
+		d.bumpMigrate(sess.Pubkey, published, total)
 	}
 	return published, nil
 }
