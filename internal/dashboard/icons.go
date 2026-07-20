@@ -42,6 +42,10 @@ var iconFuncs = template.FuncMap{
 	"icoFolder": func() template.HTML {
 		return svg(`<path d="M1.9 4.4a1 1 0 0 1 1-1h3l1.4 1.6h4.8a1 1 0 0 1 1 1v5.6a1 1 0 0 1-1 1H2.9a1 1 0 0 1-1-1Z"/>`)
 	},
+	// icoPin: a pushpin, for pinned files in the sidebar.
+	"icoPin": func() template.HTML {
+		return svg(`<path d="M9.5 2.3 13.7 6.5l-1.9.5-2.3 2.3.4 2.4-1 1-2.6-2.6-2.8 2.8-.7-.7 2.8-2.8L3 6.6l1-1 2.4.4L8.7 3.7Z"/>`)
+	},
 	// icoFolderCard is the large grid-tile folder, macOS-style: a back panel with
 	// the tab peeking up behind a rounded front pocket. The two shades give a hint
 	// of depth; fill/stroke come from CSS (.folder-svg) so it tints per theme.

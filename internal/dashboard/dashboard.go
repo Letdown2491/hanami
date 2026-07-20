@@ -137,20 +137,22 @@ type Dashboard struct {
 	shareGone         *template.Template
 	shareAuth         *template.Template
 
-	mu        sync.Mutex
-	cache     map[string]hydrateEntry // pubkey -> folders/private
-	driveKeys   map[string][32]byte // pubkey -> unlocked drive key (in-memory only; one signer decrypt per session)
-	driveKeyGen sync.Mutex          // serializes drive-key create-on-first-use so two writers can't mint divergent keys
+	mu          sync.Mutex
+	cache       map[string]hydrateEntry // pubkey -> folders/private
+	driveKeys   map[string][32]byte     // pubkey -> unlocked drive key (in-memory only; one signer decrypt per session)
+	driveKeyGen sync.Mutex              // serializes drive-key create-on-first-use so two writers can't mint divergent keys
 
-	hydrateMu       sync.Mutex              // guards hydrateInflight
-	hydrateInflight map[string]*hydrateCall // pubkey -> in-flight background hydrate (single-flight)
-	deletedFolders  map[string]bool             // folder address -> deleted this session (NIP-09 suppression)
-	pendingNodes    map[string]map[string]pendingNode // pubkey -> node id -> recent local drive write (create/edit/tombstone), overlaid on the relay fetch so writes show instantly and survive propagation lag; TTL-aged
-	driveNodes      map[string]driveNodesEntry        // pubkey -> cached decrypted drive nodes, so a mutation resolves its target and a render assembles the tree without re-fetching every node; dropped on any publish (invalidateCacheFor)
-	appdataPrefs    map[string]appdataPrefsEntry      // pubkey -> browsing prefs hydrated from hanami/prefs (NIP-78), the identity-portable copy that overrides the local cookie when sync is on
-	appdataPrefsFetching map[string]bool              // pubkey -> a background hanami/prefs hydrate is in flight (single-flight)
-	appdataMigrated         map[string]migratedEntry  // pubkey -> the Bloom->drive migration-complete marker (hanami/migrated)
-	appdataMigratedFetching map[string]bool           // pubkey -> a background hanami/migrated hydrate is in flight
+	hydrateMu               sync.Mutex                        // guards hydrateInflight
+	hydrateInflight         map[string]*hydrateCall           // pubkey -> in-flight background hydrate (single-flight)
+	deletedFolders          map[string]bool                   // folder address -> deleted this session (NIP-09 suppression)
+	pendingNodes            map[string]map[string]pendingNode // pubkey -> node id -> recent local drive write (create/edit/tombstone), overlaid on the relay fetch so writes show instantly and survive propagation lag; TTL-aged
+	driveNodes              map[string]driveNodesEntry        // pubkey -> cached decrypted drive nodes, so a mutation resolves its target and a render assembles the tree without re-fetching every node; dropped on any publish (invalidateCacheFor)
+	appdataPrefs            map[string]appdataPrefsEntry      // pubkey -> browsing prefs hydrated from hanami/prefs (NIP-78), the identity-portable copy that overrides the local cookie when sync is on
+	appdataPrefsFetching    map[string]bool                   // pubkey -> a background hanami/prefs hydrate is in flight (single-flight)
+	appdataMigrated         map[string]migratedEntry          // pubkey -> the Bloom->drive migration-complete marker (hanami/migrated)
+	appdataMigratedFetching map[string]bool                   // pubkey -> a background hanami/migrated hydrate is in flight
+	appdataPins             map[string]appdataPinsEntry       // pubkey -> pinned favorites (hanami/pins), files & folders, following the npub
+	appdataPinsFetching     map[string]bool                   // pubkey -> a background hanami/pins hydrate is in flight
 
 	scrubMu    sync.Mutex
 	scrubByPK  map[string]*scrubRun // per-member durability scrub (a member sees only their own)
@@ -189,57 +191,59 @@ type Dashboard struct {
 // empty), which is convenient for tests.
 func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, pool *nostr.SimplePool) *Dashboard {
 	d := &Dashboard{
-		cfg:               cfg,
-		store:             store,
-		sessions:          sessions,
-		pool:              pool,
-		ingest:            newIngestLimiter(cfg.MaxConcurrentUploads),
-		signIn:            template.Must(template.New("signin").Parse(signInHTML)),
-		library:           template.Must(template.New("library").Funcs(iconFuncs).Parse(libraryHTML + duraMeterDefine + sharesPaneDefine)),
-		settings:          template.Must(template.New("settings").Funcs(iconFuncs).Funcs(settingsFuncs).Parse(settingsHTML)),
-		transferModal:     template.Must(template.New("transfer").Parse(transferModalHTML)),
-		viewModal:         template.Must(template.New("view").Parse(viewModalHTML)),
-		renameModal:       template.Must(template.New("rename").Parse(renameModalHTML)),
-		moveModal:         template.Must(template.New("move").Parse(moveModalHTML)),
-		moveFolderModal:   template.Must(template.New("movefolder").Parse(moveFolderModalHTML)),
-		mergeFolderModal:  template.Must(template.New("mergefolder").Parse(mergeFolderModalHTML)),
-		renameFolderModal: template.Must(template.New("renamefolder").Parse(renameFolderModalHTML)),
-		uploadModal:       template.Must(template.New("upload").Funcs(iconFuncs).Parse(uploadModalHTML)),
-		newFolder:         template.Must(template.New("newfolder").Parse(newFolderModalHTML)),
-		durabilityModal:   template.Must(template.New("durability").Parse(durabilityModalHTML + duraMeterDefine)),
-		migrateModal:      template.Must(template.New("migrate").Parse(migrateModalHTML)),
-		bulkCopy:          template.Must(template.New("bulkcopy").Parse(bulkCopyModalHTML)),
-		bulkMove:          template.Must(template.New("bulkmove").Parse(bulkMoveModalHTML)),
-		bulkDownload:      template.Must(template.New("bulkdl").Parse(bulkDownloadModalHTML)),
-		shareDialog:       template.Must(template.New("sharedlg").Parse(shareDialogHTML)),
-		shareCreated:      template.Must(template.New("sharemade").Parse(shareCreatedHTML)),
-		help:              template.Must(template.New("help").Funcs(iconFuncs).Parse(helpHTML)),
-		shareView:         template.Must(template.New("shareview").Parse(shareViewHTML)),
-		shareFolderView:   template.Must(template.New("sharefolderview").Parse(shareFolderViewHTML)),
-		shareGone:         template.Must(template.New("sharegone").Parse(shareGoneHTML)),
-		shareAuth:         template.Must(template.New("shareauth").Parse(shareAuthHTML)),
-		cache:             map[string]hydrateEntry{},
-		driveKeys:         map[string][32]byte{},
-		hydrateInflight:   map[string]*hydrateCall{},
-		deletedFolders:    map[string]bool{},
-		pendingNodes:      map[string]map[string]pendingNode{},
-		driveNodes:        map[string]driveNodesEntry{},
-		appdataPrefs:         map[string]appdataPrefsEntry{},
-		appdataPrefsFetching: map[string]bool{},
+		cfg:                     cfg,
+		store:                   store,
+		sessions:                sessions,
+		pool:                    pool,
+		ingest:                  newIngestLimiter(cfg.MaxConcurrentUploads),
+		signIn:                  template.Must(template.New("signin").Parse(signInHTML)),
+		library:                 template.Must(template.New("library").Funcs(iconFuncs).Parse(libraryHTML + duraMeterDefine + sharesPaneDefine)),
+		settings:                template.Must(template.New("settings").Funcs(iconFuncs).Funcs(settingsFuncs).Parse(settingsHTML)),
+		transferModal:           template.Must(template.New("transfer").Parse(transferModalHTML)),
+		viewModal:               template.Must(template.New("view").Parse(viewModalHTML)),
+		renameModal:             template.Must(template.New("rename").Parse(renameModalHTML)),
+		moveModal:               template.Must(template.New("move").Parse(moveModalHTML)),
+		moveFolderModal:         template.Must(template.New("movefolder").Parse(moveFolderModalHTML)),
+		mergeFolderModal:        template.Must(template.New("mergefolder").Parse(mergeFolderModalHTML)),
+		renameFolderModal:       template.Must(template.New("renamefolder").Parse(renameFolderModalHTML)),
+		uploadModal:             template.Must(template.New("upload").Funcs(iconFuncs).Parse(uploadModalHTML)),
+		newFolder:               template.Must(template.New("newfolder").Parse(newFolderModalHTML)),
+		durabilityModal:         template.Must(template.New("durability").Parse(durabilityModalHTML + duraMeterDefine)),
+		migrateModal:            template.Must(template.New("migrate").Parse(migrateModalHTML)),
+		bulkCopy:                template.Must(template.New("bulkcopy").Parse(bulkCopyModalHTML)),
+		bulkMove:                template.Must(template.New("bulkmove").Parse(bulkMoveModalHTML)),
+		bulkDownload:            template.Must(template.New("bulkdl").Parse(bulkDownloadModalHTML)),
+		shareDialog:             template.Must(template.New("sharedlg").Parse(shareDialogHTML)),
+		shareCreated:            template.Must(template.New("sharemade").Parse(shareCreatedHTML)),
+		help:                    template.Must(template.New("help").Funcs(iconFuncs).Parse(helpHTML)),
+		shareView:               template.Must(template.New("shareview").Parse(shareViewHTML)),
+		shareFolderView:         template.Must(template.New("sharefolderview").Parse(shareFolderViewHTML)),
+		shareGone:               template.Must(template.New("sharegone").Parse(shareGoneHTML)),
+		shareAuth:               template.Must(template.New("shareauth").Parse(shareAuthHTML)),
+		cache:                   map[string]hydrateEntry{},
+		driveKeys:               map[string][32]byte{},
+		hydrateInflight:         map[string]*hydrateCall{},
+		deletedFolders:          map[string]bool{},
+		pendingNodes:            map[string]map[string]pendingNode{},
+		driveNodes:              map[string]driveNodesEntry{},
+		appdataPrefs:            map[string]appdataPrefsEntry{},
+		appdataPrefsFetching:    map[string]bool{},
 		appdataMigrated:         map[string]migratedEntry{},
 		appdataMigratedFetching: map[string]bool{},
-		repairSeen:        map[string]bool{},
-		scrubByPK:         map[string]*scrubRun{},
-		migrateBy:         map[string]migrateStatus{},
-		profiles:          map[string]profEntry{},
-		profFetch:         map[string]bool{},
-		verified:          newVerifiedPlacement(),
-		fileCache:         map[string]privatelist.PrivateEntry{},
-		legacyCache:       map[string]legacyCacheEntry{},
-		scrubWake:         make(chan struct{}, 1),
-		peerStat:          map[string]peerBackup{},
-		peerWake:          make(chan struct{}, 1),
-		shareGrants:       map[string]shareGrant{},
+		appdataPins:             map[string]appdataPinsEntry{},
+		appdataPinsFetching:     map[string]bool{},
+		repairSeen:              map[string]bool{},
+		scrubByPK:               map[string]*scrubRun{},
+		migrateBy:               map[string]migrateStatus{},
+		profiles:                map[string]profEntry{},
+		profFetch:               map[string]bool{},
+		verified:                newVerifiedPlacement(),
+		fileCache:               map[string]privatelist.PrivateEntry{},
+		legacyCache:             map[string]legacyCacheEntry{},
+		scrubWake:               make(chan struct{}, 1),
+		peerStat:                map[string]peerBackup{},
+		peerWake:                make(chan struct{}, 1),
+		shareGrants:             map[string]shareGrant{},
 	}
 	d.hydrate = d.poolHydrate
 	d.redTarget.Store(int64(cfg.RedundancyTarget))
@@ -704,6 +708,7 @@ type fileItem struct {
 	RenameFolderHref string // /folder/rename?path=<this folder>… ; folders only
 	DownloadZipHref  string // /app/folder-zip?path=<this folder> ; folders with public files only
 	ShareFolderHref  string // /folder/share?path=<this folder> ; folders, sharing on + policy allows
+	IsPinned         bool   // pinned favorite: flips the Pin/Unpin menu label
 	Shareable        bool   // folder's own share policy allows links (for the menu toggle label)
 	CanPolicy        bool   // show the per-folder share-policy toggle (writable + sharing on)
 	Back             string // current view URL, for folder delete's redirect
@@ -713,62 +718,65 @@ type fileItem struct {
 }
 
 type libraryData struct {
-	AcctNpub       string
-	AcctNpubFull   string
-	CanUpload      bool
-	CanWrite       bool
-	BrowserSign    bool   // session signs via the NIP-07 browser bridge → run signer.js
-	UnlockHref     string // set when the private list needs a post-load re-fetch to decrypt
-	Back           string // current view URL, for the passphrase-unlock redirect
-	ListView       bool
-	IconsHref      string
-	ListHref       string
-	AllFilesHref   string
-	PrivateHref    string
-	PrivateActive  bool
+	AcctNpub        string
+	AcctNpubFull    string
+	CanUpload       bool
+	CanWrite        bool
+	BrowserSign     bool   // session signs via the NIP-07 browser bridge → run signer.js
+	UnlockHref      string // set when the private list needs a post-load re-fetch to decrypt
+	Back            string // current view URL, for the passphrase-unlock redirect
+	ListView        bool
+	IconsHref       string
+	ListHref        string
+	AllFilesHref    string
+	PrivateHref     string
+	PrivateActive   bool
 	SharedActive    bool       // the Shared (share-links) view is the active sidebar item
 	Shares          []shareRow // active share-link rows, rendered in the main pane when SharedActive
 	SharesPending   bool       // a shared recipient's profile is still resolving; poll /shares again
 	UnindexedHref   string     // the Unindexed view (drive-active only)
 	UnindexedActive bool
 	UnindexedCount  int // /list blobs with no drive node; row shown only when > 0
-	NewFolderHref  string
-	UploadHref     string
-	UploadTargets  []uploadOpt
-	Kinds          []navKind
-	Kind           string
-	Sort           string
-	SortLabel      string
-	Dir            string
-	SortOpts       []navSort
-	AscHref        string
-	DescHref       string
-	Health         durabilitySummary
-	VerifiedAgo    string // "3m ago" when a HEAD-verified scrub has run this session
-	SealPollHref   string // /seal-poll?since=… : the seal line's cheap change-check
-	AvatarVer      string // cache-busting token for /avatar ("0" when no picture)
-	ProfileName    string // display name from kind:0, for the account menu
-	Theme          string
-	WallpaperSha   string // desktop image behind the window ("" = none)
-	DurabilityHref string // /durability + current view scope, so the panel opens scoped
-	AtRoot         bool
-	Query          string
-	Path           string
-	Server         string
-	Crumbs         []crumb
-	Folders        []navFolder
-	Servers        []navServer
-	Peers          []navPeer       // private backup peers (out of kind:10063); own sidebar section, backup status not browse
-	PeersPollHref  string          // /peers-poll?v=… : live backup-status refresh for the Peers section
-	Collapsed      map[string]bool // sidebar section keys the user has folded (folders|kinds|servers|peers)
-	Items          []fileItem
-	FileCount      int
-	PrivateCount   int
-	TotalBytes     string
-	Locked         bool
-	UnlockError    bool
-	MoreHref       string // infinite-scroll sentinel target ("" = no more)
-	ClearHref      string // re-render page 1 to clear the bulk selection
+	NewFolderHref   string
+	UploadHref      string
+	UploadTargets   []uploadOpt
+	Kinds           []navKind
+	Kind            string
+	Sort            string
+	SortLabel       string
+	Dir             string
+	SortOpts        []navSort
+	AscHref         string
+	DescHref        string
+	Health          durabilitySummary
+	VerifiedAgo     string // "3m ago" when a HEAD-verified scrub has run this session
+	SealPollHref    string // /seal-poll?since=… : the seal line's cheap change-check
+	AvatarVer       string // cache-busting token for /avatar ("0" when no picture)
+	ProfileName     string // display name from kind:0, for the account menu
+	Theme           string
+	WallpaperSha    string // desktop image behind the window ("" = none)
+	DurabilityHref  string // /durability + current view scope, so the panel opens scoped
+	AtRoot          bool
+	Query           string
+	Path            string
+	Server          string
+	Crumbs          []crumb
+	Folders         []navFolder
+	Servers         []navServer
+	Peers           []navPeer       // private backup peers (out of kind:10063); own sidebar section, backup status not browse
+	PeersPollHref   string          // /peers-poll?v=… : live backup-status refresh for the Peers section
+	Collapsed       map[string]bool // sidebar section keys the user has folded (folders|kinds|servers|peers)
+	PinnedHref      string          // the Pinned view (favorites), a Library-zone nav item
+	PinnedActive    bool
+	PinnedCount     int
+	Items           []fileItem
+	FileCount       int
+	PrivateCount    int
+	TotalBytes      string
+	Locked          bool
+	UnlockError     bool
+	MoreHref        string // infinite-scroll sentinel target ("" = no more)
+	ClearHref       string // re-render page 1 to clear the bulk selection
 }
 
 // buildCrumbs turns a folder path into breadcrumb links (Home / a / b),
@@ -1283,8 +1291,13 @@ func validKind(k string) bool {
 }
 
 func kindLabel(k string) string {
-	if k == privateKind {
+	switch k {
+	case privateKind:
 		return "Private"
+	case unindexedKind:
+		return "Unindexed"
+	case pinnedKind:
+		return "Pinned"
 	}
 	for _, m := range kindMeta {
 		if m.Key == k {
@@ -1301,6 +1314,10 @@ const privateKind = "private"
 // unindexedKind is the pseudo-kind for the Unindexed view: /list blobs the drive
 // doesn't index (interop uploads, or not-yet-migrated bytes).
 const unindexedKind = "__unindexed__"
+
+// pinnedKind is the pseudo-kind for the Pinned view: your pinned favorite files and
+// folders (hanami/pins), regardless of where they live.
+const pinnedKind = "__pinned__"
 
 // unindexedOf returns the session's unindexed /list items (bytes with no drive
 // node), computed during hydration. Empty when the drive is off or everything is
@@ -1367,11 +1384,12 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	// kind filters the file list to one display kind (image/video/…). When set,
 	// the view goes flat, subfolders are hidden, like a search result.
 	kind := r.URL.Query().Get("kind")
-	privateView := kind == privateKind      // show only encrypted files
-	unindexedView := kind == unindexedKind  // /list blobs with no drive node
+	privateView := kind == privateKind     // show only encrypted files
+	unindexedView := kind == unindexedKind // /list blobs with no drive node
+	pinnedView := kind == pinnedKind       // show only pinned favorites (files + folders)
 	// Keep these pseudo-kinds (valid views, not content kinds); resetting them would
 	// fall through to root behavior, rendering folders and hiding their items.
-	if !validKind(kind) && !privateView && !unindexedView {
+	if !validKind(kind) && !privateView && !unindexedView && !pinnedView {
 		kind = ""
 	}
 
@@ -1419,9 +1437,14 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 				livePlacement[pubItems[i].SHA256] = &pubItems[i]
 			}
 		}
+		if pinnedView {
+			// The Pinned view spans the whole library regardless of folder; the item
+			// loops below keep only pinned shas (livePlacement already covers lib.Items).
+			pubItems, privEntries = lib.Items, priv.Entries
+		}
 	}
-	fp := newFolderPolicy(folderList)           // O(1) share-policy lookups, built once per render
-	blockedShas := fp.blockedShas()             // public blobs in a non-shareable folder subtree
+	fp := newFolderPolicy(folderList) // O(1) share-policy lookups, built once per render
+	blockedShas := fp.blockedShas()   // public blobs in a non-shareable folder subtree
 	names := d.serverNamesOf(r, sess) // user's server display names (kind:30078)
 	serverCrumb := ""
 	if server != "" {
@@ -1444,10 +1467,27 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	// never an infinite-scroll fragment: files loaded via ?page=N&partial=1 would
 	// otherwise carry that bare-fragment URL as their back and dump you onto it.
 	backURI := viewBackURI(r.URL)
+	pins := d.effectivePins(r) // pinned favorites: flip the Pin/Unpin label + drive the Pinned view
+	pinnedShas := map[string]bool{}
+	for _, p := range pins {
+		if p.Kind == "file" {
+			pinnedShas[p.ID] = true
+		}
+	}
 
 	folderItems := make([]fileItem, 0)
-	if !sharedView && server == "" && kind == "" {
-		for _, f := range folders.ChildFolders(folderList, path) {
+	{
+		var folderSrc []folders.Folder
+		if pinnedView {
+			for _, f := range folderList {
+				if isPinned(pins, "folder", f.Identifier) {
+					folderSrc = append(folderSrc, f)
+				}
+			}
+		} else if !sharedView && server == "" && kind == "" {
+			folderSrc = folders.ChildFolders(folderList, path)
+		}
+		for _, f := range folderSrc {
 			folderItems = append(folderItems, fileItem{
 				Name:             f.Name,
 				Kind:             "folder",
@@ -1457,6 +1497,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 				Size:             fmt.Sprintf("%d item%s", len(f.SHAs), plural(len(f.SHAs))),
 				CanWrite:         canWrite,
 				FolderID:         f.Identifier,
+				IsPinned:         isPinned(pins, "folder", f.Identifier),
 				NewSubHref:       opHref("/folder/new", "", f.Path, backURI),
 				MoveFolderHref:   opHref("/folder/move", "", f.Path, backURI),
 				MergeFolderHref:  opHref("/folder/merge", "", f.Path, backURI),
@@ -1517,6 +1558,9 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	fileItems := make([]fileItem, 0)
 	for _, it := range pubItems {
 		name, itemKind, ext, visible := classifyPub(it, privateShas, pred, kind, privateView, unindexedView, nameBySha, typeBySha)
+		if pinnedView {
+			visible = pinnedShas[it.SHA256] && !privateShas[it.SHA256] // pinned public files only
+		}
 		if !visible {
 			continue
 		}
@@ -1554,11 +1598,15 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			Local:       it.Local, Servers: len(servers), Copies: copies, Health: hs, CanWrite: canWrite, CanMove: canWrite,
 			MoveHref: opHref("/move", it.SHA256, path, backURI), RenameHref: opHref("/rename", it.SHA256, path, backURI),
 			IsWallpaper: it.SHA256 == prefs.Wallpaper, Back: backURI,
-			bytes: it.Size, uploaded: it.Uploaded,
+			IsPinned: isPinned(pins, "file", it.SHA256),
+			bytes:    it.Size, uploaded: it.Uploaded,
 		})
 	}
 	for _, e := range privEntries {
 		name, itemKind, ext, visible := classifyPriv(e, pred, kind, privateView)
+		if pinnedView {
+			visible = pinnedShas[e.SHA256] // pinned private files only
+		}
 		if !visible {
 			continue
 		}
@@ -1608,6 +1656,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			CanWrite: sess.CanUpload(),
 			CanMove:  sess.CanUpload() && driveOn,
 			CanShare: sess.CanUpload() && d.sharingOn() && !fp.blockedPath(e.FolderPath),
+			IsPinned: isPinned(pins, "file", e.SHA256),
 			bytes:    size,
 			uploaded: uploaded,
 		})
@@ -1806,55 +1855,58 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		crumbs = []crumb{{Label: "Home", Href: "/"}, {Label: "Shared links", Here: true}}
 	}
 	data := libraryData{
-		AcctNpub:       shortNpub(npub),
-		AcctNpubFull:   npub,
-		CanUpload:      sess.CanUpload(),
-		CanWrite:       sess.CanUpload() || d.cfg.IsMember(sess.Pubkey),
-		BrowserSign:    usesBrowserSigner(sess),
-		UnlockHref:     unlockHref,
-		Back:           backURI,
-		ListView:       view == "list",
-		IconsHref:      viewHref("icons", path, server, query, kind),
-		ListHref:       viewHref("list", path, server, query, kind),
-		AllFilesHref:   viewHref(view, "", "", "", ""),
-		PrivateHref:    viewHref(view, "", "", "", privateKind),
-		PrivateActive:  privateView,
+		AcctNpub:        shortNpub(npub),
+		AcctNpubFull:    npub,
+		CanUpload:       sess.CanUpload(),
+		CanWrite:        sess.CanUpload() || d.cfg.IsMember(sess.Pubkey),
+		BrowserSign:     usesBrowserSigner(sess),
+		UnlockHref:      unlockHref,
+		Back:            backURI,
+		ListView:        view == "list",
+		IconsHref:       viewHref("icons", path, server, query, kind),
+		ListHref:        viewHref("list", path, server, query, kind),
+		AllFilesHref:    viewHref(view, "", "", "", ""),
+		PrivateHref:     viewHref(view, "", "", "", privateKind),
+		PrivateActive:   privateView,
+		PinnedHref:      viewHref(view, "", "", "", pinnedKind),
+		PinnedActive:    pinnedView,
+		PinnedCount:     len(pins),
 		SharedActive:    sharedView,
 		Shares:          shareRows,
 		SharesPending:   sharesPending,
 		UnindexedHref:   viewHref(view, "", "", "", unindexedKind),
 		UnindexedActive: unindexedView,
 		UnindexedCount:  len(d.unindexedOf(r.Context(), sess)),
-		NewFolderHref:  opHref("/folder/new", "", path, backURI),
-		UploadHref:     "/upload-modal?" + url.Values{"path": {path}, "back": {backURI}}.Encode(),
-		UploadTargets:  uploadOptsFor(d, sess, r),
-		Kinds:          navKinds,
-		Kind:           kind,
-		Sort:           sortBy,
-		SortLabel:      sortLabel(sortBy),
-		Dir:            dir,
-		SortOpts:       sortOpts,
-		AscHref:        ascHref,
-		DescHref:       descHref,
-		Health:         viewHealthSummary,
-		VerifiedAgo:    verifiedAgo,
-		SealPollHref:   sealPoll,
-		AvatarVer:      avatarVer,
-		ProfileName:    prof.Name,
-		Theme:          themeAttr(r),
-		WallpaperSha:   prefs.Wallpaper,
-		DurabilityHref: durabilityHref(r),
-		AtRoot:         atRoot,
-		Query:          query,
-		Path:           path,
-		Server:         server,
-		Crumbs:         crumbs,
-		Folders:        navFolders,
-		Servers:        navServers,
-		Collapsed:      readSidebarCollapsed(r),
-		Peers:          navPeersList,
-		PeersPollHref:  peersPollHref,
-		Items:          items,
+		NewFolderHref:   opHref("/folder/new", "", path, backURI),
+		UploadHref:      "/upload-modal?" + url.Values{"path": {path}, "back": {backURI}}.Encode(),
+		UploadTargets:   uploadOptsFor(d, sess, r),
+		Kinds:           navKinds,
+		Kind:            kind,
+		Sort:            sortBy,
+		SortLabel:       sortLabel(sortBy),
+		Dir:             dir,
+		SortOpts:        sortOpts,
+		AscHref:         ascHref,
+		DescHref:        descHref,
+		Health:          viewHealthSummary,
+		VerifiedAgo:     verifiedAgo,
+		SealPollHref:    sealPoll,
+		AvatarVer:       avatarVer,
+		ProfileName:     prof.Name,
+		Theme:           themeAttr(r),
+		WallpaperSha:    prefs.Wallpaper,
+		DurabilityHref:  durabilityHref(r),
+		AtRoot:          atRoot,
+		Query:           query,
+		Path:            path,
+		Server:          server,
+		Crumbs:          crumbs,
+		Folders:         navFolders,
+		Servers:         navServers,
+		Collapsed:       readSidebarCollapsed(r),
+		Peers:           navPeersList,
+		PeersPollHref:   peersPollHref,
+		Items:           items,
 		// The built-in store's blob count (matches the "This server" sidebar row).
 		// NOTE: Stats() is the whole store across all members; when the members phase
 		// lands, source this (and TotalBytes) from a per-member count instead so a
@@ -2074,6 +2126,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/app/migrate-private", d.authed(d.MigratePrivateRun))
 	mux.HandleFunc("/app/migrate-unlock", d.authed(d.MigrateUnlock))
 	mux.HandleFunc("/app/migrate-mark", d.authed(d.MigrateMark))
+	mux.HandleFunc("/app/pin", d.authed(d.TogglePin))
 	mux.HandleFunc("/app/private-blob", d.authed(d.PrivateBlob))
 	mux.HandleFunc("/app/unlock", d.authed(d.Unlock))
 	mux.HandleFunc("/thumb", d.authed(d.Thumb))
