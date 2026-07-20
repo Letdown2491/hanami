@@ -4,6 +4,30 @@ All notable changes to hanami are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+0.8.0 in progress. The headline is an encrypted drive that unifies files and
+folders; a NIP-78 app-data layer (portable preferences, pinned favorites, folder
+color and emoji) is still to come. The drive is gated behind `drive_enabled` (off
+by default) while it is finished and hardened, so a stable instance is untouched.
+
+### Added
+- **Encrypted drive (experimental, `drive_enabled`).** Files and folders become
+  one encrypted event kind (`30630`), private by default: the node's content, its
+  name, parent, and per-file keys, is NIP-44-encrypted under a per-user drive key
+  unlocked once per session, so relays and Blossom servers see only opaque
+  ciphertext and never learn your folder structure. Folder moves are O(1)
+  (id-based parents), and the library is defined by the drive index rather than
+  reassembled from separate folder and private-list events. Retires the
+  `30000`/`30064`/`30065` kinds it supersedes. Recent writes overlay instantly and
+  are confirmed against relays, and deletes are tombstoned so they survive where
+  NIP-09 is not honored. Hardened by an adversarial review before release.
+- **One-way migration into the drive.** A tool converts an existing instance's
+  folders and public/private files into drive nodes, with a progress bar; it reads
+  the passphrase-unlocked private list so private files carry their keys across.
+  Mutations are refused while a migration runs, so a concurrent change can't be
+  lost to or resurrected by the in-flight import.
+
 ## [0.7.0] - 2026-07-19
 
 ### Changed

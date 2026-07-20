@@ -9,6 +9,15 @@ Sibling to [torii](https://github.com/Letdown2491) ("a relay with a UI on top"):
 same shape, same sumi-e identity, same stances, **keyless** (your nsec never
 touches the daemon), private-by-default, thin, dependency-light, ~zero JS.
 
+It is a Go rewrite of [Bloom](https://github.com/Letdown2491/bloom), a TypeScript
+Blossom client, rebuilt in Go for a single static binary, native crypto, and
+consistency with the Go-based infrastructure in the same ecosystem. Because it
+targets the same on-relay formats, it stays interoperable with Bloom: the same
+`bloom-folder:` folder lists, the same private-list format, and byte-for-byte-
+compatible private-blob encryption, so your folders and files move between the
+two without conversion. The Go packages carry `// Ports …ts` attributions to
+their Bloom origins.
+
 ## What it does
 
 - **Built-in Blossom server**: built on `khatru/blossom`, the same
@@ -195,31 +204,6 @@ A containerized sidecar starter (identity injected from hanami's key file) is in
 [deploy/fips-sidecar/](deploy/fips-sidecar/): experimental, verify against your
 FIPS release.
 
-## Layout
-
-```
-cmd/hanami            one binary: dashboard + Blossom server on one port
-internal/
-  server              khatru/blossom + the trusted-npub allowlist (Reject* hooks)
-  blobstore           content-addressed byte store (files) + SQLite ownership index
-  members             mutable, persisted npub whitelist + per-member quotas
-  peers               federation-peer list (private backup tier) + node-key auth
-  dashboard           server-rendered UI (sumi-e), embeds helm.js
-  session             per-member sign-in (bunker/NIP-07); persistence; lazy discovery
-  signer              Signer interface, LocalSigner + NIP-46 BunkerSigner
-  blossom             client: BUD-11 auth, list/upload/delete, FetchBlob (local fast-path + healing)
-  library             cross-server assembly (dedupe by hash, replication tracking)
-  discovery           NIP-65 relays + kind-10063 servers + profile
-  folders             bloom-folder parser + fetch (NIP-09 deletions applied client-side)
-  privatelist         private library: NIP-44 + passphrase (PBKDF2→AES-GCM) envelopes
-  privblob            AES-256-GCM private-blob decrypt (WebCrypto-compatible)
-  nip44check          NIP-44 v2 conformance against the reference vectors
-  browsersign         NIP-07 browser-signer bridge (long-poll, zero project JS)
-  netguard            SSRF-guarded HTTP clients (dial-time IP policy for fetches)
-  markdown            owned CommonMark-subset renderer (text/Markdown preview)
-  imgstrip            image thumbnailing with a bounded decode guard
-```
-
 ## Test
 
 ```sh
@@ -231,19 +215,6 @@ The crypto is vector-verified: private-blob and passphrase-envelope decryption
 run against golden vectors produced by WebCrypto, and NIP-44 runs the official
 paulmillr/nip44 reference set, so the on-wire formats stay byte-compatible with
 existing data.
-
-## History
-
-hanami is a Go rewrite of [Bloom](https://github.com/Letdown2491/bloom), a
-TypeScript Blossom client, rebuilt in Go for a single static binary, native
-crypto, and consistency with the Go-based infrastructure in the same ecosystem
-(sibling to [torii](https://github.com/Letdown2491)).
-
-Because it targets the same on-relay formats, hanami stays interoperable with
-Bloom: the same `bloom-folder:` folder lists, the same private-list format, and
-byte-for-byte-compatible private-blob encryption, so your folders and files move
-between the two without conversion. The Go packages carry `// Ports …ts`
-attributions to their Bloom origins.
 
 See [CHANGELOG.md](CHANGELOG.md) for notable changes.
 
