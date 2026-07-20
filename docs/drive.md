@@ -40,11 +40,17 @@ homegrown crypto).
 ## Keys
 
 - **Drive key (`DK`)**: a random 32-byte secret. It is the NIP-44 conversation
-  key for every node's content. Stored wrapped to the owner: `NIP-44-to-self`
+  key for every node's content. Stored **signer-wrapped only**: `NIP-44-to-self`
   (signer ECDH of you-to-you) as a NIP-78 app-data entry (`kind:30078`,
   `d="hanami/drive-key"`). Unlocking = one `signer.NIP44Decrypt` of that entry;
   after that, all node content is `nip44.Encrypt/Decrypt(json, DK)` **locally**,
   no signer. (0.8.0 already builds the app-data layer, so `DK` just lives there.)
+  There is **no passphrase wrap of `DK`.** The old Argon2id passphrase envelope
+  existed to avoid many per-file signer decrypts; the unlock-once `DK` design
+  removes that need, and a signer is required to sign in and to write anyway. The
+  passphrase code (`envelope.go`) survives only as a **legacy read path in the
+  migration** (to decrypt an existing passphrase-locked private list so it can be
+  re-encrypted under `DK`); it is not part of the new format.
 - **Per-file blob key**: a random 32-byte AES-256-GCM key per private file, kept
   in that file node's (DK-encrypted) content. Public files have none.
 - **Folder key (`FK`)**: reserved for sharing (post-1.0), a per-folder key that a
@@ -205,18 +211,53 @@ The drive subsumes three current kinds:
 Playbook (the proven private-files pattern):
 
 1. **Dual-read.** Build the library from the union of legacy (30000/30064/30065)
-   and new (30630), so nothing is ever stranded during the transition.
+   and new (30630), so nothing is ever stranded during the transition. Reading a
+   legacy passphrase-locked private list uses the retained `envelope.go` path.
 2. **New writes go to 30630** under `DK`.
 3. **Migrate** (opt-in "migrate now" + lazy-on-edit, no forced signer storm):
    - Each legacy folder -> a 30630 folder node with a fresh id; record path -> id.
+   - **Synthesize implicit folders:** a legacy file can name a folder path that has
+     no folder event (implicit folders exist today). Create a 30630 folder node for
+     any such path first, so no file is orphaned by a missing parent.
    - Each legacy private file -> a 30630 file node (`private`, reuse its existing
      blob + key; `parent` = id resolved from its old folder path).
    - Each legacy public file -> a 30630 file node (`public: true`; `parent` from
-     its old folder path).
+     its old folder path). NOTE: a public blob that had no name-hint event today
+     gets its **first** relay event here (see Performance & scale).
    - Publish new-before-delete-old; then NIP-09 the legacy events.
 4. When legacy events are gone, drop the dual-read.
 
 This is the **only** folder/file migration: 30630 is the final schema.
+
+**Dual-read, not dual-write.** New writes go to 30630 only, there is no dual-write
+(that would reintroduce the O(n) cost the drive removes). Consequence: a hanami
+instance still running an older build (or any non-hanami client) will **not see**
+migrated or newly created items, it only reads the legacy kinds. This matters only
+if you run several dashboards on one npub during the transition; the guidance is
+**upgrade all your instances** together. (The private-files migration had the same
+property.)
+
+## Performance & scale
+
+Decryption is cheap: `DK` is unlocked with **one** signer op per session, then
+every node decrypts **locally** (AES-GCM / NIP-44), microseconds each, so even a
+10k-node drive decrypts in well under a second. The costs that scale are about
+**event count**, not crypto:
+
+- **One relay event per file, public included.** Today an unnamed public file is
+  just a Blossom blob with no relay event (discovered via `/list`); in the drive
+  every file needs a 30630 node to hold its name, parent, and public flag. So event
+  count scales with **total** files, not just private ones, and migrating a
+  public-heavy library **creates events for blobs that previously had none**.
+- **Per-node signer ops on bulk operations.** Migrating, and recursively deleting a
+  subtree, each publish/delete one signed event per node. On a bunker that is a
+  round-trip each, so a big bulk migrate is slow and chatty. Mitigate with progress
+  UI + chunking; lazy-on-edit spreads the rest out. (Same family as the
+  private-files migration, now spanning public files too.)
+- **Fetch-all load semantics.** Resolving paths and a folder's children needs the
+  full node set, so a session fetches all 30630 events (background, via the
+  existing stale-while-revalidate view cache), no partial/paginated tree load. Same
+  shape as today's fetch-all-folders model; fine for personal-scale drives.
 
 ## Kind reservation
 
