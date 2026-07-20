@@ -149,6 +149,8 @@ type Dashboard struct {
 	driveNodes      map[string]driveNodesEntry        // pubkey -> cached decrypted drive nodes, so a mutation resolves its target and a render assembles the tree without re-fetching every node; dropped on any publish (invalidateCacheFor)
 	appdataPrefs    map[string]appdataPrefsEntry      // pubkey -> browsing prefs hydrated from hanami/prefs (NIP-78), the identity-portable copy that overrides the local cookie when sync is on
 	appdataPrefsFetching map[string]bool              // pubkey -> a background hanami/prefs hydrate is in flight (single-flight)
+	appdataMigrated         map[string]migratedEntry  // pubkey -> the Bloom->drive migration-complete marker (hanami/migrated)
+	appdataMigratedFetching map[string]bool           // pubkey -> a background hanami/migrated hydrate is in flight
 
 	scrubMu    sync.Mutex
 	scrubByPK  map[string]*scrubRun // per-member durability scrub (a member sees only their own)
@@ -224,6 +226,8 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		driveNodes:        map[string]driveNodesEntry{},
 		appdataPrefs:         map[string]appdataPrefsEntry{},
 		appdataPrefsFetching: map[string]bool{},
+		appdataMigrated:         map[string]migratedEntry{},
+		appdataMigratedFetching: map[string]bool{},
 		repairSeen:        map[string]bool{},
 		scrubByPK:         map[string]*scrubRun{},
 		migrateBy:         map[string]migrateStatus{},
@@ -2069,6 +2073,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/migrate-private", d.authed(d.MigratePrivate))
 	mux.HandleFunc("/app/migrate-private", d.authed(d.MigratePrivateRun))
 	mux.HandleFunc("/app/migrate-unlock", d.authed(d.MigrateUnlock))
+	mux.HandleFunc("/app/migrate-mark", d.authed(d.MigrateMark))
 	mux.HandleFunc("/app/private-blob", d.authed(d.PrivateBlob))
 	mux.HandleFunc("/app/unlock", d.authed(d.Unlock))
 	mux.HandleFunc("/thumb", d.authed(d.Thumb))

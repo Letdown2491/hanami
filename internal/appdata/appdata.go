@@ -24,10 +24,11 @@ const (
 	Kind = 30078
 
 	// Namespaces: one replaceable event per concern, addressed by its d tag.
-	NSPrefs       = "hanami/prefs"       // browsing prefs (view, sort, thumbs, ...)
+	NSPrefs       = "hanami/prefs"        // browsing prefs (view, sort, thumbs, ...)
 	NSServerNames = "hanami/server-names" // Blossom server display names
 	NSPins        = "hanami/pins"         // pinned favorite files/folders
 	NSDriveKey    = "hanami/drive-key"    // the encrypted-drive key, wrapped to self
+	NSMigrated    = "hanami/migrated"     // Bloom->drive migration-complete marker
 )
 
 // EncryptFunc encrypts plaintext to the user themselves (NIP-44-to-self): the

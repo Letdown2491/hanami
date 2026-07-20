@@ -181,6 +181,9 @@ type migrateData struct {
 	CanRun     bool // has a signer
 	Locked     bool // the legacy private list is passphrase-locked: show an unlock field so private files aren't left behind
 	UnlockFail bool // the last passphrase attempt didn't match
+	Marked     bool   // the hanami/migrated marker is set (migration recorded complete)
+	MarkedWhen string // the marker's date, formatted for display
+	CanMark    bool   // offer the "Mark as migrated" button: verified complete, not yet marked, sync on
 }
 
 // MigratePrivate renders the migration panel (polls itself while running).
@@ -226,6 +229,29 @@ func (d *Dashboard) MigrateUnlock(w http.ResponseWriter, r *http.Request) {
 	d.renderMigrateWith(w, r, sess, fail)
 }
 
+// MigrateMark records the migration as complete (the hanami/migrated marker), so this
+// and every other instance you sign into knows not to offer a wholesale re-import. An
+// explicit user action, offered only once the drive verifies nothing is left to import.
+func (d *Dashboard) MigrateMark(w http.ResponseWriter, r *http.Request) {
+	sess, ok := d.requireSigner(w, r, "mark migration complete")
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	// Only mark when genuinely complete (nothing pending) and sync is on (the marker is
+	// app-data). Record the drive's node count for the marker.
+	if d.appdataSyncOn(r) {
+		if pending, _ := d.drivePending(ctx, sess); pending == 0 {
+			count := 0
+			if tree, ok := d.loadDriveTree(ctx, sess); ok {
+				count = len(tree.Nodes())
+			}
+			_ = d.markMigrated(ctx, sess, count, time.Now())
+		}
+	}
+	d.renderMigrate(w, r, sess)
+}
+
 func (d *Dashboard) renderMigrate(w http.ResponseWriter, r *http.Request, sess *session.Session) {
 	d.renderMigrateWith(w, r, sess, false)
 }
@@ -240,6 +266,14 @@ func (d *Dashboard) renderMigrateWith(w http.ResponseWriter, r *http.Request, se
 			locked = true // the only blocked reason is a passphrase-locked private list
 		}
 	}
+	marked, markedWhen := false, ""
+	if doc, ok := d.migratedMarker(r, sess); ok {
+		marked = true
+		markedWhen = time.Unix(doc.CompletedAt, 0).Format("Jan 2, 2006")
+	}
+	// Offer "Mark as migrated" only once the drive verifies nothing is left, it isn't
+	// already marked, and sync is on (the marker is app-data).
+	canMark := !st.Running && !locked && !marked && pending == 0 && sess.CanUpload() && d.appdataSyncOn(r)
 	w.Header().Set("content-type", "text/html; charset=utf-8")
-	_ = d.migrateModal.Execute(w, migrateData{Status: st, Pending: pending, CanRun: sess.CanUpload(), Locked: locked, UnlockFail: unlockFail})
+	_ = d.migrateModal.Execute(w, migrateData{Status: st, Pending: pending, CanRun: sess.CanUpload(), Locked: locked, UnlockFail: unlockFail, Marked: marked, MarkedWhen: markedWhen, CanMark: canMark})
 }

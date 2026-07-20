@@ -29,6 +29,11 @@ const migrateModalHTML = `
       <div class="modal-note">Importing your library into the encrypted drive… you can close this; it keeps running, and reopening shows the progress.</div>
       <div class="dura-prog"><div class="dura-bar" style="width:{{.Status.Pct}}%"></div></div>
       <div class="dura-progtext mono">{{.Status.Migrated}} / {{.Status.Total}} published{{if .Status.Total}} · {{.Status.Pct}}%{{end}}</div>
+    {{else if .Marked}}
+      <div class="dura-grid">
+        <div class="dura-row"><span class="hdot" style="background:var(--good)"></span>Migrated on <b>{{.MarkedWhen}}</b></div>
+      </div>
+      {{if .Pending}}<div class="modal-note">{{.Pending}} new item{{if ne .Pending 1}}s{{end}} can still be imported.</div>{{end}}
     {{else}}
       {{if .Status.Done}}
       <div class="dura-grid">
@@ -37,6 +42,8 @@ const migrateModalHTML = `
       {{end}}
       {{if .Pending}}
       <div class="modal-note">{{.Pending}} folder{{if ne .Pending 1}}s{{end}} and file{{if ne .Pending 1}}s{{end}} can be imported into your encrypted drive, so their names and structure live encrypted on your relays. Your existing library is left untouched, so you can re-run this safely.</div>
+      {{else if .CanMark}}
+      <div class="modal-note">Your library is already in the drive. Mark it done so hanami won't offer to import again on your other devices.</div>
       {{else if not .Status.Done}}
       <div class="modal-note">Your library is already in the drive, nothing to import.</div>
       {{end}}
@@ -49,6 +56,9 @@ const migrateModalHTML = `
       {{else if and .CanRun .Pending}}
         <a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Close</a>
         <button class="btn-go" type="button" h-post="/app/migrate-private" h-target="#modal" h-swap="inner">Import {{.Pending}}</button>
+      {{else if .CanMark}}
+        <a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Close</a>
+        <button class="btn-go" type="button" h-post="/app/migrate-mark" h-target="#modal" h-swap="inner">Mark as migrated</button>
       {{else}}
         <a class="btn-go" href="/blank" h-get h-target="#modal" h-swap="inner">{{if .Status.Done}}Done{{else}}Close{{end}}</a>
       {{end}}
