@@ -120,6 +120,17 @@ func (d *Dashboard) fetchDriveNodes(ctx context.Context, relays []string, pubkey
 	return out
 }
 
+// driveNodeBySha returns a file node (id + node) by its blob hash, so a handler
+// can modify and republish it (rename/move). ok=false if no file node holds it.
+func driveNodeBySha(tree *drive.Tree, sha string) (string, drive.Node, bool) {
+	for id, n := range tree.Nodes() {
+		if n.Type == drive.TypeFile && n.BlobHash == sha {
+			return id, n, true
+		}
+	}
+	return "", drive.Node{}, false
+}
+
 // driveFileNodeID resolves a file's drive node id from its blob hash (drive
 // nodes are keyed by opaque id, but the UI/handlers address files by sha). Returns
 // false if the drive isn't active or no file node holds that hash.

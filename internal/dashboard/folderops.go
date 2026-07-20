@@ -9,6 +9,7 @@ import (
 
 	"github.com/nbd-wtf/go-nostr"
 
+	"hanami/internal/drive"
 	"hanami/internal/folders"
 )
 
@@ -113,6 +114,23 @@ func (d *Dashboard) RenameApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+
+	// Drive-active: rename the file node (one event covers public + private).
+	if d.hasDrive(ctx, sess) {
+		if tree, ok := d.loadDriveTree(ctx, sess); ok {
+			if id, node, found := driveNodeBySha(tree, sha); found {
+				node.Name = name
+				if err := d.putNode(ctx, sess, id, node); err != nil {
+					opError(w, "Rename failed: "+err.Error())
+					return
+				}
+			}
+		}
+		d.invalidateCacheFor(sess.Pubkey)
+		redirectHelm(w, backOf(r))
+		return
+	}
+
 	folderList, priv, lib := d.cachedView(ctx, sess)
 
 	// Private file: re-encrypt the new name into its kind:30064 event.
@@ -281,6 +299,27 @@ func (d *Dashboard) MoveApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+
+	// Drive-active: set the file node's parent to the target folder node id (or
+	// Root when "to" is empty). One event; the derived path follows.
+	if d.hasDrive(ctx, sess) {
+		if tree, ok := d.loadDriveTree(ctx, sess); ok {
+			if id, node, found := driveNodeBySha(tree, sha); found {
+				node.Parent = drive.Root
+				if to != "" {
+					node.Parent = to // the target folder's drive node id
+				}
+				if err := d.putNode(ctx, sess, id, node); err != nil {
+					opError(w, "Move failed: "+err.Error())
+					return
+				}
+			}
+		}
+		d.invalidateCacheFor(sess.Pubkey)
+		redirectHelm(w, backOf(r))
+		return
+	}
+
 	folderList, _, _ := d.cachedView(ctx, sess)
 
 	// Carry the file's existing display name to the destination.
