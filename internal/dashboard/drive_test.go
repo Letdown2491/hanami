@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"hanami/internal/drive"
 	"hanami/internal/session"
 	"hanami/internal/signer"
 
@@ -59,6 +60,25 @@ func TestDriveReadGuards(t *testing.T) {
 	sess := &session.Session{Pubkey: ls.PublicKey(), Signer: ls}
 	if _, ok := d.loadDriveTree(context.Background(), sess); ok {
 		t.Error("no drive key (nil pool) should yield no tree")
+	}
+}
+
+// The write primitives fail gracefully without a relay pool (no panic); node
+// construction itself is covered in the drive package.
+func TestWritePrimitivesNoPool(t *testing.T) {
+	d, _ := testDash(t, session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil }))
+	sk := nostr.GeneratePrivateKey()
+	ls, _ := signer.NewLocal(sk)
+	sess := &session.Session{Pubkey: ls.PublicKey(), Signer: ls, Relays: []string{"wss://r"}}
+
+	if _, err := d.createNode(context.Background(), sess, drive.Node{Type: drive.TypeFolder, Name: "X", Parent: drive.Root}); err == nil {
+		t.Error("createNode should error without a relay pool")
+	}
+	if err := d.deleteNode(context.Background(), sess, "abc"); err == nil {
+		t.Error("deleteNode should error without a relay pool")
+	}
+	if err := d.deleteNode(context.Background(), &session.Session{Pubkey: "x"}, "abc"); err == nil {
+		t.Error("deleteNode should error for a signer-less session")
 	}
 }
 

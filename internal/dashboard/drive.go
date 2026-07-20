@@ -3,6 +3,7 @@ package dashboard
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"hanami/internal/appdata"
@@ -109,6 +110,42 @@ func (d *Dashboard) fetchDriveNodes(ctx context.Context, relays []string, pubkey
 		return true
 	})
 	return out
+}
+
+// putNode publishes (creates or replaces) a drive node under the session's drive
+// key, ensuring the drive key exists first. Shared by the write path and the
+// migration. d.publish invalidates the view cache, so the change shows on reload.
+func (d *Dashboard) putNode(ctx context.Context, sess *session.Session, id string, n drive.Node) error {
+	dk, err := d.ensureDriveKey(ctx, sess)
+	if err != nil {
+		return err
+	}
+	ev, err := drive.NodeEvent(id, n, dk)
+	if err != nil {
+		return err
+	}
+	return d.publish(ctx, sess, ev)
+}
+
+// createNode generates a fresh node id, publishes the node, and returns the id.
+func (d *Dashboard) createNode(ctx context.Context, sess *session.Session, n drive.Node) (string, error) {
+	id, err := drive.NewID()
+	if err != nil {
+		return "", err
+	}
+	return id, d.putNode(ctx, sess, id, n)
+}
+
+// deleteNode publishes a NIP-09 (kind:5) deletion for a drive node.
+func (d *Dashboard) deleteNode(ctx context.Context, sess *session.Session, id string) error {
+	if sess == nil || sess.Signer == nil {
+		return errors.New("sign in with a signer to delete")
+	}
+	ev := nostr.Event{
+		Kind: 5,
+		Tags: nostr.Tags{{"a", fmt.Sprintf("%d:%s:%s", drive.NodeKind, sess.Pubkey, id)}},
+	}
+	return d.publish(ctx, sess, ev)
 }
 
 // loadDriveTree fetches the user's drive nodes, decrypts them under the session's
