@@ -1,0 +1,121 @@
+package dashboard
+
+import (
+	"fmt"
+	"testing"
+
+	"hanami/internal/drive"
+	"hanami/internal/folders"
+	"hanami/internal/library"
+	"hanami/internal/privatelist"
+)
+
+func counterID() func() string {
+	n := 0
+	return func() string { n++; return fmt.Sprintf("id%d", n) }
+}
+
+func TestPlanMigration(t *testing.T) {
+	folderList := []folders.Folder{
+		{Path: "Docs", Name: "Docs", SHAs: []string{"hpub"}, SharePolicy: "none"},
+		{Path: "Docs/Work", Name: "Work", SHAs: []string{"hprv"}},
+	}
+	size := int64(2048)
+	priv := privatelist.PrivateList{Entries: []privatelist.PrivateEntry{
+		{SHA256: "hprv", Name: "secret.pdf", Type: "application/pdf", Size: &size, FolderPath: "Docs/Work",
+			Encryption: &privatelist.Encryption{Algorithm: "aes-gcm", Key: "K==", IV: "N=="}},
+	}}
+	pubItems := []library.Item{{SHA256: "hpub", Size: 10, Type: "image/jpeg"}}
+	names := map[string]string{"hpub": "pic.jpg"}
+
+	folderPlans, files := planMigration(folderList, priv, pubItems, names, counterID())
+
+	// Two folders, parent-first: Docs (root) then Work (under Docs).
+	if len(folderPlans) != 2 {
+		t.Fatalf("want 2 folder plans, got %d: %+v", len(folderPlans), folderPlans)
+	}
+	docs, work := folderPlans[0], folderPlans[1]
+	if docs.Node.Name != "Docs" || docs.Node.Parent != drive.Root {
+		t.Errorf("Docs = %+v", docs)
+	}
+	if docs.Node.SharePolicy != "none" {
+		t.Errorf("Docs share policy not carried: %q", docs.Node.SharePolicy)
+	}
+	if work.Node.Name != "Work" || work.Node.Parent != docs.ID {
+		t.Errorf("Work should be under Docs: %+v", work)
+	}
+
+	// Files: private under Work with its key; public under Docs, named.
+	var prv, pub *drive.Node
+	for i := range files {
+		switch files[i].BlobHash {
+		case "hprv":
+			prv = &files[i]
+		case "hpub":
+			pub = &files[i]
+		}
+	}
+	if prv == nil || prv.Public || prv.Parent != work.ID || prv.BlobKey != "K==" || prv.BlobNonce != "N==" || prv.Name != "secret.pdf" {
+		t.Errorf("private file node = %+v", prv)
+	}
+	if pub == nil || !pub.Public || pub.Parent != docs.ID || pub.Name != "pic.jpg" {
+		t.Errorf("public file node = %+v", pub)
+	}
+}
+
+// A file naming a folder path with no folder event gets synthesized ancestor
+// folders, so it isn't orphaned.
+func TestPlanMigrationSynthesizesImplicitFolders(t *testing.T) {
+	priv := privatelist.PrivateList{Entries: []privatelist.PrivateEntry{
+		{SHA256: "h", Name: "f.txt", FolderPath: "a/b/c"},
+	}}
+	folderPlans, files := planMigration(nil, priv, nil, nil, counterID())
+
+	// a, a/b, a/b/c synthesized.
+	if len(folderPlans) != 3 {
+		t.Fatalf("want 3 synthesized folders, got %d: %+v", len(folderPlans), folderPlans)
+	}
+	byName := map[string]folderPlan{}
+	for _, fp := range folderPlans {
+		byName[fp.Node.Name] = fp
+	}
+	if byName["b"].Node.Parent != byName["a"].ID || byName["c"].Node.Parent != byName["b"].ID {
+		t.Error("synthesized folder parents wrong")
+	}
+	if len(files) != 1 || files[0].Parent != byName["c"].ID {
+		t.Errorf("file should land under the deepest synthesized folder: %+v", files)
+	}
+}
+
+// A public sha that no folder lists lands at root; a private ciphertext blob that
+// also appears in pubItems is not double-migrated as public.
+func TestPlanMigrationRootAndPrivateExclusion(t *testing.T) {
+	priv := privatelist.PrivateList{Entries: []privatelist.PrivateEntry{{SHA256: "hc", Name: "c"}}}
+	pubItems := []library.Item{
+		{SHA256: "hloose"}, // no folder -> root
+		{SHA256: "hc"},     // also the private ciphertext -> must be skipped as public
+	}
+	folderPlans, files := planMigration(nil, priv, pubItems, nil, counterID())
+	if len(folderPlans) != 0 {
+		t.Errorf("no folders expected, got %+v", folderPlans)
+	}
+	var loose, cNode int
+	for _, f := range files {
+		if f.BlobHash == "hloose" {
+			loose++
+			if f.Parent != drive.Root {
+				t.Errorf("loose public file should sit at root: %+v", f)
+			}
+		}
+		if f.BlobHash == "hc" {
+			cNode++
+		}
+	}
+	if loose != 1 {
+		t.Error("expected one loose public file")
+	}
+	// hc appears once (the private entry), never a second time as public.
+	if cNode != 1 {
+		t.Errorf("private ciphertext must not be double-migrated as public (got %d hc nodes)", cNode)
+	}
+}
