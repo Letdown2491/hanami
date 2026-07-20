@@ -329,8 +329,20 @@ func (d *Dashboard) doHydrate(sess *session.Session) hydrateView {
 	// the signing loop, so the private-list decrypt and /list tokens fail on first
 	// paint; capture that so we don't cache the incomplete view.
 	signerReady := d.signerReady(sess)
-	fs, pl := d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt, sess.PassKey)
 	lib := library.Load(ctx, d.store, d.libraryServers(sess), sess.Pubkey, sess.Signer)
+	// Model 2: when a drive exists, the library is defined by the drive index, folders
+	// and private files come from the drive tree (via driveModel), and /list is
+	// filtered to drive-known blobs (the rest are unindexed). With no drive yet, fall
+	// back to the legacy folder/private hydrate so nothing changes pre-migration.
+	var fs []folders.Folder
+	var pl privatelist.PrivateList
+	if tree, ok := d.loadDriveTree(ctx, sess); ok {
+		var public map[string]bool
+		fs, pl, public = driveModel(tree)
+		lib = keepDriveBlobs(lib, pl, public)
+	} else {
+		fs, pl = d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt, sess.PassKey)
+	}
 	var pubMeta map[string]privatelist.FileMeta
 	var names map[string]string
 	var metaWG sync.WaitGroup

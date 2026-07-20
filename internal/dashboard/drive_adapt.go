@@ -5,6 +5,7 @@ import (
 
 	"hanami/internal/drive"
 	"hanami/internal/folders"
+	"hanami/internal/library"
 	"hanami/internal/privatelist"
 )
 
@@ -75,4 +76,27 @@ func driveModel(tree *drive.Tree) ([]folders.Folder, privatelist.PrivateList, ma
 		}
 	}
 	return fl, priv, public
+}
+
+// keepDriveBlobs filters a /list library to the blobs the drive knows: public file
+// hashes plus private-entry ciphertext hashes. So the main view shows only drive
+// files (Model 2); the removed items are "unindexed" (bytes on a server with no
+// drive node), surfaced separately by the Unindexed view.
+func keepDriveBlobs(lib library.Library, priv privatelist.PrivateList, public map[string]bool) library.Library {
+	known := make(map[string]bool, len(public)+len(priv.Entries))
+	for h := range public {
+		known[h] = true
+	}
+	for _, e := range priv.Entries {
+		known[e.SHA256] = true
+	}
+	kept := make([]library.Item, 0, len(lib.Items))
+	for _, it := range lib.Items {
+		if known[it.SHA256] {
+			kept = append(kept, it)
+		}
+	}
+	lib.Items = kept
+	lib.TotalBlobs = len(kept)
+	return lib
 }

@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"hanami/internal/drive"
+	"hanami/internal/library"
+	"hanami/internal/privatelist"
 )
 
 func TestDriveModel(t *testing.T) {
@@ -72,5 +74,27 @@ func TestDriveModelNilTree(t *testing.T) {
 	fl, priv, public := driveModel(nil)
 	if len(fl) != 0 || len(priv.Entries) != 0 || len(public) != 0 {
 		t.Error("nil tree should yield empty model")
+	}
+}
+
+// keepDriveBlobs keeps only /list items the drive knows (public hashes + private
+// ciphertext hashes); an unindexed blob (no drive node) is dropped from the view.
+func TestKeepDriveBlobs(t *testing.T) {
+	lib := library.Library{Items: []library.Item{
+		{SHA256: "pub"},   // public drive file -> kept
+		{SHA256: "prv"},   // private ciphertext -> kept
+		{SHA256: "extra"}, // uploaded by another client, no node -> unindexed, dropped
+	}}
+	priv := privatelist.PrivateList{Entries: []privatelist.PrivateEntry{{SHA256: "prv"}}}
+	public := map[string]bool{"pub": true}
+
+	got := keepDriveBlobs(lib, priv, public)
+	if len(got.Items) != 2 || got.TotalBlobs != 2 {
+		t.Fatalf("kept %d items (TotalBlobs %d), want 2", len(got.Items), got.TotalBlobs)
+	}
+	for _, it := range got.Items {
+		if it.SHA256 == "extra" {
+			t.Error("unindexed blob should have been dropped from the main view")
+		}
 	}
 }
