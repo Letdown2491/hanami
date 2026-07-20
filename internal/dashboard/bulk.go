@@ -98,6 +98,9 @@ func (d *Dashboard) BulkCopyRun(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if d.refuseWhenImporting(w, sess) {
+		return
+	}
 	// One slot for the whole bulk run; it copies blobs one at a time, so a single
 	// slot bounds its in-memory footprint to one blob.
 	if !d.ingest.acquire(r.Context()) {
@@ -201,6 +204,9 @@ func (d *Dashboard) BulkMove(w http.ResponseWriter, r *http.Request) {
 func (d *Dashboard) BulkMoveRun(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSigner(w, r, "move files")
 	if !ok {
+		return
+	}
+	if d.refuseWhenImporting(w, sess) {
 		return
 	}
 	_ = r.ParseMultipartForm(bulkMaxForm)
@@ -518,6 +524,9 @@ func (d *Dashboard) reRenderView(w http.ResponseWriter, r *http.Request, sess *s
 func (d *Dashboard) BulkDelete(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSigner(w, r, "delete files")
 	if !ok {
+		return
+	}
+	if d.refuseWhenImporting(w, sess) {
 		return
 	}
 	if err := r.ParseMultipartForm(bulkMaxForm); err != nil {

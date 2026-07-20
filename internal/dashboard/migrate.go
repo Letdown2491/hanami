@@ -70,6 +70,28 @@ func (d *Dashboard) migrateSnapshot(pubkey string) migrateStatus {
 	return d.migrateBy[pubkey]
 }
 
+// importBusy reports whether a legacy->drive migration is running for the session.
+// The migration publishes drive nodes from a snapshot of the legacy library taken at
+// its start, so a concurrent user mutation is unsafe: a create/rename/move would be
+// lost (overwritten from the snapshot) and, worse, a delete whose blob the handler
+// already removed would be resurrected as a node pointing at a gone blob. Mutations
+// are refused for the (brief, one-time) duration instead.
+func (d *Dashboard) importBusy(sess *session.Session) bool {
+	return sess != nil && d.migrateSnapshot(sess.Pubkey).Running
+}
+
+// refuseWhenImporting writes a 409 and returns true when a migration is running, so a
+// mutation handler can bail before any side effect (blob write/delete, list rewrite).
+// The migration's own writes go straight through putNode/createNode, not these
+// handlers, so it is never blocked by this.
+func (d *Dashboard) refuseWhenImporting(w http.ResponseWriter, sess *session.Session) bool {
+	if d.importBusy(sess) {
+		http.Error(w, "an import is finishing up; try again in a moment", http.StatusConflict)
+		return true
+	}
+	return false
+}
+
 func (d *Dashboard) runMigrate(ctx context.Context, sess *session.Session) {
 	pk := sess.Pubkey
 	defer func() {

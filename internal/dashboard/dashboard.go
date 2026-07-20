@@ -148,6 +148,7 @@ type Dashboard struct {
 	hydrateInflight map[string]*hydrateCall // pubkey -> in-flight background hydrate (single-flight)
 	deletedFolders  map[string]bool             // folder address -> deleted this session (NIP-09 suppression)
 	pendingNodes    map[string]map[string]pendingNode // pubkey -> node id -> recent local drive write (create/edit/tombstone), overlaid on the relay fetch so writes show instantly and survive propagation lag; TTL-aged
+	driveNodes      map[string]driveNodesEntry        // pubkey -> cached decrypted drive nodes, so a mutation resolves its target and a render assembles the tree without re-fetching every node; dropped on any publish (invalidateCacheFor)
 
 	scrubMu    sync.Mutex
 	scrubByPK  map[string]*scrubRun // per-member durability scrub (a member sees only their own)
@@ -220,6 +221,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		hydrateInflight:   map[string]*hydrateCall{},
 		deletedFolders:    map[string]bool{},
 		pendingNodes:      map[string]map[string]pendingNode{},
+		driveNodes:        map[string]driveNodesEntry{},
 		repairSeen:        map[string]bool{},
 		scrubByPK:         map[string]*scrubRun{},
 		migrateBy:         map[string]migrateStatus{},

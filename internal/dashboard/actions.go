@@ -63,6 +63,9 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if d.refuseWhenImporting(w, sess) {
+		return
+	}
 	// Cap concurrent ingestions (this covers the private path too, which runs
 	// inside this handler): each buffers the whole blob in memory.
 	if !d.ingest.acquire(r.Context()) {
@@ -257,6 +260,9 @@ func (d *Dashboard) Delete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if d.refuseWhenImporting(w, sess) {
+		return
+	}
 	sha := strings.ToLower(r.PostFormValue("sha"))
 	if !isSHA256(sha) {
 		http.Error(w, "bad sha", http.StatusBadRequest)
@@ -296,6 +302,7 @@ func (d *Dashboard) Delete(w http.ResponseWriter, r *http.Request) {
 func (d *Dashboard) invalidateCache() {
 	d.mu.Lock()
 	d.cache = map[string]hydrateEntry{}
+	d.driveNodes = map[string]driveNodesEntry{}
 	d.mu.Unlock()
 }
 
@@ -306,6 +313,7 @@ func (d *Dashboard) invalidateCache() {
 func (d *Dashboard) invalidateCacheFor(pubkey string) {
 	d.mu.Lock()
 	delete(d.cache, pubkey)
+	delete(d.driveNodes, pubkey) // a publish changed a node; the next load must re-fetch, not serve the stale tree
 	d.mu.Unlock()
 }
 

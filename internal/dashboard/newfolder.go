@@ -49,6 +49,9 @@ func (d *Dashboard) NewFolderApply(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if d.refuseWhenImporting(w, sess) {
+		return
+	}
 	parent := strings.Trim(r.PostFormValue("path"), "/")
 	name := strings.TrimSpace(r.PostFormValue("name"))
 	if name == "" {
@@ -155,6 +158,9 @@ func (d *Dashboard) NewFolderApply(w http.ResponseWriter, r *http.Request) {
 func (d *Dashboard) DeleteFolder(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSigner(w, r, "delete folders")
 	if !ok {
+		return
+	}
+	if d.refuseWhenImporting(w, sess) {
 		return
 	}
 	id := r.PostFormValue("id")

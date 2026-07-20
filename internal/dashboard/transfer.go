@@ -98,6 +98,9 @@ func (d *Dashboard) Mirror(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if d.refuseWhenImporting(w, sess) {
+		return
+	}
 	// Copying into the built-in store fetches the whole blob into memory; cap it.
 	if !d.ingest.acquire(r.Context()) {
 		return

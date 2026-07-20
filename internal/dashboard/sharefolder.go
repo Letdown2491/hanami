@@ -161,6 +161,9 @@ func (d *Dashboard) SetFolderSharePolicy(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
+	if d.refuseWhenImporting(w, sess) {
+		return
+	}
 	id := r.PostFormValue("id")
 	policy := r.PostFormValue("policy")
 	if policy != "all" && policy != "none" {

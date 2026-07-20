@@ -103,6 +103,9 @@ func (d *Dashboard) RenameApply(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if d.refuseWhenImporting(w, sess) {
+		return
+	}
 	sha := strings.ToLower(r.PostFormValue("sha"))
 	name := strings.TrimSpace(r.PostFormValue("name"))
 	if !isSHA256(sha) {
@@ -289,6 +292,9 @@ func (d *Dashboard) Move(w http.ResponseWriter, r *http.Request) {
 func (d *Dashboard) MoveApply(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSigner(w, r, "move files")
 	if !ok {
+		return
+	}
+	if d.refuseWhenImporting(w, sess) {
 		return
 	}
 	sha := strings.ToLower(r.PostFormValue("sha"))

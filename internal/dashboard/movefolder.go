@@ -113,6 +113,9 @@ func (d *Dashboard) MoveFolderApply(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if d.refuseWhenImporting(w, sess) {
+		return
+	}
 	id := r.PostFormValue("id")
 	to := strings.Trim(r.PostFormValue("to"), "/") // destination parent ("" = root)
 	ctx := r.Context()

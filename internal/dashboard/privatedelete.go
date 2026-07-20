@@ -20,6 +20,9 @@ func (d *Dashboard) DeletePrivate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if d.refuseWhenImporting(w, sess) {
+		return
+	}
 	sha := strings.ToLower(r.PostFormValue("sha"))
 	if !isSHA256(sha) {
 		http.Error(w, "bad sha", http.StatusBadRequest)

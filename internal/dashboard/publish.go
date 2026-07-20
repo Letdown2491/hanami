@@ -25,7 +25,11 @@ func (d *Dashboard) publish(ctx context.Context, sess *session.Session, ev nostr
 		return errors.New("relay pool unavailable")
 	}
 	ev.PubKey = sess.Signer.PublicKey()
-	ev.CreatedAt = nostr.Now()
+	if ev.CreatedAt == 0 {
+		// A caller may preset created_at (a drive node fixes it so its pending overlay
+		// can match the published version); only stamp one when it hasn't.
+		ev.CreatedAt = nostr.Now()
+	}
 	if err := sess.Signer.SignEvent(ctx, &ev); err != nil {
 		return fmt.Errorf("signing failed: %w", err)
 	}

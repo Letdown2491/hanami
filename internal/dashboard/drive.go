@@ -90,10 +90,14 @@ func (d *Dashboard) ensureDriveKey(ctx context.Context, sess *session.Session) (
 }
 
 // forgetDriveKey drops a cached drive key (on logout), so the unlocked key does not
-// linger in memory after the session ends.
+// linger in memory after the session ends. It also clears the two caches that hold
+// decrypted node content, the pending overlay and the fetched-node cache, since both
+// keep plaintext per-file AES keys that must not outlast the session either.
 func (d *Dashboard) forgetDriveKey(pubkey string) {
 	d.mu.Lock()
 	delete(d.driveKeys, pubkey)
+	delete(d.pendingNodes, pubkey)
+	delete(d.driveNodes, pubkey)
 	d.mu.Unlock()
 }
 
@@ -218,38 +222,56 @@ func (d *Dashboard) deleteDriveNodesForShas(ctx context.Context, sess *session.S
 
 // pendingNode is a recent local drive write kept in an in-memory overlay, so it
 // shows in the view immediately (before relays index it) and survives propagation
-// lag. Aged out after pendingTTL, by which point the relay fetch reflects it.
+// lag. It records createdAt (the published event's timestamp) so loadDriveTree can
+// tell when the relay has caught up and drop it (confirmation), and only overlay it
+// while it is newer than the relay's version. The wall-clock at is a TTL backstop for
+// a write that never comes back (e.g. it landed on a relay outside the read set).
 type pendingNode struct {
-	node drive.Node
-	at   time.Time
+	node      drive.Node
+	createdAt nostr.Timestamp
+	at        time.Time
 }
 
-const pendingTTL = 2 * time.Minute
+// pendingTTL is a backstop only: the primary eviction is confirmation by the relay
+// fetch (see loadDriveTree). It is long so a slow-to-index relay can't make a
+// just-created node flicker (vanish at the TTL, reappear once the relay catches up).
+const pendingTTL = 10 * time.Minute
 
-// stashPending records a just-published node in the session overlay.
-func (d *Dashboard) stashPending(pubkey, id string, n drive.Node) {
+// stashPending records a just-published node in the session overlay, tagged with the
+// event's created_at so it can be confirmed and dropped once the relay returns it.
+func (d *Dashboard) stashPending(pubkey, id string, n drive.Node, createdAt nostr.Timestamp) {
 	d.mu.Lock()
 	if d.pendingNodes[pubkey] == nil {
 		d.pendingNodes[pubkey] = map[string]pendingNode{}
 	}
-	d.pendingNodes[pubkey][id] = pendingNode{node: n, at: time.Now()}
+	d.pendingNodes[pubkey][id] = pendingNode{node: n, createdAt: createdAt, at: time.Now()}
 	d.mu.Unlock()
 }
 
-// pendingFor returns the session's non-expired pending writes, pruning stale ones.
-func (d *Dashboard) pendingFor(pubkey string) map[string]drive.Node {
-	out := map[string]drive.Node{}
+// pendingFor returns the session's pending writes, pruning ones past the TTL backstop.
+func (d *Dashboard) pendingFor(pubkey string) map[string]pendingNode {
+	out := map[string]pendingNode{}
 	d.mu.Lock()
 	m := d.pendingNodes[pubkey]
 	for id, p := range m {
 		if time.Since(p.at) > pendingTTL {
-			delete(m, id) // relays have caught up; drop the overlay entry
+			delete(m, id)
 			continue
 		}
-		out[id] = p.node
+		out[id] = p
 	}
 	d.mu.Unlock()
 	return out
+}
+
+// dropPending removes one overlay entry, called once the relay fetch confirms it
+// (returns a version at least as new), so the overlay never masks a newer change.
+func (d *Dashboard) dropPending(pubkey, id string) {
+	d.mu.Lock()
+	if m := d.pendingNodes[pubkey]; m != nil {
+		delete(m, id)
+	}
+	d.mu.Unlock()
 }
 
 // putNode publishes (creates or replaces) a drive node under the session's drive
@@ -265,10 +287,14 @@ func (d *Dashboard) putNode(ctx context.Context, sess *session.Session, id strin
 	if err != nil {
 		return err
 	}
+	// Fix the timestamp up front (publish preserves a preset created_at) so the
+	// pending overlay can match the exact version that lands on relays and drop
+	// itself once the fetch returns it, instead of leaning on the TTL.
+	ev.CreatedAt = nostr.Now()
 	if err := d.publishRetry(ctx, sess, ev); err != nil {
 		return err
 	}
-	d.stashPending(sess.Pubkey, id, n)
+	d.stashPending(sess.Pubkey, id, n, ev.CreatedAt)
 	return nil
 }
 
@@ -318,11 +344,18 @@ func (d *Dashboard) deleteNode(ctx context.Context, sess *session.Session, id st
 	if err := d.putNode(ctx, sess, id, drive.Node{Deleted: true}); err != nil {
 		return err
 	}
-	// Also NIP-09, best-effort, to free storage on relays that honor it.
-	_ = d.publishRetry(ctx, sess, nostr.Event{
-		Kind: 5,
-		Tags: nostr.Tags{{"a", fmt.Sprintf("%d:%s:%s", drive.NodeKind, sess.Pubkey, id)}},
-	})
+	// Also NIP-09, best-effort, to free storage on relays that honor it. Fire it on
+	// its own bounded background context so a slow or failing relay can't stack a
+	// second retry budget onto the foreground delete: the tombstone above already
+	// deleted the node reliably, this is a bonus.
+	go func() {
+		bg, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		_ = d.publish(bg, sess, nostr.Event{
+			Kind: 5,
+			Tags: nostr.Tags{{"a", fmt.Sprintf("%d:%s:%s", drive.NodeKind, sess.Pubkey, id)}},
+		})
+	}()
 	return nil
 }
 
@@ -365,18 +398,21 @@ func (d *Dashboard) loadDriveTree(ctx context.Context, sess *session.Session) (*
 	if !ok {
 		return nil, false
 	}
-	nodes := map[string]drive.Node{}
-	for _, ev := range d.fetchDriveNodes(ctx, sess.Relays, sess.Pubkey) {
-		id, n, err := drive.ParseNode(ev, dk)
-		if err != nil || id == "" {
-			continue
-		}
-		nodes[id] = n
+	raw := d.cachedDriveNodes(ctx, sess, dk)
+	nodes := make(map[string]drive.Node, len(raw))
+	for id, fn := range raw {
+		nodes[id] = fn.node
 	}
 	// Overlay recent local writes (create/edit/tombstone), so a just-made change
-	// shows before relays index it; a pending write wins over the relay version.
-	for id, n := range d.pendingFor(sess.Pubkey) {
-		nodes[id] = n
+	// shows before relays index it. A pending write is dropped once the relay returns
+	// a version at least as new (confirmation): that keeps it from masking a newer
+	// change made elsewhere and from flickering at a fixed TTL.
+	for id, p := range d.pendingFor(sess.Pubkey) {
+		if fn, ok := raw[id]; ok && fn.ts >= p.createdAt {
+			d.dropPending(sess.Pubkey, id)
+			continue
+		}
+		nodes[id] = p.node
 	}
 	// Drop tombstoned nodes (deleted, from a pending tombstone or a propagated one).
 	for id, n := range nodes {
@@ -385,4 +421,54 @@ func (d *Dashboard) loadDriveTree(ctx context.Context, sess *session.Session) (*
 		}
 	}
 	return drive.BuildTree(nodes), true
+}
+
+// fetchedNode is a decrypted drive node plus the created_at of the event it came
+// from, so the pending overlay can tell when the relay has caught up to a local write.
+type fetchedNode struct {
+	node drive.Node
+	ts   nostr.Timestamp
+}
+
+type driveNodesEntry struct {
+	nodes map[string]fetchedNode
+	at    time.Time
+}
+
+// driveNodesTTL bounds how long a fetched node set is reused before a re-fetch. Short,
+// since it only smooths repeat reads within a burst; any publish invalidates it.
+const driveNodesTTL = 30 * time.Second
+
+// cachedDriveNodes returns the user's decrypted drive nodes, fetching from relays only
+// when the cache is stale. Both every render (tree assembly) and every mutation
+// (target resolution by id/sha/path) go through this, so without the cache a single
+// action would re-fetch and re-decrypt every node over the network, twice (once to
+// resolve, once for the re-render). Any publish drops the entry (invalidateCacheFor),
+// so a write is reflected on the next load. A fetch that returns empty while a prior
+// non-empty snapshot exists is treated as a transient relay miss and the snapshot is
+// kept: a genuinely emptied drive still carries tombstone events, so it is never
+// actually empty, which makes an empty fetch a reliable signal of a relay hiccup.
+func (d *Dashboard) cachedDriveNodes(ctx context.Context, sess *session.Session, dk [32]byte) map[string]fetchedNode {
+	d.mu.Lock()
+	e, have := d.driveNodes[sess.Pubkey]
+	fresh := have && time.Since(e.at) < driveNodesTTL
+	d.mu.Unlock()
+	if fresh {
+		return e.nodes
+	}
+	raw := map[string]fetchedNode{}
+	for _, ev := range d.fetchDriveNodes(ctx, sess.Relays, sess.Pubkey) {
+		id, n, err := drive.ParseNode(ev, dk)
+		if err != nil || id == "" {
+			continue
+		}
+		raw[id] = fetchedNode{node: n, ts: ev.CreatedAt}
+	}
+	if len(raw) == 0 && have && len(e.nodes) > 0 {
+		return e.nodes // transient empty fetch: keep the last good snapshot, don't cache the blank
+	}
+	d.mu.Lock()
+	d.driveNodes[sess.Pubkey] = driveNodesEntry{nodes: raw, at: time.Now()}
+	d.mu.Unlock()
+	return raw
 }

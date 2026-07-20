@@ -50,6 +50,9 @@ func (d *Dashboard) RenameFolderApply(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if d.refuseWhenImporting(w, sess) {
+		return
+	}
 	id := r.PostFormValue("id")
 	newName := strings.TrimSpace(r.PostFormValue("name"))
 	switch {
