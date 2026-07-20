@@ -91,6 +91,31 @@ func TestPlanMigrationPreservesServersAndTime(t *testing.T) {
 	}
 }
 
+// SECURITY: a private ciphertext on /list (stored as octet-stream) whose private
+// entry failed to load must NOT be migrated as a public node, that would leak it.
+func TestPlanMigrationSkipsOctetStreamAsPublic(t *testing.T) {
+	pubItems := []library.Item{
+		{SHA256: "cipher", Type: "application/octet-stream"}, // a private ciphertext
+		{SHA256: "realpub", Type: "image/png"},               // a genuine public file
+	}
+	_, files := planMigration(nil, privatelist.PrivateList{}, pubItems, nil, counterID())
+	var sawCipher, sawReal bool
+	for _, f := range files {
+		if f.BlobHash == "cipher" {
+			sawCipher = true
+		}
+		if f.BlobHash == "realpub" {
+			sawReal = true
+		}
+	}
+	if sawCipher {
+		t.Error("octet-stream blob must not migrate as a public node (privacy leak)")
+	}
+	if !sawReal {
+		t.Error("a genuine public file should still migrate")
+	}
+}
+
 // A file naming a folder path with no folder event gets synthesized ancestor
 // folders, so it isn't orphaned.
 func TestPlanMigrationSynthesizesImplicitFolders(t *testing.T) {

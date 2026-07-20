@@ -151,16 +151,25 @@ func (d *Dashboard) driveFileNodeID(ctx context.Context, sess *session.Session, 
 // (URLs/handlers still address folders by path in the drive era). Returns Root for
 // the empty path or a path that resolves to no folder.
 func driveFolderIDByPath(tree *drive.Tree, path string) string {
+	id, _ := driveFolderByPath(tree, path)
+	return id
+}
+
+// driveFolderByPath resolves a folder path to its node id and whether it resolved.
+// found=false for a non-empty path that matches no folder, so callers can error
+// instead of silently dumping to root (e.g. a move whose target vanished, or a
+// partial node fetch). The empty path is the root (found=true).
+func driveFolderByPath(tree *drive.Tree, path string) (string, bool) {
 	path = strings.Trim(path, "/")
 	if path == "" {
-		return drive.Root
+		return drive.Root, true
 	}
 	for id, n := range tree.Nodes() {
 		if n.Type == drive.TypeFolder && tree.Path(id) == path {
-			return id
+			return id, true
 		}
 	}
-	return drive.Root
+	return drive.Root, false
 }
 
 // driveFolderSubtree returns a folder node id plus all its descendant folder ids
@@ -168,8 +177,13 @@ func driveFolderIDByPath(tree *drive.Tree, path string) string {
 // alone (they become orphans -> root, matching "your files are not deleted").
 func driveFolderSubtree(tree *drive.Tree, rootID string) []string {
 	var out []string
+	seen := map[string]bool{} // guard against a corrupt parent cycle (mirrors Tree.Path)
 	var walk func(id string)
 	walk = func(id string) {
+		if seen[id] {
+			return
+		}
+		seen[id] = true
 		out = append(out, id)
 		for _, c := range tree.ChildFolders(id) {
 			walk(c.ID)
@@ -256,6 +270,13 @@ func (d *Dashboard) hasDrive(ctx context.Context, sess *session.Session) bool {
 // or an accidental drive event can't switch the view into the half-built state.
 func (d *Dashboard) driveActive(ctx context.Context, sess *session.Session) (*drive.Tree, bool) {
 	if !d.cfg.DriveEnabled {
+		return nil, false
+	}
+	// Never flip the view to the drive while a migration is running: the drive key
+	// is minted at the first published node, so the tree is partial mid-migration,
+	// and a partial view would render not-yet-migrated private ciphertext into the
+	// (public) Unindexed grid. Stay on the legacy view until the import completes.
+	if d.migrateSnapshot(sess.Pubkey).Running {
 		return nil, false
 	}
 	return d.loadDriveTree(ctx, sess)

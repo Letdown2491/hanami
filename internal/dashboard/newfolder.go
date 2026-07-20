@@ -77,7 +77,12 @@ func (d *Dashboard) NewFolderApply(w http.ResponseWriter, r *http.Request) {
 		tree, _ := d.loadDriveTree(ctx, sess)
 		parentID := drive.Root
 		if tree != nil {
-			parentID = driveFolderIDByPath(tree, parent)
+			pid, found := driveFolderByPath(tree, parent)
+			if parent != "" && !found {
+				opError(w, "That folder no longer exists, reload and try again.")
+				return
+			}
+			parentID = pid
 		}
 		newID, err := d.createNode(ctx, sess, drive.Node{Type: drive.TypeFolder, Name: name, Parent: parentID})
 		if err != nil {

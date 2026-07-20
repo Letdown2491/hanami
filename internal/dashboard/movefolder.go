@@ -126,7 +126,11 @@ func (d *Dashboard) MoveFolderApply(w http.ResponseWriter, r *http.Request) {
 				redirectHelm(w, backOf(r))
 				return
 			}
-			parentID := driveFolderIDByPath(tree, to) // "" -> Root
+			parentID, found := driveFolderByPath(tree, to)
+			if to != "" && !found {
+				opError(w, "That destination folder no longer exists.")
+				return
+			}
 			for _, sub := range driveFolderSubtree(tree, id) {
 				if sub == parentID {
 					opError(w, "You can't move a folder into itself.")

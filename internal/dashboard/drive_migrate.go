@@ -141,6 +141,15 @@ func planMigration(folderList []folders.Folder, priv privatelist.PrivateList, pu
 		if privShas[it.SHA256] {
 			continue // a private ciphertext blob, already handled above
 		}
+		// Never migrate an octet-stream /list blob as public: that's exactly how a
+		// private ciphertext is stored, and if its private-list entry failed to load
+		// (a transient relay miss, not a lock) migrating it as public would leak it
+		// permanently. Skipping it leaves it Unindexed, recoverable on a re-run once
+		// the private list loads. Genuinely-binary public files land in Unindexed too
+		// (rare; the user can re-file them).
+		if it.Type == "application/octet-stream" {
+			continue
+		}
 		m := pubMeta[it.SHA256]
 		files = append(files, drive.Node{
 			Type: drive.TypeFile, Name: m.Name, Parent: parentOf(shaFolder[it.SHA256]),

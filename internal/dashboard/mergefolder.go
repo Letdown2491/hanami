@@ -76,8 +76,24 @@ func (d *Dashboard) MergeFolder(w http.ResponseWriter, r *http.Request) {
 // emptied source is deleted; a subfolder with no name match reparents whole. It
 // reads from the loaded tree snapshot (consistent for the pass) and writes as it
 // goes. The caller deletes the top-level source folder afterward.
-func (d *Dashboard) driveMerge(ctx context.Context, sess *session.Session, tree *drive.Tree, srcID, dstID string) error {
+func (d *Dashboard) driveMerge(ctx context.Context, sess *session.Session, tree *drive.Tree, srcID, dstID string, seen map[string]bool) error {
+	if seen[srcID] { // guard against a corrupt folder cycle
+		return nil
+	}
+	seen[srcID] = true
+	// Skip a file already present in dst by hash, so a merge doesn't create two
+	// nodes for one blob (legacy merge dedupes by hash too).
+	dstHashes := map[string]bool{}
+	for _, c := range tree.ChildFiles(dstID) {
+		if c.Node.BlobHash != "" {
+			dstHashes[c.Node.BlobHash] = true
+		}
+	}
 	for _, c := range tree.ChildFiles(srcID) {
+		if dstHashes[c.Node.BlobHash] {
+			_ = d.deleteNode(ctx, sess, c.ID) // dst already has this blob; drop the dup
+			continue
+		}
 		node := c.Node
 		node.Parent = dstID
 		if err := d.putNode(ctx, sess, c.ID, node); err != nil {
@@ -90,7 +106,7 @@ func (d *Dashboard) driveMerge(ctx context.Context, sess *session.Session, tree 
 	}
 	for _, c := range tree.ChildFolders(srcID) {
 		if existing, ok := dstByName[c.Node.Name]; ok {
-			if err := d.driveMerge(ctx, sess, tree, c.ID, existing); err != nil {
+			if err := d.driveMerge(ctx, sess, tree, c.ID, existing, seen); err != nil {
 				return err
 			}
 			if err := d.deleteNode(ctx, sess, c.ID); err != nil {
@@ -144,7 +160,7 @@ func (d *Dashboard) MergeFolderApply(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if err := d.driveMerge(ctx, sess, tree, id, dstID); err != nil {
+		if err := d.driveMerge(ctx, sess, tree, id, dstID, map[string]bool{}); err != nil {
 			opError(w, "Merge failed: "+err.Error())
 			return
 		}

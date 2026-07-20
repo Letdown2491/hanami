@@ -80,11 +80,21 @@ func driveModel(tree *drive.Tree) ([]folders.Folder, privatelist.PrivateList, ma
 				PlainSHA:   n.PlainSHA,
 				Dim:        n.Dim,
 				Alt:        n.Alt,
-				Encryption: &privatelist.Encryption{Algorithm: "aes-gcm", Key: n.BlobKey, IV: n.BlobNonce},
+				Encryption: driveEncryption(n),
 			})
 		}
 	}
 	return fl, priv, pubMeta
+}
+
+// driveEncryption builds the private-file Encryption from a node, or nil when the
+// node carries no key (a corrupt/incomplete entry), so a keyless node isn't
+// presented as an openable-but-undecryptable private file.
+func driveEncryption(n drive.Node) *privatelist.Encryption {
+	if n.BlobKey == "" {
+		return nil
+	}
+	return &privatelist.Encryption{Algorithm: "aes-gcm", Key: n.BlobKey, IV: n.BlobNonce}
 }
 
 // keepDriveBlobs splits a /list library into the blobs the drive knows (public
