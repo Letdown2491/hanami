@@ -11,6 +11,7 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 
 	"hanami/internal/blossom"
+	"hanami/internal/drive"
 	"hanami/internal/folders"
 	"hanami/internal/imgstrip"
 	"hanami/internal/privatelist"
@@ -147,11 +148,7 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "sign in with a bunker to store private files", http.StatusForbidden)
 			return
 		}
-		folderPath := ""
-		if destFolder != nil {
-			folderPath = destFolder.Path
-		}
-		d.uploadPrivate(w, r, sess, body, filename, ctype, wants, folderPath)
+		d.uploadPrivate(w, r, sess, body, filename, ctype, wants, destFolder)
 		return
 	}
 
@@ -197,25 +194,36 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, transferRow{Label: "your servers", OK: false, Note: "read-only, sign in with a bunker to replicate"})
 	}
 
-	// Attach the file's name + NIP-94 metadata as a public kind:30065 event
-	// (docs/private-files.md), so it carries its name independently of any folder.
-	// Best-effort: a signer is required, and a failure never fails the upload.
 	if sess.Signer != nil && len(stored) > 0 {
 		size := int64(len(body))
-		if err := d.publishPublicMeta(ctx, sess, privatelist.FileMeta{
-			SHA256: sha, Name: filename, Type: ctype, Size: &size,
-			Dim: imageDim(body), Servers: stored,
-		}); err != nil {
-			rows = append(rows, transferRow{Label: "Name index", OK: false, Note: err.Error()})
-		}
-	}
-
-	// File it into the chosen folder (best-effort; carries the name so the folder
-	// hint matches the kind:30065 name).
-	if destFolder != nil && sess.Signer != nil && len(stored) > 0 {
-		if ev, ok := destFolder.EditEvent(func(tags *nostr.Tags) { folders.AddMember(tags, sha, filename) }); ok {
-			if err := d.publish(ctx, sess, ev); err != nil {
-				rows = append(rows, transferRow{Label: "Folder", OK: false, Note: err.Error()})
+		if d.hasDrive(ctx, sess) {
+			// Drive-active: record the public file as a drive node (named + filed in
+			// one event) instead of the legacy kind:30065 + folder membership.
+			parent := drive.Root
+			if destFolder != nil {
+				parent = destFolder.Identifier // the folder's drive node id
+			}
+			node := drive.Node{
+				Type: drive.TypeFile, Name: filename, Parent: parent, Public: true,
+				BlobHash: sha, Size: size, MIME: ctype, Servers: stored,
+			}
+			if _, err := d.createNode(ctx, sess, node); err != nil {
+				rows = append(rows, transferRow{Label: "Drive", OK: false, Note: err.Error()})
+			}
+		} else {
+			// Legacy: a kind:30065 name event, plus folder membership if filed.
+			if err := d.publishPublicMeta(ctx, sess, privatelist.FileMeta{
+				SHA256: sha, Name: filename, Type: ctype, Size: &size,
+				Dim: imageDim(body), Servers: stored,
+			}); err != nil {
+				rows = append(rows, transferRow{Label: "Name index", OK: false, Note: err.Error()})
+			}
+			if destFolder != nil {
+				if ev, ok := destFolder.EditEvent(func(tags *nostr.Tags) { folders.AddMember(tags, sha, filename) }); ok {
+					if err := d.publish(ctx, sess, ev); err != nil {
+						rows = append(rows, transferRow{Label: "Folder", OK: false, Note: err.Error()})
+					}
+				}
 			}
 		}
 	}

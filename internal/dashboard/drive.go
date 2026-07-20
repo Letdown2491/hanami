@@ -155,6 +155,18 @@ func (d *Dashboard) deleteNode(ctx context.Context, sess *session.Session, id st
 	return d.publish(ctx, sess, ev)
 }
 
+// hasDrive reports whether mutations should write drive nodes: the gate is on AND
+// a drive key exists. It matches driveActive's condition (a drive exists iff its
+// key does) but is lighter, no full node fetch, so mutation handlers can cheaply
+// choose the drive vs legacy write path and stay consistent with the rendered view.
+func (d *Dashboard) hasDrive(ctx context.Context, sess *session.Session) bool {
+	if !d.cfg.DriveEnabled {
+		return false
+	}
+	_, ok := d.loadDriveKey(ctx, sess)
+	return ok
+}
+
 // driveActive reports whether the drive-defined view should be used: the config
 // gate (drive_enabled) must be on AND a drive must exist for this session. The gate
 // keeps the incomplete drive path unreachable on a stable instance, so migrating
