@@ -1267,6 +1267,29 @@ func opHref(base, sha, path, back string) string {
 // viewHref builds a location URL. path (a folder) and server (a Blossom
 // location) are the two mutually-exclusive location selectors; only the
 // non-default view (list) is carried, so icon-view links stay clean.
+// subtreeFileCounts maps each folder path to the number of files in its WHOLE subtree
+// (its own direct files plus every descendant folder's), by adding each folder's direct
+// count to itself and all its ancestors. So a container folder counts everything nested
+// inside it instead of only its direct children.
+func subtreeFileCounts(folderList []folders.Folder) map[string]int {
+	out := map[string]int{}
+	for _, f := range folderList {
+		n := len(f.SHAs)
+		if f.Path == "" || n == 0 {
+			continue
+		}
+		for p := f.Path; p != ""; {
+			out[p] += n
+			if i := strings.LastIndex(p, "/"); i >= 0 {
+				p = p[:i]
+			} else {
+				p = ""
+			}
+		}
+	}
+	return out
+}
+
 func viewHref(view, path, server, q, kind string) string {
 	v := url.Values{}
 	if view == "list" {
@@ -1560,6 +1583,9 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		}
 	}
 
+	// Recursive file count per folder path, so a container folder (e.g. "Screenshots",
+	// whose files all live in subfolders) reflects everything inside it, not "0 items".
+	subtreeCount := subtreeFileCounts(folderList)
 	folderItems := make([]fileItem, 0)
 	{
 		var folderSrc []folders.Folder
@@ -1579,7 +1605,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 				IsFolder:         true,
 				Open:             viewHref(view, f.Path, "", "", ""),
 				Servers:          len(f.SHAs),
-				Size:             fmt.Sprintf("%d item%s", len(f.SHAs), plural(len(f.SHAs))),
+				Size:             fmt.Sprintf("%d item%s", subtreeCount[f.Path], plural(subtreeCount[f.Path])),
 				CanWrite:         canWrite,
 				FolderID:         f.Identifier,
 				IsPinned:         isPinned(pins, "folder", f.Identifier),
