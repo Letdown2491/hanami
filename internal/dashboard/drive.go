@@ -315,8 +315,8 @@ func (d *Dashboard) putNode(ctx context.Context, sess *session.Session, id strin
 	// and a re-fetched content event could then overwrite (resurrect) the tombstone.
 	ev.CreatedAt = nostr.Now()
 	if d.vault != nil {
-		if prev, _ := d.vault.Get(sess.Pubkey, drive.NodeKind, id); prev != nil && ev.CreatedAt <= prev.CreatedAt {
-			ev.CreatedAt = prev.CreatedAt + 1
+		if prev, _ := d.vault.Get(sess.Pubkey, drive.NodeKind, id); prev != nil {
+			ev.CreatedAt = monotonicStamp(ev.CreatedAt, prev.CreatedAt)
 		}
 	}
 	if err := d.publishRetry(ctx, sess, ev); err != nil {
@@ -349,6 +349,18 @@ func (d *Dashboard) publishRetry(ctx context.Context, sess *session.Session, ev 
 		}
 	}
 	return err
+}
+
+// monotonicStamp returns a created_at strictly greater than a node's previous version:
+// now normally, but prev+1 when now would tie or trail it. created_at is
+// second-granularity, so a create+delete of the same node in one wall-clock second
+// would otherwise share a timestamp, and a re-fetched content event could then
+// overwrite (resurrect) the tombstone; this keeps the tombstone strictly newer.
+func monotonicStamp(now, prev nostr.Timestamp) nostr.Timestamp {
+	if now <= prev {
+		return prev + 1
+	}
+	return now
 }
 
 // createNode generates a fresh node id, publishes the node, and returns the id.

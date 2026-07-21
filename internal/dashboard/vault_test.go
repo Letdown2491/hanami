@@ -85,6 +85,58 @@ func TestRestoreLatchOnlyOnDefinitive(t *testing.T) {
 	}
 }
 
+// monotonicStamp keeps a node's created_at strictly increasing, so a same-second
+// create+delete can't tie (which would let a re-fetched content event resurrect the
+// tombstone).
+func TestMonotonicStamp(t *testing.T) {
+	cases := []struct{ now, prev, want nostr.Timestamp }{
+		{200, 100, 200}, // now ahead: use it
+		{100, 100, 101}, // same second: bump above prev
+		{50, 100, 101},  // clock skew (now trails): still bump above prev
+		{200, 0, 200},   // no prior version: use now
+	}
+	for _, c := range cases {
+		if got := monotonicStamp(c.now, c.prev); got != c.want {
+			t.Errorf("monotonicStamp(%d, %d) = %d, want %d", c.now, c.prev, got, c.want)
+		}
+	}
+}
+
+// The peer-event HTTP client (pushEventsToPeer / peerEvents) round-trips against the
+// real handler, and reports a dead peer as unreachable so a restore doesn't latch on a
+// transient outage. Uses one dashboard as the peer (the owner is a member, so auth
+// passes); the client methods take the signer directly, so no peer config is needed.
+func TestPeerEventsClientRoundTrip(t *testing.T) {
+	ownerSK := nostr.GeneratePrivateKey()
+	ownerPK, _ := nostr.GetPublicKey(ownerSK)
+	ownerNpub, _ := nip19.EncodePublicKey(ownerPK)
+	d, _ := ownerMemberDash(t, ownerNpub)
+	ownerSgn, _ := signer.NewLocal(ownerSK)
+	srv := httptest.NewServer(http.HandlerFunc(d.PeerEvents))
+	defer srv.Close()
+
+	node := &nostr.Event{Kind: drive.NodeKind, CreatedAt: 100, Tags: nostr.Tags{{"d", "node1"}}, Content: "ciphertext"}
+	if err := ownerSgn.SignEvent(context.Background(), node); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := d.pushEventsToPeer(context.Background(), ownerSgn, srv.URL, []*nostr.Event{node}); err != nil {
+		t.Fatalf("push: %v", err)
+	}
+	evs, reachable := d.peerEvents(context.Background(), ownerSgn, srv.URL, ownerPK)
+	if !reachable {
+		t.Error("a responding peer should be reachable")
+	}
+	if len(evs) != 1 || evs[0].ID != node.ID {
+		t.Errorf("pull got %+v, want the pushed node", evs)
+	}
+
+	// A dead peer reports unreachable, so restore stays non-definitive (retryable).
+	if _, ok := d.peerEvents(context.Background(), ownerSgn, "http://127.0.0.1:1", ownerPK); ok {
+		t.Error("a dead peer must report unreachable")
+	}
+}
+
 // The peer backup endpoint: node-key (member/peer) authed; stores owner-signed events
 // under the pushing peer's source, refuses a forged one, serves back only what that
 // peer pushed, and rejects a non-member/peer with 403.

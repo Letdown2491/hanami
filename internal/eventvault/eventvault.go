@@ -14,6 +14,19 @@
 // view only reads its own rows, a peer only gets back what it pushed, and a peer's
 // storage can be quota'd. Events are self-authenticating (the owner's signature).
 // Backed by the same pure-Go modernc SQLite driver as the blob index and shares.
+//
+// Trust model / restore integrity. A peer is an operator-configured, trusted backup
+// target (its node key is authorized). Newest-wins means a peer can never overwrite a
+// present fresher row with a replay, and signature verification means it can never
+// forge an owner's event, so in steady state a hostile peer cannot corrupt the vault.
+// The one residual is a rollback on a FRESH DISK (empty vault) whose relays have ALSO
+// lost the events: a restore then takes whatever peers serve, so a sole compromised
+// peer could serve a stale-but-valid older node version (e.g. resurrecting a deleted
+// file). It is bounded: the drive key never rotates (there is no old key to roll back
+// to), restore pulls from every peer newest-wins (one honest peer defeats it), relays
+// reconcile any that come back, and a rolled-back node is visible and re-editable. A
+// persistent "highest seen" watermark would not help, since it lives on the same lost
+// disk. Accepted under the trusted-peer model.
 package eventvault
 
 import (
