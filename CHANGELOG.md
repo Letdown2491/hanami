@@ -6,10 +6,12 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
-0.8.0 in progress. The headline is an encrypted drive that unifies files and
-folders; a NIP-78 app-data layer (portable preferences, pinned favorites, folder
-color and emoji) is still to come. The drive is gated behind `drive_enabled` (off
-by default) while it is finished and hardened, so a stable instance is untouched.
+0.8.0. Two bodies of work: a NIP-78 app-data layer that makes your preferences,
+pinned favorites, and server names follow your Nostr account instead of the
+browser; and an experimental encrypted drive that unifies files and folders under
+one private-by-default event kind. The drive is gated behind `drive_enabled` (off
+by default) while it is hardened, so a stable instance is untouched; the app-data
+features apply everywhere.
 
 ### Added
 - **Encrypted drive (experimental, `drive_enabled`).** Files and folders become
@@ -30,6 +32,30 @@ by default) while it is finished and hardened, so a stable instance is untouched
   intact so it can be re-run. It lives on its own `drive_enabled`-gated Settings
   page. Mutations are refused while a migration runs, so a concurrent change can't
   be lost to or resurrected by the import.
+- **Your settings follow your account.** Layout, sort, upload and share defaults,
+  wallpaper, and Blossom-server display names now sync through an encrypted NIP-78
+  app-data record keyed to your npub, so a new browser or device inherits them once
+  you sign in. A per-account toggle keeps them device-local in a cookie instead, as
+  before. Server names are encrypted to yourself, so relays never see which servers
+  you use or what you call them.
+- **Pinned favorites.** Pin any file or folder to a dedicated Pinned section in the
+  sidebar for quick access. Pins are part of the synced app-data, so they follow
+  your account across devices.
+- **Folder color and emoji (drive).** Give a folder a muted tag color and an emoji
+  badge to tell it apart at a glance. The styling lives on the folder's drive node,
+  so it follows your account too.
+- **Unindexed view and Add to drive (drive).** Blobs on your servers that have no
+  drive node (uploads from other Nostr apps, or bytes not yet migrated) collect in
+  a separate Unindexed area, so nothing looks lost. "Add to drive" adopts one or
+  many into your library, and moving, renaming, or pinning an unindexed file adopts
+  it too. Private ciphertext is never made public this way; it is steered to the
+  Bloom Migration instead.
+- **Durable drive index (drive).** The drive key and drive nodes, which otherwise
+  live only on your Nostr relays, are now also kept in a durable local store, backed
+  up to your peers, and re-seeded to any relay that has dropped them. So a relay
+  pruning or losing events can no longer take your library structure or your
+  private-file decryption keys with it: the next load heals from the local copy (or,
+  on a fresh disk, from a peer) and repopulates the relays.
 
 ## [0.7.0] - 2026-07-19
 

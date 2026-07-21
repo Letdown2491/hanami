@@ -81,7 +81,8 @@ var helpHTML = htmlHead(styleCSS+finderCSS+settingsCSS+helpCSS) + wallpaperStyle
         <div class="scard">
           <div class="scard-h">Good to know</div>
           <div class="hrow"><p>hanami never holds your secret key. Your signer keeps it and approves each action.</p></div>
-          <div class="hrow"><p>Your folders, server list, and private index live on your Nostr relays, not on any single server, so your library follows your identity between instances.</p></div>
+          <div class="hrow"><p>Your drive, the encrypted index of your files and folders, and your server list live on your Nostr relays, not on any single server, so your library follows your identity between instances.</p></div>
+          <div class="hrow"><p>Your preferences, pinned favorites, and Blossom-server names sync to your account too, so a new device inherits them once you sign in.</p></div>
         </div>
 
       {{else if eq .Pane "signin"}}
@@ -105,12 +106,17 @@ var helpHTML = htmlHead(styleCSS+finderCSS+settingsCSS+helpCSS) + wallpaperStyle
 
       {{else if eq .Pane "files"}}
         <h2 class="pane-title">Files &amp; folders</h2>
-        <div class="pane-sub">Everything you upload lands in your library. Folders, views, and search keep it tidy as it grows.</div>
+        <div class="pane-sub">Your files and folders live in one encrypted drive, private by default. The drive is the index of your library: relays and servers hold only opaque ciphertext and never learn your folder structure. Folders, pins, views, and search keep it tidy as it grows.</div>
         <div class="scard">
           <div class="scard-h">Organize</div>
           <div class="hrow"><span class="hlead">Make a folder</span><p>Use <b>New folder</b> from the toolbar (in the ⋯ menu on mobile), then move files into it from a file's ⋯ menu → <b>Move to</b>.</p></div>
-          <div class="hrow"><span class="hlead">Rename or move</span><p>Open any file or folder's ⋯ menu for Rename, Move, Download, and Delete.</p></div>
+          <div class="hrow"><span class="hlead">Rename or move</span><p>Open any file or folder's ⋯ menu for Rename, Move, Download, and Delete. Moving a folder carries its whole subtree in one step.</p></div>
           <div class="hrow"><span class="hlead">Merge folders</span><p>A folder's ⋯ menu → <b>Merge into…</b> empties it into another folder. Files and subfolders move over, same-named subfolders combine, and the emptied folder is removed. Nothing is deleted from your servers.</p></div>
+          <div class="hrow"><span class="hlead">Customize a folder</span><p>A folder's ⋯ menu → <b>Customize</b> gives it a tag color and an emoji badge, so it stands out at a glance. The styling follows your account.</p></div>
+        </div>
+        <div class="scard">
+          <div class="scard-h">Keep favorites close</div>
+          <div class="hrow"><span class="hlead">Pin</span><p>Pin any file or folder from its ⋯ menu to gather it under <b>Pinned</b> in the sidebar. Pins follow your account, so they're there on every device.</p></div>
         </div>
         <div class="scard">
           <div class="scard-h">Uploads</div>
@@ -121,6 +127,10 @@ var helpHTML = htmlHead(styleCSS+finderCSS+settingsCSS+helpCSS) + wallpaperStyle
           <div class="hrow"><span class="hlead">Views &amp; sorting</span><p>Switch between icon and list view and change the sort order from the toolbar (the ⋯ menu on mobile).</p></div>
           <div class="hrow"><span class="hlead">Search</span><p>Type in the search box to filter the current view by name.</p></div>
           <div class="hrow"><span class="hlead">Do several at once</span><p>Tick the checkboxes on files to act on a batch, delete, copy, move, or download them as a zip, in one action.</p></div>
+        </div>
+        <div class="scard">
+          <div class="scard-h">Unindexed files</div>
+          <div class="hrow"><p>Blobs on your servers that aren't in your drive yet, uploads from other Nostr apps or files from before you migrated, gather under <b>Unindexed</b>. <b>Add to drive</b> pulls one or many into your library, and moving, renaming, or pinning one does the same. A private file with no key is steered to the Bloom Migration rather than made public.</p></div>
         </div>
 
       {{else if eq .Pane "sharing"}}
@@ -137,7 +147,7 @@ var helpHTML = htmlHead(styleCSS+finderCSS+settingsCSS+helpCSS) + wallpaperStyle
 
       {{else if eq .Pane "private"}}
         <h2 class="pane-title">Private files</h2>
-        <div class="pane-sub">Private files are encrypted by your hanami server with a unique per-file key before they're stored, so the Blossom servers and relays that hold them only ever see ciphertext.</div>
+        <div class="pane-sub">Your drive already keeps every file's name and folder encrypted. A private file goes further and encrypts the blob itself: your hanami server locks it with a unique per-file key before storing it, so the Blossom servers holding it only ever see ciphertext.</div>
         <div class="scard">
           <div class="scard-h">What's protected</div>
           <div class="hrow"><p>Only you, or someone you deliberately share with, can read a private file. A server storing it can't.</p></div>
@@ -180,10 +190,11 @@ var helpHTML = htmlHead(styleCSS+finderCSS+settingsCSS+helpCSS) + wallpaperStyle
 
       {{else if eq .Pane "relays"}}
         <h2 class="pane-title">Relays</h2>
-        <div class="pane-sub">hanami reads your folders, server list, and private index from the Nostr relays in your NIP-65 relay list. They hold the map of your library, not the files themselves.</div>
+        <div class="pane-sub">hanami syncs your drive, the encrypted index of your files and folders, and your server list through the Nostr relays in your NIP-65 relay list. Relays are a sync layer, not the only home: this server keeps its own durable copy and backs it up to your peers.</div>
         <div class="scard">
           <div class="scard-h">Why they matter</div>
-          <div class="hrow"><p>If none of your relays are reachable, your library can look empty even though every file is safe on your servers. It fills back in as soon as a relay responds.</p></div>
+          <div class="hrow"><p>If none of your relays are reachable, your library can look empty for a moment. It fills back in as soon as a relay responds, or from this server's own copy of the index.</p></div>
+          <div class="hrow"><span class="hlead">Durability</span><p>Relays can prune or drop events, so hanami keeps a durable copy of your drive index and drive key, backs it up to your peers, and re-seeds any relay that has lost them. Your library and private-file keys never live on relays alone.</p></div>
           <div class="hrow"><span class="hlead">Manage relays</span><p>Add or reorder relays in <b>Settings → Relays</b>, or use <b>Re-sync from relays</b> to pull a fresh copy of your lists.</p></div>
         </div>
 

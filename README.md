@@ -37,15 +37,24 @@ their Bloom origins.
   `kind-10063` list, deduped by hash, each showing **where it lives** (local
   and/or how many servers), corrected with HEAD-verified placement. The built-in
   store is folded in in-process.
-- **Folders** (NIP-51 `bloom-folder:` lists): create, move (re-addresses the
-  whole subtree via NIP-09), rename (a real path-rename so path and label stay in
-  sync), merge (dissolve one folder into another, unioning same-named subfolders),
-  download a folder's public files as a zip, and recursively delete, with
-  drill-down navigation and folder-tree pickers for filing files and relocating
-  folders. **Private
-  files** are encrypted by your hanami server with a per-file key before it uploads
-  the ciphertext to Blossom (which only ever stores ciphertext); passphrase- or
-  NIP-44-unlock, and decrypt-and-serve with Range support for media seeking.
+- **Encrypted drive**: files and folders are one encrypted event kind (`30630`),
+  private by default, so relays and Blossom servers hold only opaque ciphertext and
+  never learn your folder structure. Id-based parents make folder move and rename
+  O(1) (no per-file rewrite); folders carry a color and emoji. Create, move, rename,
+  merge (unioning same-named subfolders), download a folder's public files as a zip,
+  and recursively delete, all as node edits, with drill-down navigation and
+  folder-tree pickers. The library is defined by this drive index rather than
+  reassembled from separate events; a one-way, non-destructive **Bloom Migration**
+  imports a legacy library, and an **Unindexed** view surfaces blobs not yet in the
+  drive so nothing looks lost. Gated behind `drive_enabled` while it is hardened.
+  **Private files** additionally encrypt the blob with a per-file key before upload
+  (Blossom only ever stores ciphertext); decrypt-and-serve with Range support for
+  media seeking.
+- **Settings follow your account** (NIP-78): layout, sort, upload and share
+  defaults, wallpaper, pinned favorites, and Blossom-server display names sync
+  through an encrypted app-data record keyed to your npub, so a new device inherits
+  them after sign-in. A per-account toggle keeps them device-local instead. Pin any
+  file or folder to a dedicated Pinned section in the sidebar.
 - **Upload / delete / bulk actions**: store on the built-in server and
   replicate to your declared servers via your signer, with an optional
   downscale-on-upload that caps a large image's longest edge before it's stored
