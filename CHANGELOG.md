@@ -4,9 +4,9 @@ All notable changes to hanami are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.8.0] - 2026-07-20
 
-0.8.0. Two bodies of work: a NIP-78 app-data layer that makes your preferences,
+Two bodies of work: a NIP-78 app-data layer that makes your preferences,
 pinned favorites, and server names follow your Nostr account instead of the
 browser; and an experimental encrypted drive that unifies files and folders under
 one private-by-default event kind. The drive is gated behind `drive_enabled` (off

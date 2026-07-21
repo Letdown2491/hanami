@@ -4,7 +4,7 @@ import "net/http"
 
 // migratedDoc is the Bloom->drive migration-complete marker: a durable fact that
 // follows the npub, so any instance knows the migration is done without re-inferring
-// it from a (flaky) drive-vs-legacy diff every render. See docs/plan-0.8.0.md.
+// it from a (flaky) drive-vs-legacy diff every render. See docs/drive.md.
 type migratedDoc struct {
 	CompletedAt int64 `json:"completedAt"` // unix seconds
 	ItemCount   int   `json:"itemCount"`
