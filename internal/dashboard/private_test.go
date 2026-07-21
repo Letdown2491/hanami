@@ -16,7 +16,6 @@ import (
 
 	"hanami/internal/blobstore"
 	"hanami/internal/config"
-	"hanami/internal/folders"
 	"hanami/internal/privatelist"
 	"hanami/internal/session"
 	"hanami/internal/signer"
@@ -59,18 +58,18 @@ func TestPrivateBlobDecryptsAndServesWithRange(t *testing.T) {
 	sessions := session.NewManager(func(ctx context.Context, p string) ([]string, []string) { return nil, nil })
 	sessions.Adopt(&session.Session{Pubkey: pk, Signer: sgn})
 
-	d := New(cfg, store, sessions, nil).WithHydrator(
-		func(ctx context.Context, relays []string, pubkey string, dec privatelist.DecryptFunc, passKey []byte) ([]folders.Folder, privatelist.PrivateList) {
-			return nil, privatelist.PrivateList{Entries: []privatelist.PrivateEntry{{
-				SHA256: sha,
-				Type:   "text/plain",
-				Encryption: &privatelist.Encryption{
-					Algorithm: "AES-GCM",
-					Key:       base64.StdEncoding.EncodeToString(key),
-					IV:        base64.StdEncoding.EncodeToString(iv),
-				},
-			}}}
-		})
+	d := New(cfg, store, sessions, nil).WithDrive(driveTreeFromLegacy(
+		nil,
+		privatelist.PrivateList{Entries: []privatelist.PrivateEntry{{
+			SHA256: sha,
+			Type:   "text/plain",
+			Encryption: &privatelist.Encryption{
+				Algorithm: "AES-GCM",
+				Key:       base64.StdEncoding.EncodeToString(key),
+				IV:        base64.StdEncoding.EncodeToString(iv),
+			},
+		}}},
+	))
 
 	// Full fetch → decrypt.
 	rec := httptest.NewRecorder()

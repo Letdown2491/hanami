@@ -13,6 +13,8 @@ import (
 	khatrublossom "github.com/fiatjaf/khatru/blossom"
 
 	"hanami/internal/blossom"
+	"hanami/internal/folders"
+	"hanami/internal/privatelist"
 	"hanami/internal/session"
 )
 
@@ -40,6 +42,13 @@ func TestKindFilterAndCounts(t *testing.T) {
 	img1 := seedBlob(t, d, store, pk, []byte("jpeg-bytes-one"), "image/jpeg")
 	img2 := seedBlob(t, d, store, pk, []byte("png-bytes-two"), "image/png")
 	pdf := seedBlob(t, d, store, pk, []byte("pdf-bytes"), "application/pdf")
+
+	// Drive-only: files show in the grid only via drive nodes. Seed all three as
+	// loose (root) public files so the kind filter has something to filter.
+	d.WithDrive(driveTreeFromLegacy(
+		[]folders.Folder{{Path: "", SHAs: []string{img1, img2, pdf}}},
+		privatelist.PrivateList{},
+	))
 
 	npub, _ := nip19.EncodePublicKey(pk)
 	readonlySession(t, sessions, npub)

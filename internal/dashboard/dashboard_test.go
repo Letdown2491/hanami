@@ -15,6 +15,8 @@ import (
 
 	"hanami/internal/blobstore"
 	"hanami/internal/config"
+	"hanami/internal/folders"
+	"hanami/internal/privatelist"
 	"hanami/internal/session"
 )
 
@@ -92,6 +94,13 @@ func TestLibraryViewWhenSignedIn(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Drive-only: a blob shows in the main view only when a drive node references it.
+	// Seed it as a loose (root) public file so it's a library item, not Unindexed.
+	d.WithDrive(driveTreeFromLegacy(
+		[]folders.Folder{{Path: "", SHAs: []string{sha}}},
+		privatelist.PrivateList{},
+	))
+
 	// Sign in read-only (stub discoverer → no remote servers).
 	npub, _ := nip19.EncodePublicKey(pk)
 	readonlySession(t, sessions, npub)
@@ -125,6 +134,11 @@ func TestViewModalRendersDetails(t *testing.T) {
 	if err := store.Keep(ctx, khatrublossom.BlobDescriptor{SHA256: sha, Size: len(body), Type: "text/plain"}, pk); err != nil {
 		t.Fatal(err)
 	}
+	// Drive-only: the blob is a library item only via a drive node (loose public file).
+	d.WithDrive(driveTreeFromLegacy(
+		[]folders.Folder{{Path: "", SHAs: []string{sha}}},
+		privatelist.PrivateList{},
+	))
 	npub, _ := nip19.EncodePublicKey(pk)
 	readonlySession(t, sessions, npub)
 
@@ -164,6 +178,11 @@ func TestViewLocationUsesPublicServiceURL(t *testing.T) {
 	if err := store.Keep(ctx, khatrublossom.BlobDescriptor{SHA256: sha, Size: 1, Type: "text/plain"}, pk); err != nil {
 		t.Fatal(err)
 	}
+	// Drive-only: the blob is a library item only via a drive node (loose public file).
+	d.WithDrive(driveTreeFromLegacy(
+		[]folders.Folder{{Path: "", SHAs: []string{sha}}},
+		privatelist.PrivateList{},
+	))
 	npub, _ := nip19.EncodePublicKey(pk)
 	readonlySession(t, sessions, npub)
 

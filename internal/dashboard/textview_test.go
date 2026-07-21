@@ -41,12 +41,13 @@ func TextViewHelper(t *testing.T, name, content string) string {
 	pk := signerSession(t, sessions)
 
 	sha := storeText(t, store, pk, content)
-	d.WithHydrator(func(context.Context, []string, string, privatelist.DecryptFunc, []byte) ([]folders.Folder, privatelist.PrivateList) {
-		return []folders.Folder{{
+	d.WithDrive(driveTreeFromLegacy(
+		[]folders.Folder{{
 			Path: "docs", Name: "Docs", SHAs: []string{sha},
 			Files: []folders.FolderFile{{SHA: sha, Name: name}},
-		}}, privatelist.PrivateList{}
-	})
+		}},
+		privatelist.PrivateList{},
+	))
 
 	rec := httptest.NewRecorder()
 	d.TextView(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/textview?sha="+sha, nil)))
@@ -100,12 +101,13 @@ func TestTextViewPrivateDecrypts(t *testing.T) {
 	}
 
 	size := int64(len(plaintext))
-	d.WithHydrator(func(context.Context, []string, string, privatelist.DecryptFunc, []byte) ([]folders.Folder, privatelist.PrivateList) {
-		return nil, privatelist.PrivateList{Entries: []privatelist.PrivateEntry{{
+	d.WithDrive(driveTreeFromLegacy(
+		nil,
+		privatelist.PrivateList{Entries: []privatelist.PrivateEntry{{
 			SHA256: sha, Name: "secret.md", Type: "text/plain", Size: &size,
 			Encryption: &privatelist.Encryption{Algorithm: "AES-GCM", Key: keyB64, IV: ivB64},
-		}}}
-	})
+		}}},
+	))
 
 	rec := httptest.NewRecorder()
 	d.TextView(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/textview?sha="+sha, nil)))

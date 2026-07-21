@@ -34,6 +34,7 @@ import (
 	"hanami/internal/blossom"
 	"hanami/internal/browsersign"
 	"hanami/internal/config"
+	"hanami/internal/drive"
 	"hanami/internal/eventvault"
 	"hanami/internal/folders"
 	"hanami/internal/library"
@@ -113,6 +114,7 @@ type Dashboard struct {
 	pool                 *nostr.SimplePool
 	ingest               *ingestLimiter // caps concurrent in-flight blob ingestions (bounds memory)
 	hydrate              Hydrator
+	driveTreeFn          func(pubkey string) (*drive.Tree, bool) // test seam: overrides loadDriveTree
 	signIn               *template.Template
 	library              *template.Template
 	settings             *template.Template
@@ -438,39 +440,26 @@ func (d *Dashboard) doHydrate(sess *session.Session) hydrateView {
 	ctx, cancel := context.WithTimeout(context.Background(), hydrateTimeout)
 	defer cancel()
 
-	var decrypt privatelist.DecryptFunc
-	if sess.Signer != nil {
-		sgn := sess.Signer
-		decrypt = func(peer, ct string) (string, error) { return sgn.NIP44Decrypt(ctx, peer, ct) }
-	}
 	// A NIP-07 (browser-signer) session can't sign during the very render that boots
-	// the signing loop, so the private-list decrypt and /list tokens fail on first
-	// paint; capture that so we don't cache the incomplete view.
+	// the signing loop, so the /list tokens fail on first paint; capture that so we
+	// don't cache the incomplete view.
 	signerReady := d.signerReady(sess)
 	lib := library.Load(ctx, d.store, d.libraryServers(sess), sess.Pubkey, sess.Signer)
-	// The encrypted drive is the default storage model: when a drive exists, the
-	// library is defined by the drive index, folders and private files come from the
-	// drive tree (via driveModel), and /list is filtered to drive-known blobs (the rest
-	// are unindexed). With no drive yet, load the legacy folder/private hydrate, then
-	// decide: a genuinely fresh operator (no legacy folders or private files to migrate)
-	// gets an empty drive auto-initialized so they start on the drive; an operator WITH
-	// legacy data stays on the legacy view until they explicitly migrate, since
-	// auto-minting would hide their legacy files behind an empty drive.
+	// The encrypted drive is the only storage model: the library is defined entirely by
+	// the drive index (folders and private files from the drive tree via driveModel), and
+	// /list is filtered to drive-known blobs, everything else is unindexed. Every operator
+	// gets a drive; if none exists yet, auto-initialize an empty one so a fresh user starts
+	// organizing and a Bloom user's blobs land in Unindexed until they import from Settings.
 	var fs []folders.Folder
 	var pl privatelist.PrivateList
 	var pubMeta map[string]privatelist.FileMeta
 	var unindexed []library.Item
 	tree, ok := d.driveActive(ctx, sess)
-	if !ok {
-		fs, pl = d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt, sess.PassKey)
-		pubMeta = d.fetchPublicMeta(ctx, sess.Relays, sess.Pubkey)
-		if signerReady && sess.CanUpload() && len(fs) == 0 && len(pl.Entries) == 0 {
-			// Fresh operator: initialize an empty drive. ensureDriveKey respects the
-			// backup-peer guard, so a peered setup can't fork its key; on failure we
-			// simply stay on the (empty) legacy view and retry on the next hydrate.
-			if _, err := d.ensureDriveKey(ctx, sess); err == nil {
-				tree, ok = d.driveActive(ctx, sess)
-			}
+	if !ok && signerReady && sess.CanUpload() {
+		// ensureDriveKey respects the backup-peer guard, so a peered setup can't fork its
+		// key; on failure we retry on the next hydrate.
+		if _, err := d.ensureDriveKey(ctx, sess); err == nil {
+			tree, ok = d.driveActive(ctx, sess)
 		}
 	}
 	if ok {
@@ -480,6 +469,12 @@ func (d *Dashboard) doHydrate(sess *session.Session) hydrateView {
 			public[h] = true
 		}
 		lib, unindexed = keepDriveBlobs(lib, pl, public)
+	} else {
+		// No drive yet (signer still connecting, or the backup-peer guard hasn't cleared).
+		// There is no legacy view: show every blob as unindexed until the drive comes up.
+		unindexed = lib.Items
+		lib.Items = nil
+		lib.TotalBlobs = 0
 	}
 	serverCounts := d.computeServerCounts(sess.Pubkey, lib, pl)
 
@@ -646,6 +641,14 @@ func effType(t, fallback string) string {
 // WithHydrator overrides how folders/private are fetched (used in tests).
 func (d *Dashboard) WithHydrator(h Hydrator) *Dashboard {
 	d.hydrate = h
+	return d
+}
+
+// WithDrive makes loadDriveTree (and thus the whole drive view + mutation resolution)
+// return the given tree, so a test can exercise the drive-only pipeline from an in-memory
+// tree without a relay/vault. Tests only.
+func (d *Dashboard) WithDrive(tree *drive.Tree) *Dashboard {
+	d.driveTreeFn = func(string) (*drive.Tree, bool) { return tree, tree != nil }
 	return d
 }
 

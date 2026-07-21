@@ -10,11 +10,9 @@ import (
 	"hanami/internal/session"
 )
 
-// DeletePrivate removes a private file: it drops the entry from the encrypted
-// private list and republishes the re-encrypted list (NIP-44 or passphrase
-// envelope, matching however it was stored), then deletes the encrypted blob
-// from the servers that held it. The list is rewritten first, so a failed blob
-// delete only orphans ciphertext rather than leaving a dangling reference.
+// DeletePrivate removes a private file: it deletes the file's drive node, then deletes
+// the encrypted blob from the servers that held it. The node is removed first, so a
+// failed blob delete only orphans ciphertext rather than leaving a dangling reference.
 func (d *Dashboard) DeletePrivate(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSigner(w, r, "delete private files")
 	if !ok {
@@ -40,19 +38,12 @@ func (d *Dashboard) DeletePrivate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Remove the references first, so no reference outlives its blob. When the drive
-	// is active, delete its node; the legacy removals below are safe no-ops for a
-	// drive-only file (a kind:5 for a non-existent event, a list rewrite for a file
-	// not in the list), so we run both and cover either format.
-	if d.hasDrive(ctx, sess) {
-		if id, ok := d.driveFileNodeID(ctx, sess, sha); ok {
-			_ = d.deleteNode(ctx, sess, id)
+	// Remove the drive node first, so no reference outlives its blob.
+	if id, ok := d.driveFileNodeID(ctx, sess, sha); ok {
+		if err := d.deleteNode(ctx, sess, id); err != nil {
+			http.Error(w, "couldn't remove the file from your drive: "+err.Error(), http.StatusBadGateway)
+			return
 		}
-	}
-	_ = d.deleteFileEvent(ctx, sess, sha) // new format (kind:30064)
-	if err := d.removeFromLegacyList(ctx, sess, sha); err != nil {
-		http.Error(w, "couldn't update your private list: "+err.Error(), http.StatusBadGateway)
-		return
 	}
 
 	// Now delete the ciphertext blob.

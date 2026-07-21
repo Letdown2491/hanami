@@ -10,7 +10,6 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 	"github.com/nbd-wtf/go-nostr/nip19"
 
-	"hanami/internal/folders"
 	"hanami/internal/privatelist"
 	"hanami/internal/session"
 )
@@ -63,9 +62,10 @@ func TestPrivateItemMenu(t *testing.T) {
 	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
 	d, _ := testDash(t, sessions)
 	signerSession(t, sessions)
-	d.hydrate = func(context.Context, []string, string, privatelist.DecryptFunc, []byte) ([]folders.Folder, privatelist.PrivateList) {
-		return nil, privatelist.PrivateList{Entries: []privatelist.PrivateEntry{{SHA256: opSha, Name: "secret.pdf"}}}
-	}
+	d.WithDrive(driveTreeFromLegacy(
+		nil,
+		privatelist.PrivateList{Entries: []privatelist.PrivateEntry{{SHA256: opSha, Name: "secret.pdf"}}},
+	))
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/", nil)

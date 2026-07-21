@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"hanami/internal/privatelist"
 	"hanami/internal/session"
 )
 
@@ -47,7 +48,7 @@ func TestMergeFolderModalRenders(t *testing.T) {
 	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
 	d, _ := testDash(t, sessions)
 	signerSession(t, sessions)
-	d.WithHydrator(stubFolders(moveTree()...))
+	d.WithDrive(driveTreeFromLegacy(moveTree(), privatelist.PrivateList{}))
 
 	rec := httptest.NewRecorder()
 	d.MergeFolder(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/folder/merge?path=Music/Rock", nil)))
@@ -69,7 +70,7 @@ func TestMergeFolderApplyValidation(t *testing.T) {
 	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
 	d, _ := testDash(t, sessions)
 	signerSession(t, sessions)
-	d.WithHydrator(stubFolders(moveTree()...))
+	d.WithDrive(driveTreeFromLegacy(moveTree(), privatelist.PrivateList{}))
 
 	post := func(id, to string) (*httptest.ResponseRecorder, string) {
 		form := url.Values{"id": {id}, "to": {to}, "back": {"/"}}.Encode()
@@ -80,24 +81,23 @@ func TestMergeFolderApplyValidation(t *testing.T) {
 		return rec, rec.Body.String()
 	}
 
-	// Not a folder id → 400.
-	if rec, _ := post("nope", "Archive"); rec.Code != http.StatusBadRequest {
-		t.Errorf("bad id = %d, want 400", rec.Code)
-	}
+	// (Dropped legacy-only sub-check: "a non-folder id → 400". The drive handler
+	// treats id as a node id; an unknown id resolves to no source folder and
+	// redirects cleanly, so there's no 400 path to assert.)
 	// No destination chosen → rejected before any publish.
-	if _, body := post(folderID("Music/Rock"), ""); !strings.Contains(body, "Choose a folder") {
+	if _, body := post(testFolderNodeID("Music/Rock"), ""); !strings.Contains(body, "Choose a folder") {
 		t.Errorf("missing destination should be rejected, got %q", body)
 	}
 	// Into itself → rejected.
-	if _, body := post(folderID("Music/Rock"), "Music/Rock"); !strings.Contains(body, "into itself") {
+	if _, body := post(testFolderNodeID("Music/Rock"), "Music/Rock"); !strings.Contains(body, "into itself") {
 		t.Errorf("merging into itself should be rejected, got %q", body)
 	}
 	// Into a descendant → rejected.
-	if _, body := post(folderID("Music"), "Music/Rock"); !strings.Contains(body, "into itself") {
+	if _, body := post(testFolderNodeID("Music"), "Music/Rock"); !strings.Contains(body, "into itself") {
 		t.Errorf("merging into a descendant should be rejected, got %q", body)
 	}
 	// Destination that no longer exists → rejected.
-	if _, body := post(folderID("Music/Rock"), "Nope"); !strings.Contains(body, "no longer exists") {
+	if _, body := post(testFolderNodeID("Music/Rock"), "Nope"); !strings.Contains(body, "no longer exists") {
 		t.Errorf("nonexistent destination should be rejected, got %q", body)
 	}
 }

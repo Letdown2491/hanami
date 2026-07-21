@@ -100,8 +100,7 @@ func (d *Dashboard) CustomizeFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 // SetFolderStyle applies a folder's tag color and custom emoji by editing its drive
-// node. Drive-only: folder styling lives in the node, so legacy folders have no place
-// to store it (the menu entry is hidden there anyway).
+// node (folder styling lives in the node).
 func (d *Dashboard) SetFolderStyle(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSigner(w, r, "customize folders")
 	if !ok {
@@ -123,17 +122,15 @@ func (d *Dashboard) SetFolderStyle(w http.ResponseWriter, r *http.Request) {
 	emoji = clampEmoji(emoji)
 
 	ctx := r.Context()
-	if d.hasDrive(ctx, sess) {
-		if tree, ok := d.loadDriveTree(ctx, sess); ok {
-			if node, exists := tree.Get(id); exists && node.Type == drive.TypeFolder {
-				node.Color, node.Emoji = color, emoji
-				if err := d.putNode(ctx, sess, id, node); err != nil {
-					opError(w, "Couldn't update the folder: "+err.Error())
-					return
-				}
+	if tree, ok := d.loadDriveTree(ctx, sess); ok {
+		if node, exists := tree.Get(id); exists && node.Type == drive.TypeFolder {
+			node.Color, node.Emoji = color, emoji
+			if err := d.putNode(ctx, sess, id, node); err != nil {
+				opError(w, "Couldn't update the folder: "+err.Error())
+				return
 			}
 		}
-		d.invalidateCacheFor(sess.Pubkey)
 	}
+	d.invalidateCacheFor(sess.Pubkey)
 	redirectHelm(w, backOf(r))
 }

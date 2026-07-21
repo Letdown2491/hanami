@@ -444,6 +444,9 @@ func (d *Dashboard) driveActive(ctx context.Context, sess *session.Session) (*dr
 // yet (no drive) or the session can't decrypt. A node that fails to decrypt or
 // parse is skipped, so a foreign or corrupt event never breaks the view.
 func (d *Dashboard) loadDriveTree(ctx context.Context, sess *session.Session) (*drive.Tree, bool) {
+	if d.driveTreeFn != nil {
+		return d.driveTreeFn(sess.Pubkey) // test seam
+	}
 	dk, ok := d.loadDriveKey(ctx, sess)
 	if !ok {
 		return nil, false

@@ -10,6 +10,7 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 
 	"hanami/internal/folders"
+	"hanami/internal/privatelist"
 	"hanami/internal/session"
 )
 
@@ -33,7 +34,7 @@ func TestNewFolderApplyValidation(t *testing.T) {
 	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
 	d, _ := testDash(t, sessions)
 	signerSession(t, sessions)
-	d.WithHydrator(stubFolders(folders.Folder{Identifier: folders.FolderPrefix + "Docs", Path: "Docs", Name: "Docs"}))
+	d.WithDrive(driveTreeFromLegacy([]folders.Folder{{Path: "Docs", Name: "Docs"}}, privatelist.PrivateList{}))
 
 	post := func(form string) string {
 		req := httptest.NewRequest(http.MethodPost, "/app/folder-new", strings.NewReader(form))
@@ -57,19 +58,14 @@ func TestDeleteFolderBadIDAndMissing(t *testing.T) {
 	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
 	d, _ := testDash(t, sessions)
 	signerSession(t, sessions)
-	d.WithHydrator(stubFolders())
+	d.WithDrive(driveTreeFromLegacy([]folders.Folder{{Path: "Docs", Name: "Docs"}}, privatelist.PrivateList{}))
 
-	// Not a folder id → 400.
-	req := httptest.NewRequest(http.MethodPost, "/app/folder-delete", strings.NewReader("id=nope"))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	rec := httptest.NewRecorder()
-	d.DeleteFolder(rec, authReq(d, req))
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("bad id = %d, want 400", rec.Code)
-	}
+	// (Dropped legacy-only sub-check: "a non-folder id → 400". The drive handler
+	// treats the id as a node id; an id that matches no node is simply a no-op that
+	// redirects cleanly, which is exactly the absent-folder case below.)
 
-	// Well-formed id but folder absent → helm redirect (already gone), no error.
-	req2 := httptest.NewRequest(http.MethodPost, "/app/folder-delete", strings.NewReader("id="+folders.FolderPrefix+"Ghost&back=/"))
+	// A drive node id that matches no folder → helm redirect (already gone), no error.
+	req2 := httptest.NewRequest(http.MethodPost, "/app/folder-delete", strings.NewReader("id="+testFolderNodeID("Ghost")+"&back=/"))
 	req2.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec2 := httptest.NewRecorder()
 	d.DeleteFolder(rec2, authReq(d, req2))

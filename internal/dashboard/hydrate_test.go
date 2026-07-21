@@ -24,16 +24,16 @@ func TestLibraryRendersFoldersAndPrivate(t *testing.T) {
 	d, _ := testDash(t, sessions)
 
 	size := int64(42)
-	d.WithHydrator(func(ctx context.Context, relays []string, pubkey string, decrypt privatelist.DecryptFunc, passKey []byte) ([]folders.Folder, privatelist.PrivateList) {
-		return []folders.Folder{
-				{Path: "music", Name: "Music", SHAs: []string{"aa", "bb"}, Visibility: "private"},
+	d.WithDrive(driveTreeFromLegacy(
+		[]folders.Folder{
+			{Path: "music", Name: "Music", SHAs: []string{"aa", "bb"}, Visibility: "private"},
+		},
+		privatelist.PrivateList{
+			Entries: []privatelist.PrivateEntry{
+				{SHA256: "cc11", Name: "secret.pdf", Type: "application/pdf", Size: &size},
 			},
-			privatelist.PrivateList{
-				Entries: []privatelist.PrivateEntry{
-					{SHA256: "cc11", Name: "secret.pdf", Type: "application/pdf", Size: &size},
-				},
-			}
-	})
+		},
+	))
 
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
@@ -61,16 +61,16 @@ func TestPrivateViewShowsFolderedFiles(t *testing.T) {
 	d, _ := testDash(t, sessions)
 
 	size := int64(9)
-	d.WithHydrator(func(ctx context.Context, relays []string, pubkey string, decrypt privatelist.DecryptFunc, passKey []byte) ([]folders.Folder, privatelist.PrivateList) {
-		return []folders.Folder{
-				{Path: "Books", Name: "Books", SHAs: []string{"pub1"}},
+	d.WithDrive(driveTreeFromLegacy(
+		[]folders.Folder{
+			{Path: "Books", Name: "Books", SHAs: []string{"pub1"}},
+		},
+		privatelist.PrivateList{
+			Entries: []privatelist.PrivateEntry{
+				{SHA256: "cc22", Name: "diary.txt", Type: "text/plain", Size: &size, FolderPath: "Books"},
 			},
-			privatelist.PrivateList{
-				Entries: []privatelist.PrivateEntry{
-					{SHA256: "cc22", Name: "diary.txt", Type: "text/plain", Size: &size, FolderPath: "Books"},
-				},
-			}
-	})
+		},
+	))
 
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)
@@ -120,10 +120,11 @@ func TestClearHrefWellFormedAtRoot(t *testing.T) {
 func TestPartialPageOneKeepsFolders(t *testing.T) {
 	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
 	d, store := testDash(t, sessions)
-	d.WithHydrator(func(context.Context, []string, string, privatelist.DecryptFunc, []byte) ([]folders.Folder, privatelist.PrivateList) {
-		return []folders.Folder{{Path: "Music", Name: "Music", SHAs: []string{"aa"}}}, privatelist.PrivateList{}
-	})
-	// a loose file so the grid isn't empty
+	d.WithDrive(driveTreeFromLegacy(
+		[]folders.Folder{{Path: "Music", Name: "Music", SHAs: []string{"aa"}}},
+		privatelist.PrivateList{},
+	))
+	// a loose file so the grid isn't empty (drive-only: it lands in Unindexed)
 	sha := "4444444444444444444444444444444444444444444444444444444444444444"
 	_ = store.StoreBlob(context.Background(), sha, "", []byte("x"))
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())

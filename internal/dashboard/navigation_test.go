@@ -36,11 +36,15 @@ func TestFolderDrillDown(t *testing.T) {
 		}
 	}
 
-	d.WithHydrator(func(ctx context.Context, relays []string, pubkey string, dec privatelist.DecryptFunc, passKey []byte) ([]folders.Folder, privatelist.PrivateList) {
-		return []folders.Folder{
-			{Path: "music", Name: "Music", SHAs: []string{shaA}, Visibility: "public"},
-		}, privatelist.PrivateList{}
-	})
+	// Drive-only: shaA lives in the "music" folder; shaB is a loose (root) public
+	// file. (Drive folders are all encrypted/private, so "music" now shows locked.)
+	d.WithDrive(driveTreeFromLegacy(
+		[]folders.Folder{
+			{Path: "music", Name: "Music", SHAs: []string{shaA}},
+			{Path: "", SHAs: []string{shaB}},
+		},
+		privatelist.PrivateList{},
+	))
 
 	npub, _ := nip19.EncodePublicKey(pk)
 	readonlySession(t, sessions, npub)
@@ -62,19 +66,21 @@ func TestFolderDrillDown(t *testing.T) {
 	if strings.Contains(root, shaA[:12]) {
 		t.Error("root view should not duplicate a blob that lives in a folder")
 	}
-	if !strings.Contains(root, `href="/?path=music"`) {
+	// Drive-only: a folder's path is derived from its name, so the folder named
+	// "Music" is addressed by path "Music" (not the legacy lowercase "music").
+	if !strings.Contains(root, `href="/?path=Music"`) {
 		t.Error("root view should link into the music folder")
 	}
 
-	// Inside music: only shaA, breadcrumb shows Music.
-	inside := render("music")
+	// Inside Music: only shaA, breadcrumb shows Music.
+	inside := render("Music")
 	if !strings.Contains(inside, shaA[:12]) {
 		t.Error("music folder should contain blob A")
 	}
 	if strings.Contains(inside, shaB[:12]) {
 		t.Error("music folder should NOT contain blob B")
 	}
-	if !strings.Contains(inside, `class="here">music`) {
+	if !strings.Contains(inside, `class="here">Music`) {
 		t.Error("breadcrumb should mark the current folder segment")
 	}
 	// Home is the brand logo now (no "Home" breadcrumb); it must link to root.

@@ -123,15 +123,11 @@ func (d *Dashboard) encryptPrivateList(ctx context.Context, sess *session.Sessio
 }
 
 // uploadPrivate encrypts a file, stores the ciphertext as a content-addressed
-// blob on the chosen destinations, and records the per-file key + metadata in the
-// (NIP-44-locked by default) private list. The plaintext never leaves the daemon,
-// and servers only ever see ciphertext. Requires a signer (to publish the list).
+// blob on the chosen destinations, and records the per-file key + metadata as an
+// encrypted drive node. The plaintext never leaves the daemon, and servers only
+// ever see ciphertext. Requires a signer (to publish the node).
 func (d *Dashboard) uploadPrivate(w http.ResponseWriter, r *http.Request, sess *session.Session, body []byte, filename, ctype string, wants func(string) bool, destFolder *folders.Folder) {
 	ctx := r.Context()
-	folderPath := ""
-	if destFolder != nil {
-		folderPath = destFolder.Path
-	}
 	keyB64, ivB64, ciphertext, err := privblob.Encrypt(body)
 	if err != nil {
 		http.Error(w, "encryption failed", http.StatusInternalServerError)
@@ -169,38 +165,21 @@ func (d *Dashboard) uploadPrivate(w http.ResponseWriter, r *http.Request, sess *
 	}
 
 	size := int64(len(body))
-	if d.hasDrive(ctx, sess) {
-		// Drive-active: record the file as an encrypted drive node instead of the
-		// legacy private list, so it shows in the drive-defined view.
-		parent := drive.Root
-		if destFolder != nil {
-			parent = destFolder.Identifier // the folder's drive node id
-		}
-		node := drive.Node{
-			Type: drive.TypeFile, Name: filename, Parent: parent, Public: false,
-			BlobHash: sha, Size: size, MIME: ctype, Servers: stored,
-			BlobKey: keyB64, BlobNonce: ivB64,
-			PlainSHA: blossom.SHA256Hex(body), Dim: imageDim(body),
-		}
-		if _, err := d.createNode(ctx, sess, node); err != nil {
-			rows = append(rows, transferRow{Label: "Drive", OK: false, Note: err.Error()})
-		} else {
-			rows = append([]transferRow{{Label: "Encrypted & filed", OK: true, Note: "private"}}, rows...)
-		}
+	// Record the file as an encrypted drive node, so it shows in the drive-defined view.
+	parent := drive.Root
+	if destFolder != nil {
+		parent = destFolder.Identifier // the folder's drive node id
+	}
+	node := drive.Node{
+		Type: drive.TypeFile, Name: filename, Parent: parent, Public: false,
+		BlobHash: sha, Size: size, MIME: ctype, Servers: stored,
+		BlobKey: keyB64, BlobNonce: ivB64,
+		PlainSHA: blossom.SHA256Hex(body), Dim: imageDim(body),
+	}
+	if _, err := d.createNode(ctx, sess, node); err != nil {
+		rows = append(rows, transferRow{Label: "Drive", OK: false, Note: err.Error()})
 	} else {
-		entry := privatelist.PrivateEntry{
-			SHA256: sha, Name: filename, Type: ctype, Size: &size,
-			Encryption: &privatelist.Encryption{Algorithm: "aes-gcm", Key: keyB64, IV: ivB64},
-			Servers:    stored,
-			FolderPath: strings.Trim(folderPath, "/"),
-			PlainSHA:   blossom.SHA256Hex(body), // ox: plaintext hash (≠ ciphertext sha)
-			Dim:        imageDim(body),
-		}
-		if err := d.publishFileEvent(ctx, sess, entry); err != nil {
-			rows = append(rows, transferRow{Label: "Private index", OK: false, Note: err.Error()})
-		} else {
-			rows = append([]transferRow{{Label: "Encrypted & indexed", OK: true, Note: "private"}}, rows...)
-		}
+		rows = append([]transferRow{{Label: "Encrypted & filed", OK: true, Note: "private"}}, rows...)
 	}
 	d.invalidateCacheFor(sess.Pubkey)
 	d.renderTransfer(w, "Uploaded “"+filename+"” privately", rows, uploadRefreshHref(r))

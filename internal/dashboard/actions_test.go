@@ -18,7 +18,9 @@ import (
 	"hanami/internal/blobstore"
 	"hanami/internal/blossom"
 	"hanami/internal/config"
+	"hanami/internal/folders"
 	"hanami/internal/imgstrip"
+	"hanami/internal/privatelist"
 	"hanami/internal/server"
 	"hanami/internal/session"
 	"hanami/internal/signer"
@@ -387,6 +389,13 @@ func TestMirrorReplicatesToOtherServer(t *testing.T) {
 	sessions := session.NewManager(func(ctx context.Context, pk string) ([]string, []string) { return nil, nil })
 	sessions.Adopt(&session.Session{Pubkey: memberPK, Signer: sgn, Servers: []string{url1, url2}})
 	d := New(cfg, localStore, sessions, nil)
+	// Drive-only: Mirror resolves the source servers from the library, which keeps
+	// only drive-known blobs. Seed the blob as a loose public file so placementOf
+	// finds it (with url1 as its /list server) and the copy has a source to pull from.
+	d.WithDrive(driveTreeFromLegacy(
+		[]folders.Folder{{Path: "", SHAs: []string{sha}}},
+		privatelist.PrivateList{},
+	))
 
 	// Copy to the chosen destinations: the built-in store + both servers.
 	form := neturl.Values{"sha": {sha}, "target": {localTarget, url1, url2}}
@@ -434,6 +443,12 @@ func TestMirrorToLocalRespectsQuota(t *testing.T) {
 	sessions := session.NewManager(func(ctx context.Context, pk string) ([]string, []string) { return nil, nil })
 	sessions.Adopt(&session.Session{Pubkey: memberPK, Signer: sgn, Servers: []string{srcURL}})
 	d := New(cfg, localStore, sessions, nil)
+	// Drive-only: seed the blob as a loose public file so Mirror can resolve srcURL
+	// as its source (placement comes from the drive-filtered library).
+	d.WithDrive(driveTreeFromLegacy(
+		[]folders.Folder{{Path: "", SHAs: []string{sha}}},
+		privatelist.PrivateList{},
+	))
 
 	form := neturl.Values{"sha": {sha}, "target": {localTarget}}
 	req := httptest.NewRequest(http.MethodPost, "/app/mirror", bytes.NewBufferString(form.Encode()))

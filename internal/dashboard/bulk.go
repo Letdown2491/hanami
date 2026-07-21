@@ -219,76 +219,30 @@ func (d *Dashboard) BulkMoveRun(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 
-	// Drive-active: reparent each selected file node to the target folder (or Root).
-	// Drive files (public and private) are all foldered, so both move.
-	if d.hasDrive(ctx, sess) {
-		if tree, ok := d.loadDriveTree(ctx, sess); ok {
-			type fileNode struct {
-				id   string
-				node drive.Node
-			}
-			byHash := map[string]fileNode{}
-			for id, n := range tree.Nodes() {
-				if n.Type == drive.TypeFile && n.BlobHash != "" {
-					byHash[n.BlobHash] = fileNode{id, n}
-				}
-			}
-			parent := drive.Root
-			if to != "" {
-				parent = to // the target folder's drive node id
-			}
-			for _, sha := range shas {
-				if e, ok := byHash[sha]; ok {
-					e.node.Parent = parent
-					if err := d.putNode(ctx, sess, e.id, e.node); err != nil {
-						opError(w, "Move failed: "+err.Error())
-						return
-					}
-				}
+	// Reparent each selected file node to the target folder (or Root). Drive files
+	// (public and private) are all foldered, so both move.
+	if tree, ok := d.loadDriveTree(ctx, sess); ok {
+		type fileNode struct {
+			id   string
+			node drive.Node
+		}
+		byHash := map[string]fileNode{}
+		for id, n := range tree.Nodes() {
+			if n.Type == drive.TypeFile && n.BlobHash != "" {
+				byHash[n.BlobHash] = fileNode{id, n}
 			}
 		}
-		d.invalidateCacheFor(sess.Pubkey)
-		redirectHelm(w, viewHref(orDefault(r.PostFormValue("view"), "icons"), from, r.PostFormValue("server"), r.PostFormValue("q"), r.PostFormValue("kind")))
-		return
-	}
-
-	folderList, priv, _ := d.cachedView(ctx, sess)
-	shas = dropPrivateShas(shas, priv) // move applies to public blobs only
-	if len(shas) == 0 {
-		d.blankModal(w)
-		return
-	}
-	names := folders.BuildNameMap(folderList)
-
-	if to != "" {
-		target := folderByID(folderList, to)
-		if target == nil {
-			opError(w, "That folder no longer exists.")
-			return
+		parent := drive.Root
+		if to != "" {
+			parent = to // the target folder's drive node id
 		}
-		ev, edited := target.EditEvent(func(tags *nostr.Tags) {
-			for _, sha := range shas {
-				if !target.HasFile(sha) {
-					folders.AddMember(tags, sha, names[sha])
+		for _, sha := range shas {
+			if e, ok := byHash[sha]; ok {
+				e.node.Parent = parent
+				if err := d.putNode(ctx, sess, e.id, e.node); err != nil {
+					opError(w, "Move failed: "+err.Error())
+					return
 				}
-			}
-		})
-		if edited {
-			if err := d.publish(ctx, sess, ev); err != nil {
-				opError(w, "Move failed: "+err.Error())
-				return
-			}
-		}
-	}
-	if from != "" {
-		if src := folderByPath(folderList, from); src != nil && src.Identifier != to {
-			ev2, ok := src.EditEvent(func(tags *nostr.Tags) {
-				for _, sha := range shas {
-					folders.RemoveMember(tags, sha)
-				}
-			})
-			if ok {
-				_ = d.publish(ctx, sess, ev2)
 			}
 		}
 	}

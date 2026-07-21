@@ -41,10 +41,10 @@ func TestRenameModalInFolder(t *testing.T) {
 	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
 	d, _ := testDash(t, sessions)
 	signerSession(t, sessions)
-	d.WithHydrator(stubFolders(folders.Folder{
-		Identifier: folders.FolderPrefix + "Docs", Path: "Docs", Name: "Docs",
+	d.WithDrive(driveTreeFromLegacy([]folders.Folder{{
+		Path: "Docs", Name: "Docs",
 		SHAs: []string{opSha}, Files: []folders.FolderFile{{SHA: opSha, Name: "report.pdf"}},
-	}))
+	}}, privatelist.PrivateList{}))
 
 	rec := httptest.NewRecorder()
 	d.Rename(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/rename?sha="+opSha, nil)))
@@ -79,15 +79,16 @@ func TestMoveModalListsFolders(t *testing.T) {
 	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
 	d, _ := testDash(t, sessions)
 	signerSession(t, sessions)
-	d.WithHydrator(stubFolders(
-		folders.Folder{Identifier: folders.FolderPrefix + "Docs", Path: "Docs", Name: "Docs"},
-		folders.Folder{Identifier: folders.FolderPrefix + "Pics", Path: "Pics", Name: "Pics", SHAs: []string{opSha}},
-	))
+	d.WithDrive(driveTreeFromLegacy([]folders.Folder{
+		{Path: "Docs", Name: "Docs"},
+		{Path: "Pics", Name: "Pics", SHAs: []string{opSha}},
+	}, privatelist.PrivateList{}))
 
 	rec := httptest.NewRecorder()
 	d.Move(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/move?sha="+opSha+"&path=Docs", nil)))
 	body := rec.Body.String()
-	for _, want := range []string{"Docs", "Pics", "/app/move", folders.FolderPrefix + "Pics"} {
+	// The move target's id is the drive node id now, not a bloom-folder: address.
+	for _, want := range []string{"Docs", "Pics", "/app/move", testFolderNodeID("Pics")} {
 		if !strings.Contains(body, want) {
 			t.Errorf("move modal missing %q\n%s", want, body)
 		}

@@ -11,6 +11,8 @@ import (
 	"github.com/nbd-wtf/go-nostr/nip19"
 
 	"hanami/internal/blobstore"
+	"hanami/internal/folders"
+	"hanami/internal/privatelist"
 	"hanami/internal/session"
 	"hanami/internal/signer"
 )
@@ -32,6 +34,12 @@ func TestCopyPickerRenders(t *testing.T) {
 
 	// Seed a local blob so the built-in row shows "has it".
 	sha := seedBlob(t, d, store, memberPK, []byte("copy me"), "text/plain")
+	// Drive-only: placement comes from the library, which keeps only drive-known
+	// blobs. Seed the blob as a loose (root) public file so it's found locally.
+	d.WithDrive(driveTreeFromLegacy(
+		[]folders.Folder{{Path: "", SHAs: []string{sha}}},
+		privatelist.PrivateList{},
+	))
 
 	rec := httptest.NewRecorder()
 	d.Copy(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/copy?sha="+sha, nil)))

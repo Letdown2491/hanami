@@ -8,13 +8,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nbd-wtf/go-nostr"
-
 	"hanami/internal/blossom"
 	"hanami/internal/drive"
 	"hanami/internal/folders"
 	"hanami/internal/imgstrip"
-	"hanami/internal/privatelist"
 )
 
 const maxUpload = 200_000_000 // 200 MB (decimal, matches the UI)
@@ -199,35 +196,17 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 
 	if sess.Signer != nil && len(stored) > 0 {
 		size := int64(len(body))
-		if d.hasDrive(ctx, sess) {
-			// Drive-active: record the public file as a drive node (named + filed in
-			// one event) instead of the legacy kind:30065 + folder membership.
-			parent := drive.Root
-			if destFolder != nil {
-				parent = destFolder.Identifier // the folder's drive node id
-			}
-			node := drive.Node{
-				Type: drive.TypeFile, Name: filename, Parent: parent, Public: true,
-				BlobHash: sha, Size: size, MIME: ctype, Servers: stored, Dim: imageDim(body),
-			}
-			if _, err := d.createNode(ctx, sess, node); err != nil {
-				rows = append(rows, transferRow{Label: "Drive", OK: false, Note: err.Error()})
-			}
-		} else {
-			// Legacy: a kind:30065 name event, plus folder membership if filed.
-			if err := d.publishPublicMeta(ctx, sess, privatelist.FileMeta{
-				SHA256: sha, Name: filename, Type: ctype, Size: &size,
-				Dim: imageDim(body), Servers: stored,
-			}); err != nil {
-				rows = append(rows, transferRow{Label: "Name index", OK: false, Note: err.Error()})
-			}
-			if destFolder != nil {
-				if ev, ok := destFolder.EditEvent(func(tags *nostr.Tags) { folders.AddMember(tags, sha, filename) }); ok {
-					if err := d.publish(ctx, sess, ev); err != nil {
-						rows = append(rows, transferRow{Label: "Folder", OK: false, Note: err.Error()})
-					}
-				}
-			}
+		// Record the public file as a drive node (named + filed in one event).
+		parent := drive.Root
+		if destFolder != nil {
+			parent = destFolder.Identifier // the folder's drive node id
+		}
+		node := drive.Node{
+			Type: drive.TypeFile, Name: filename, Parent: parent, Public: true,
+			BlobHash: sha, Size: size, MIME: ctype, Servers: stored, Dim: imageDim(body),
+		}
+		if _, err := d.createNode(ctx, sess, node); err != nil {
+			rows = append(rows, transferRow{Label: "Drive", OK: false, Note: err.Error()})
 		}
 	}
 

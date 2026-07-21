@@ -49,7 +49,7 @@ func TestLibraryHealthBuckets(t *testing.T) {
 	// nostr.build case: /list under-reports, HEAD tells the truth).
 	a := seedBlob(t, d, store, pk, []byte("aaaa"), "text/plain") // local + 2 servers → 3 → healthy
 	b := seedBlob(t, d, store, pk, []byte("bbbb"), "text/plain") // local + 1 server → 2 → at-risk
-	seedBlob(t, d, store, pk, []byte("cccc"), "text/plain")      // local only → 1 → critical
+	c := seedBlob(t, d, store, pk, []byte("cccc"), "text/plain") // local only → 1 → critical
 	d.verified.record(pk, a, "https://s1", true)
 	d.verified.record(pk, a, "https://s2", true)
 	d.verified.record(pk, b, "https://s1", true)
@@ -59,9 +59,12 @@ func TestLibraryHealthBuckets(t *testing.T) {
 	priv := privatelist.PrivateList{Entries: []privatelist.PrivateEntry{
 		{SHA256: "e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0", Servers: []string{"https://s1"}},
 	}}
-	d.WithHydrator(func(context.Context, []string, string, privatelist.DecryptFunc, []byte) ([]folders.Folder, privatelist.PrivateList) {
-		return nil, priv
-	})
+	// Drive-only: the three public blobs are library items only via drive nodes
+	// (loose public files); the private entry rides along in the same tree.
+	d.WithDrive(driveTreeFromLegacy(
+		[]folders.Folder{{Path: "", SHAs: []string{a, b, c}}},
+		priv,
+	))
 
 	npub, _ := nip19.EncodePublicKey(pk)
 	readonlySession(t, sessions, npub)
@@ -192,8 +195,13 @@ func TestDurabilityPanel(t *testing.T) {
 	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
 	d, store := testDash(t, sessions)
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
-	// Seed one local-only blob → 1 copy → critical at target 3.
-	_ = seedBlob(t, d, store, pk, []byte("solo"), "text/plain")
+	// Seed one local-only blob → 1 copy → critical at target 3. Drive-only: it
+	// counts toward health only when a drive node references it (loose public file).
+	solo := seedBlob(t, d, store, pk, []byte("solo"), "text/plain")
+	d.WithDrive(driveTreeFromLegacy(
+		[]folders.Folder{{Path: "", SHAs: []string{solo}}},
+		privatelist.PrivateList{},
+	))
 	npub, _ := nip19.EncodePublicKey(pk)
 	readonlySession(t, sessions, npub)
 

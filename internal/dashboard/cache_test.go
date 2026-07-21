@@ -9,7 +9,7 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 	"github.com/nbd-wtf/go-nostr/nip19"
 
-	"hanami/internal/folders"
+	"hanami/internal/drive"
 	"hanami/internal/privatelist"
 	"hanami/internal/session"
 )
@@ -20,11 +20,14 @@ func TestHydrateCaching(t *testing.T) {
 	sessions := session.NewManager(func(ctx context.Context, pk string) ([]string, []string) { return nil, nil })
 	d, _ := testDash(t, sessions)
 
+	// The drive tree fetch is the cached unit now (the legacy hydrator is retired):
+	// count how often the view actually re-reads the drive via the test seam.
 	calls := 0
-	d.WithHydrator(func(ctx context.Context, relays []string, pubkey string, dec privatelist.DecryptFunc, passKey []byte) ([]folders.Folder, privatelist.PrivateList) {
+	tree := driveTreeFromLegacy(nil, privatelist.PrivateList{})
+	d.driveTreeFn = func(string) (*drive.Tree, bool) {
 		calls++
-		return nil, privatelist.PrivateList{}
-	})
+		return tree, true
+	}
 
 	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	npub, _ := nip19.EncodePublicKey(pk)

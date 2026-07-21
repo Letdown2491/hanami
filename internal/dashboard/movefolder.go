@@ -1,15 +1,11 @@
 package dashboard
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
 	"hanami/internal/drive"
 	"hanami/internal/folders"
-	"hanami/internal/session"
-
-	"github.com/nbd-wtf/go-nostr"
 )
 
 type moveFolderData struct {
@@ -118,136 +114,31 @@ func (d *Dashboard) MoveFolderApply(w http.ResponseWriter, r *http.Request) {
 	to := strings.Trim(r.PostFormValue("to"), "/") // destination parent ("" = root)
 	ctx := r.Context()
 
-	// Drive-active: move is a single node edit (set the folder's parent), and the
-	// whole subtree follows because children reference the id, not a path.
-	if d.hasDrive(ctx, sess) {
-		if tree, ok := d.loadDriveTree(ctx, sess); ok {
-			node, exists := tree.Get(id)
-			if !exists || node.Type != drive.TypeFolder {
-				redirectHelm(w, backOf(r))
-				return
-			}
-			parentID, found := driveFolderByPath(tree, to)
-			if to != "" && !found {
-				opError(w, "That destination folder no longer exists.")
-				return
-			}
-			for _, sub := range driveFolderSubtree(tree, id) {
-				if sub == parentID {
-					opError(w, "You can't move a folder into itself.")
-					return
-				}
-			}
-			node.Parent = parentID
-			if err := d.putNode(ctx, sess, id, node); err != nil {
-				opError(w, "Move failed: "+err.Error())
+	// Move is a single node edit (set the folder's parent), and the whole subtree
+	// follows because children reference the id, not a path.
+	if tree, ok := d.loadDriveTree(ctx, sess); ok {
+		node, exists := tree.Get(id)
+		if !exists || node.Type != drive.TypeFolder {
+			redirectHelm(w, backOf(r))
+			return
+		}
+		parentID, found := driveFolderByPath(tree, to)
+		if to != "" && !found {
+			opError(w, "That destination folder no longer exists.")
+			return
+		}
+		for _, sub := range driveFolderSubtree(tree, id) {
+			if sub == parentID {
+				opError(w, "You can't move a folder into itself.")
 				return
 			}
 		}
-		d.invalidateCacheFor(sess.Pubkey)
-		redirectHelm(w, backOf(r))
-		return
-	}
-
-	if !strings.HasPrefix(id, folders.FolderPrefix) {
-		http.Error(w, "bad folder id", http.StatusBadRequest)
-		return
-	}
-	folderList, _, _ := d.cachedView(ctx, sess)
-	src := folderByID(folderList, id)
-	if src == nil {
-		redirectHelm(w, backOf(r)) // already gone
-		return
-	}
-	if src.Path == "" {
-		opError(w, "The root folder can't be moved.")
-		return
-	}
-	// Destination must be the root or an existing folder, and never inside the
-	// subtree being moved (that would orphan it or loop the tree).
-	if to != "" && folders.FolderAt(folderList, to) == nil {
-		opError(w, "That destination folder no longer exists.")
-		return
-	}
-	if to == src.Path || strings.HasPrefix(to+"/", src.Path+"/") {
-		opError(w, "You can't move a folder into itself.")
-		return
-	}
-
-	leaf := leafSegment(src.Path)
-	newBase := leaf
-	if to != "" {
-		newBase = to + "/" + leaf
-	}
-	if newBase == src.Path {
-		opError(w, "“"+src.Name+"” is already here.")
-		return
-	}
-	if folders.FolderAt(folderList, newBase) != nil {
-		opError(w, "A folder named “"+leaf+"” already exists there.")
-		return
-	}
-	if msg := d.repathSubtree(ctx, sess, folderList, src, newBase, ""); msg != "" {
-		opError(w, msg)
-		return
-	}
-	redirectHelm(w, backOf(r))
-}
-
-// repathSubtree re-addresses src and its whole subtree to newBase: it publishes
-// every affected folder event at its new path first, then deletes the old
-// addresses (NIP-09), so the folder never briefly disappears. It's the shared
-// core of move and rename. Callers must have already checked that newBase differs
-// from src.Path and that newBase itself is free; this guards only DESCENDANT
-// collisions (a descendant's new path could still land on a pre-existing folder
-// outside the subtree, silently overwriting it). rootNewName, when non-empty,
-// renames the subtree root's display name to it (a rename); "" leaves every name
-// as-is (a move). Returns a user-facing message on failure, "" on success.
-func (d *Dashboard) repathSubtree(ctx context.Context, sess *session.Session, folderList []folders.Folder, src *folders.Folder, newBase, rootNewName string) string {
-	subtree := folders.Subtree(folderList, src.Path)
-	for _, f := range subtree {
-		if f.Path == src.Path {
-			continue
+		node.Parent = parentID
+		if err := d.putNode(ctx, sess, id, node); err != nil {
+			opError(w, "Move failed: "+err.Error())
+			return
 		}
-		if np := folders.MovedPath(src.Path, newBase, f.Path); folders.FolderAt(folderList, np) != nil {
-			return "That change would overwrite an existing “" + np + "” folder."
-		}
-	}
-
-	// Publish every subtree folder at its new address first, collecting the old
-	// addresses to delete only once the new ones are safely out.
-	type old struct{ id, addr string }
-	var olds []old
-	for _, f := range subtree {
-		np := folders.MovedPath(src.Path, newBase, f.Path)
-		var (
-			ev nostr.Event
-			ok bool
-		)
-		if rootNewName != "" && f.Path == src.Path {
-			ev, ok = folders.RenameEvent(f, np, rootNewName)
-		} else {
-			ev, ok = folders.RepathEvent(f, np)
-		}
-		if !ok {
-			// Synthesised folder (no source event): rebuild it at the new path with
-			// its members. NewFolderEvent's name is deriveName(np), which for the
-			// renamed root is exactly rootNewName. There is no old address to delete.
-			ev = folders.NewFolderEvent(np)
-			addMembers(&ev.Tags, f)
-		} else {
-			olds = append(olds, old{id: f.Identifier, addr: f.Address(sess.Pubkey)})
-		}
-		if err := d.publish(ctx, sess, ev); err != nil {
-			return "Couldn't apply the change: " + err.Error()
-		}
-	}
-	for _, o := range olds {
-		if err := d.publish(ctx, sess, folders.DeleteEvent(sess.Pubkey, o.id)); err != nil {
-			return "Applied the change, but couldn't clear the old location: " + err.Error()
-		}
-		d.markFolderDeleted(o.addr)
 	}
 	d.invalidateCacheFor(sess.Pubkey)
-	return ""
+	redirectHelm(w, backOf(r))
 }

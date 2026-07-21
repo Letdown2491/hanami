@@ -8,8 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nbd-wtf/go-nostr"
-
 	"hanami/internal/drive"
 	"hanami/internal/folders"
 	"hanami/internal/library"
@@ -154,8 +152,8 @@ func (d *Dashboard) folderShareHref(fp *folderPolicy, f folders.Folder, canWrite
 }
 
 // SetFolderSharePolicy flips a folder's per-folder share policy ("all" | "none")
-// by republishing its list event with an updated share-policy tag. The tag is a
-// Bloom-native convention preserved through rename/move, so the choice sticks.
+// by setting the share policy on its drive node, so the choice sticks through
+// rename/move.
 func (d *Dashboard) SetFolderSharePolicy(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSigner(w, r, "change folder sharing")
 	if !ok {
@@ -172,40 +170,15 @@ func (d *Dashboard) SetFolderSharePolicy(w http.ResponseWriter, r *http.Request)
 	}
 	ctx := r.Context()
 
-	// Drive-active: set the folder node's share policy.
-	if d.hasDrive(ctx, sess) {
-		if tree, ok := d.loadDriveTree(ctx, sess); ok {
-			if node, exists := tree.Get(id); exists && node.Type == drive.TypeFolder {
-				node.SharePolicy = policy
-				if err := d.putNode(ctx, sess, id, node); err != nil {
-					opError(w, "Couldn't update the folder: "+err.Error())
-					return
-				}
+	// Set the folder node's share policy.
+	if tree, ok := d.loadDriveTree(ctx, sess); ok {
+		if node, exists := tree.Get(id); exists && node.Type == drive.TypeFolder {
+			node.SharePolicy = policy
+			if err := d.putNode(ctx, sess, id, node); err != nil {
+				opError(w, "Couldn't update the folder: "+err.Error())
+				return
 			}
 		}
-		d.invalidateCacheFor(sess.Pubkey)
-		redirectHelm(w, backOf(r))
-		return
-	}
-
-	if !strings.HasPrefix(id, folders.FolderPrefix) {
-		http.Error(w, "bad folder id", http.StatusBadRequest)
-		return
-	}
-	folderList, _, _ := d.cachedView(ctx, sess)
-	src := folderByID(folderList, id)
-	if src == nil {
-		redirectHelm(w, backOf(r)) // already gone
-		return
-	}
-	ev, ok := src.EditEvent(func(tags *nostr.Tags) { folders.SetSharePolicy(tags, policy) })
-	if !ok {
-		redirectHelm(w, backOf(r))
-		return
-	}
-	if err := d.publish(ctx, sess, ev); err != nil {
-		opError(w, "Couldn't update the folder: "+err.Error())
-		return
 	}
 	d.invalidateCacheFor(sess.Pubkey)
 	redirectHelm(w, backOf(r))

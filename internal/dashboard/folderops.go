@@ -8,8 +8,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/nbd-wtf/go-nostr"
-
 	"hanami/internal/drive"
 	"hanami/internal/folders"
 )
@@ -95,10 +93,8 @@ func (d *Dashboard) Rename(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// RenameApply writes the new name onto the file's own reference event. For a
-// private file it re-encrypts the name into its kind:30064 event; for a public
-// file it replaces the kind:30065 event (the canonical name) and keeps any
-// folder-hint names in sync as the legacy fallback. Works for loose files.
+// RenameApply writes the new name onto the file's drive node (one node covers
+// public + private files). Works for loose files.
 func (d *Dashboard) RenameApply(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSigner(w, r, "rename")
 	if !ok {
@@ -119,86 +115,28 @@ func (d *Dashboard) RenameApply(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 
-	// Drive-active: rename the file node (one event covers public + private).
-	if d.hasDrive(ctx, sess) {
-		remaining := 1 // default (already a node / not from Unindexed): no All-Files bounce
-		if tree, ok := d.loadDriveTree(ctx, sess); ok {
-			if id, node, found := driveNodeBySha(tree, sha); found {
-				node.Name = name
-				if err := d.putNode(ctx, sess, id, node); err != nil {
-					opError(w, "Rename failed: "+err.Error())
-					return
-				}
-			} else {
-				// Unindexed blob: adopt it with the given name (adopt-then-act),
-				// refusing private ciphertext.
-				rem, msg := d.adoptUnindexedInto(ctx, sess, sha, name, drive.Root)
-				if msg != "" {
-					opError(w, msg)
-					return
-				}
-				remaining = rem
-			}
-		}
-		d.invalidateCacheFor(sess.Pubkey)
-		redirectHelm(w, landAfterUnindexed(r, remaining))
-		return
-	}
-
-	folderList, priv, lib := d.cachedView(ctx, sess)
-
-	// Private file: re-encrypt the new name into its kind:30064 event.
-	for _, e := range priv.Entries {
-		if e.SHA256 == sha {
-			e.Name, e.Alt = name, name
-			if err := d.publishFileEvent(ctx, sess, e); err != nil {
+	// Rename the file node (one event covers public + private).
+	remaining := 1 // default (already a node / not from Unindexed): no All-Files bounce
+	if tree, ok := d.loadDriveTree(ctx, sess); ok {
+		if id, node, found := driveNodeBySha(tree, sha); found {
+			node.Name = name
+			if err := d.putNode(ctx, sess, id, node); err != nil {
 				opError(w, "Rename failed: "+err.Error())
 				return
 			}
-			d.invalidateCacheFor(sess.Pubkey)
-			redirectHelm(w, backOf(r))
-			return
-		}
-	}
-
-	// Public file: the kind:30065 event is the canonical name. Carry over its
-	// existing metadata (or synthesize from the library placement) and rename.
-	meta := d.publicMeta(ctx, sess)[sha]
-	meta.SHA256, meta.Name, meta.Alt = sha, name, name
-	if meta.Type == "" || meta.Size == nil || len(meta.Servers) == 0 {
-		for i := range lib.Items {
-			if lib.Items[i].SHA256 != sha {
-				continue
+		} else {
+			// Unindexed blob: adopt it with the given name (adopt-then-act),
+			// refusing private ciphertext.
+			rem, msg := d.adoptUnindexedInto(ctx, sess, sha, name, drive.Root)
+			if msg != "" {
+				opError(w, msg)
+				return
 			}
-			it := lib.Items[i]
-			if meta.Type == "" {
-				meta.Type = it.Type
-			}
-			if meta.Size == nil {
-				sz := it.Size
-				meta.Size = &sz
-			}
-			if len(meta.Servers) == 0 {
-				meta.Servers = append([]string{}, it.Servers...)
-				if it.Local {
-					meta.Servers = append([]string{d.cfg.ServiceURL}, meta.Servers...)
-				}
-			}
-			break
-		}
-	}
-	if err := d.publishPublicMeta(ctx, sess, meta); err != nil {
-		opError(w, "Rename failed: "+err.Error())
-		return
-	}
-	// Keep folder-hint names in sync (the fallback other clients still read).
-	for _, f := range containingFolders(folderList, sha) {
-		if ev, ok := f.EditEvent(func(tags *nostr.Tags) { folders.SetName(tags, sha, name) }); ok {
-			_ = d.publish(ctx, sess, ev)
+			remaining = rem
 		}
 	}
 	d.invalidateCacheFor(sess.Pubkey)
-	redirectHelm(w, backOf(r))
+	redirectHelm(w, landAfterUnindexed(r, remaining))
 }
 
 type moveData struct {
@@ -325,8 +263,8 @@ func (d *Dashboard) Move(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// MoveApply adds the blob to the target folder, removes it from the source
-// folder (when the move originated inside one), republishes both, and refreshes.
+// MoveApply reparents the blob's drive node to the target folder (or Root), which
+// re-files it in one event, then refreshes.
 func (d *Dashboard) MoveApply(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSigner(w, r, "move files")
 	if !ok {
@@ -336,86 +274,39 @@ func (d *Dashboard) MoveApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sha := strings.ToLower(r.PostFormValue("sha"))
-	to := r.PostFormValue("to") // target folder identifier ("" = remove only)
-	from := strings.Trim(r.PostFormValue("path"), "/")
+	to := r.PostFormValue("to") // target folder identifier ("" = Root)
 	if !isSHA256(sha) {
 		http.Error(w, "bad sha", http.StatusBadRequest)
 		return
 	}
 	ctx := r.Context()
 
-	// Drive-active: set the file node's parent to the target folder node id (or
-	// Root when "to" is empty). One event; the derived path follows.
-	if d.hasDrive(ctx, sess) {
-		remaining := 1 // default (already a node / not from Unindexed): no All-Files bounce
-		if tree, ok := d.loadDriveTree(ctx, sess); ok {
-			if id, node, found := driveNodeBySha(tree, sha); found {
-				node.Parent = drive.Root
-				if to != "" {
-					node.Parent = to // the target folder's drive node id
-				}
-				if err := d.putNode(ctx, sess, id, node); err != nil {
-					opError(w, "Move failed: "+err.Error())
-					return
-				}
-			} else {
-				// No node yet: this is an unindexed blob. Adopt it straight into the
-				// target folder (adopt-then-act), refusing private ciphertext.
-				rem, msg := d.adoptUnindexedInto(ctx, sess, sha, "", to)
-				if msg != "" {
-					opError(w, msg)
-					return
-				}
-				remaining = rem
+	// Set the file node's parent to the target folder node id (or Root when "to"
+	// is empty). One event; the derived path follows.
+	remaining := 1 // default (already a node / not from Unindexed): no All-Files bounce
+	if tree, ok := d.loadDriveTree(ctx, sess); ok {
+		if id, node, found := driveNodeBySha(tree, sha); found {
+			node.Parent = drive.Root
+			if to != "" {
+				node.Parent = to // the target folder's drive node id
 			}
-		}
-		d.invalidateCacheFor(sess.Pubkey)
-		redirectHelm(w, landAfterUnindexed(r, remaining))
-		return
-	}
-
-	folderList, _, _ := d.cachedView(ctx, sess)
-
-	// Carry the file's existing display name to the destination.
-	name := folders.BuildNameMap(folderList)[sha]
-
-	// Add to the target folder (unless "to" is empty: a plain remove-from-source).
-	if to != "" {
-		target := folderByID(folderList, to)
-		if target == nil {
-			opError(w, "That folder no longer exists.")
-			return
-		}
-		if !target.HasFile(sha) {
-			ev, ok := target.EditEvent(func(tags *nostr.Tags) { folders.AddMember(tags, sha, name) })
-			if !ok {
-				opError(w, "Couldn't edit that folder, its source event is missing. Try reloading.")
-				return
-			}
-			if err := d.publish(ctx, sess, ev); err != nil {
+			if err := d.putNode(ctx, sess, id, node); err != nil {
 				opError(w, "Move failed: "+err.Error())
 				return
 			}
-		}
-	}
-
-	// Remove from the source folder when the move started inside one that isn't
-	// the target.
-	if from != "" {
-		if src := folderByPath(folderList, from); src != nil && src.Identifier != to && src.HasFile(sha) {
-			ev, ok := src.EditEvent(func(tags *nostr.Tags) { folders.RemoveMember(tags, sha) })
-			if !ok {
-				opError(w, "Moved into the folder, but its old folder's source event is missing.")
+		} else {
+			// No node yet: this is an unindexed blob. Adopt it straight into the
+			// target folder (adopt-then-act), refusing private ciphertext.
+			rem, msg := d.adoptUnindexedInto(ctx, sess, sha, "", to)
+			if msg != "" {
+				opError(w, msg)
 				return
 			}
-			if err := d.publish(ctx, sess, ev); err != nil {
-				opError(w, "Moved into the folder, but couldn't remove it from the old one: "+err.Error())
-				return
-			}
+			remaining = rem
 		}
 	}
-
-	redirectHelm(w, backOf(r))
+	d.invalidateCacheFor(sess.Pubkey)
+	redirectHelm(w, landAfterUnindexed(r, remaining))
 }
 
 func folderByPath(fs []folders.Folder, path string) *folders.Folder {
