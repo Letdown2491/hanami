@@ -9,7 +9,7 @@ const migrateModalHTML = `
 <a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
 <div class="modal-card modal-sm" role="dialog" aria-modal="true"{{if .Status.Running}} h-get="/migrate-private" h-trigger="every 2s" h-target="#modal" h-swap="inner"{{end}}>
   <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
-  <h2 class="modal-title">Import from Bloom</h2>
+  <h2 class="modal-title">{{if and (eq .Status.Op "reset") .Status.Running}}Reset drive{{else}}Import from Bloom{{end}}</h2>
 
   {{if .Locked}}
     <div class="modal-note">Some of your files are in a passphrase-locked private list. Enter your passphrase to include them, folders and public files can import without it.</div>
@@ -41,7 +41,7 @@ const migrateModalHTML = `
     {{else}}
       {{if .Status.Done}}
       <div class="dura-grid">
-        <div class="dura-row"><span class="hdot" style="background:var(--good)"></span><b>{{.Status.Migrated}}</b> item{{if ne .Status.Migrated 1}}s{{end}} imported</div>
+        <div class="dura-row"><span class="hdot" style="background:var(--good)"></span>{{if eq .Status.Op "reset"}}Drive reset, <b>{{.Status.Migrated}}</b> node{{if ne .Status.Migrated 1}}s{{end}} removed{{else}}<b>{{.Status.Migrated}}</b> item{{if ne .Status.Migrated 1}}s{{end}} imported{{end}}</div>
       </div>
       {{end}}
       {{if .Pending}}
