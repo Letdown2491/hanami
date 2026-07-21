@@ -1,9 +1,9 @@
 # hanami Encrypted Drive (spec)
 
-Status: implemented in 0.8.0 (gated behind `drive_enabled` while it is hardened;
-becomes the default in a later release). This is a one-way migration, so the schema
-here is final. See also the Durability section below (the local event vault added
-after the first cut).
+Status: implemented in 0.8.0 (behind `drive_enabled`); the default storage model as of
+0.9.0, when the gate was removed and a fresh instance auto-initializes an empty drive.
+This is a one-way migration, so the schema here is final. See also the Durability
+section below (the local event vault added after the first cut).
 
 A hanami drive is a private, encrypted file system: blobs live on Blossom, and a
 single encrypted index of nodes (files and folders) lives on Nostr relays. It

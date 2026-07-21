@@ -9,6 +9,14 @@ All notable changes to hanami are documented here. The format is based on
 0.9.0 in progress: hanami's first public release, focused on hardening, distribution,
 and readiness rather than new features. See docs/plan-0.9.0.md.
 
+### Changed
+- **The encrypted drive is now the default.** The `drive_enabled` config flag and the
+  "experimental" tag are gone. A fresh instance auto-initializes an empty drive on
+  first load, so new operators start on the drive with nothing to configure. An
+  instance with a pre-drive (Bloom-format) library stays on the legacy view until you
+  run the one-time, non-destructive Bloom import, which now surfaces only when there
+  is legacy data to bring in.
+
 ### Fixed
 - **Signer connection banner.** When your Nostr signer (a NIP-07 browser extension)
   is not yet connected, notably right after the server restarts, the library now

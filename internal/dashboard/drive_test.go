@@ -85,20 +85,20 @@ func TestDriveReadGuards(t *testing.T) {
 	}
 }
 
-// The config gate keeps the drive inactive even when a drive key is cached, so an
-// instance with drive_enabled off (the default) can never enter the drive-defined
-// view. testDash builds a Config with DriveEnabled defaulting false.
-func TestDriveGateOff(t *testing.T) {
+// The encrypted drive is the default model: a cached drive key alone makes the drive
+// active, there is no longer a config gate. driveActive assembles the tree from the
+// key; with no relay pool it is empty but still active.
+func TestDriveActiveWithKey(t *testing.T) {
 	d, _ := testDash(t, session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil }))
 	sk := nostr.GeneratePrivateKey()
 	ls, _ := signer.NewLocal(sk)
 	sess := &session.Session{Pubkey: ls.PublicKey(), Signer: ls}
 	var dk [32]byte
 	dk[0] = 1
-	d.driveKeys[sess.Pubkey] = dk // even with a cached key...
+	d.driveKeys[sess.Pubkey] = dk
 
-	if _, ok := d.driveActive(context.Background(), sess); ok {
-		t.Error("drive must be inactive when drive_enabled is off (the default)")
+	if _, ok := d.driveActive(context.Background(), sess); !ok {
+		t.Error("drive must be active once a drive key exists (drive is the default model)")
 	}
 }
 

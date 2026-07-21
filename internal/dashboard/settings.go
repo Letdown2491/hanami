@@ -122,7 +122,7 @@ type settingsData struct {
 	Members      []string
 	AdminMembers []memberRow // full whitelist for the owner-only Members pane
 	PublicReads  bool
-	DriveEnabled bool // experimental encrypted drive: gates the Storage import row
+	ShowMigrate  bool // show the Bloom Migration row: an un-migrated operator, or a populated drive (for Reset / re-import)
 	MemberCount  int
 
 	// Sharing
@@ -309,6 +309,7 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 	if themeChoice == "" {
 		themeChoice = "auto"
 	}
+	showMigrate := d.migrateVisible(r.Context(), sess)
 	pane := r.URL.Query().Get("p")
 	switch pane {
 	case "appearance", "uploads", "storage", "servers", "sharing", "relays", "about":
@@ -318,8 +319,8 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 			pane = "appearance" // members + peers admin is owner-only
 		}
 	case "migrate":
-		if !d.cfg.DriveEnabled || !sess.CanUpload() {
-			pane = "appearance" // the Bloom migration surfaces only with the drive gate on, for members who can write
+		if !showMigrate {
+			pane = "appearance" // Bloom Migration surfaces only for an un-migrated or populated drive
 		}
 	default:
 		pane = "appearance"
@@ -349,7 +350,7 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 		Members:      members,
 		AdminMembers: adminMembers,
 		PublicReads:  d.cfg.AllowPublicReadsNow(),
-		DriveEnabled: d.cfg.DriveEnabled,
+		ShowMigrate:  showMigrate,
 		MemberCount:  d.cfg.MemberCount(),
 
 		SharingEnabled: d.sharingOn(),

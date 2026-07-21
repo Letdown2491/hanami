@@ -40,9 +40,9 @@ func (s migrateStatus) Pct() int {
 }
 
 // StartMigrate launches the background migration (single flight). Returns false
-// if the drive is disabled, one is already running, or the session can't sign.
+// if one is already running or the session can't sign.
 func (d *Dashboard) StartMigrate(sess *session.Session) bool {
-	if sess == nil || sess.Signer == nil || !d.cfg.DriveEnabled {
+	if sess == nil || sess.Signer == nil {
 		return false
 	}
 	d.migrateMu.Lock()
@@ -123,9 +123,9 @@ func (d *Dashboard) runMigrate(ctx context.Context, sess *session.Session) {
 // StartReset launches a background drive wipe (single flight): it tombstones every
 // drive node so a re-migration starts from a clean slate, keeping the drive key (so no
 // re-unlock) and never touching the legacy Bloom events or the blobs. Returns false if
-// the drive is off, something is already running, or the session can't sign.
+// something is already running or the session can't sign.
 func (d *Dashboard) StartReset(sess *session.Session) bool {
-	if sess == nil || sess.Signer == nil || !d.cfg.DriveEnabled {
+	if sess == nil || sess.Signer == nil {
 		return false
 	}
 	d.migrateMu.Lock()

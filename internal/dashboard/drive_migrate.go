@@ -248,10 +248,24 @@ func (d *Dashboard) legacyModel(ctx context.Context, sess *session.Session) ([]f
 // drivePending counts the drive nodes the migration would still publish: legacy
 // folders not yet in the drive plus files not yet in it (by blob hash). The modal
 // uses it to show whether there's anything to import (a dry run of migrateToDrive).
-func (d *Dashboard) drivePending(ctx context.Context, sess *session.Session) (int, string) {
-	if !d.cfg.DriveEnabled {
-		return 0, ""
+// migrateVisible reports whether the Bloom Migration row should surface for this
+// session. It shows for a writer who is either not yet on the drive (an un-migrated
+// operator with legacy data to import, or a fresh operator in the brief window before
+// auto-init) or already has drive content (so Reset / re-import stays reachable). A
+// fresh operator on an empty, auto-initialized drive sees nothing: there is nothing to
+// import and nothing to reset.
+func (d *Dashboard) migrateVisible(ctx context.Context, sess *session.Session) bool {
+	if sess == nil || !sess.CanUpload() {
+		return false
 	}
+	if !d.hasDrive(ctx, sess) {
+		return true
+	}
+	tree, ok := d.loadDriveTree(ctx, sess)
+	return ok && len(tree.Nodes()) > 0
+}
+
+func (d *Dashboard) drivePending(ctx context.Context, sess *session.Session) (int, string) {
 	fs, pl, pubItems, pubMeta, _ := d.legacyModel(ctx, sess)
 	if pl.Locked {
 		return 0, errLockedList.Error() // block: private files would be silently dropped

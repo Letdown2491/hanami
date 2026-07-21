@@ -172,7 +172,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
       <a class="sb-item {{if eq .Pane "sharing"}}on{{end}}" href="/settings?p=sharing"><span class="gi">` + icSharing + `</span>Sharing</a>
       {{if .IsAdmin}}<a class="sb-item {{if eq .Pane "members"}}on{{end}}" href="/settings?p=members"><span class="gi">` + icMembers + `</span>Members</a>{{end}}
       {{if .IsAdmin}}<a class="sb-item {{if eq .Pane "peers"}}on{{end}}" href="/settings?p=peers"><span class="gi">` + icPeers + `</span>Peers</a>{{end}}
-      {{if and .DriveEnabled .CanWrite}}<a class="sb-item {{if eq .Pane "migrate"}}on{{end}}" href="/settings?p=migrate"><span class="gi">` + icMigrate + `</span>Bloom Migration</a>{{end}}
+      {{if .ShowMigrate}}<a class="sb-item {{if eq .Pane "migrate"}}on{{end}}" href="/settings?p=migrate"><span class="gi">` + icMigrate + `</span>Bloom Migration</a>{{end}}
       <a class="sb-item {{if eq .Pane "about"}}on{{end}}" href="/settings?p=about"><span class="gi">` + icAbout + `</span>About</a>
     </aside>
 
@@ -372,7 +372,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
         <h2 class="pane-title">Bloom Migration</h2>
         <div class="pane-sub">Bring a library made with Bloom into hanami's new encrypted drive.</div>
         <div class="scard">
-          <div class="scard-h">Encrypted drive <span class="aside">experimental</span></div>
+          <div class="scard-h">Encrypted drive</div>
           <div class="srow"><div class="srow-main"><div class="srow-label">Import into the encrypted drive</div><div class="srow-desc">Import your Bloom library, folders, files, and structure, into hanami's encrypted drive, so your folder names and layout live encrypted on your relays instead of as public events. One-way and non-destructive: imported items no longer sync back to Bloom, but your Bloom originals are left untouched.</div></div><div class="srow-ctl"><button class="sbtn" type="button" h-get="/migrate-private" h-target="#modal" h-swap="inner">Import…</button></div></div>
         </div>
 

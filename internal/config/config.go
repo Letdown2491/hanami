@@ -36,7 +36,6 @@ type Config struct {
 	MaxConcurrentUploads    int      `toml:"max_concurrent_uploads"`     // cap on simultaneous in-flight blob ingestions; peak memory is roughly this times max_blob_size, so tune down on small hosts; 0 = default
 	RestrictServersToPublic bool     `toml:"restrict_servers_to_public"` // public instances: reject member server URLs that point at loopback/LAN/CGNAT (SSRF hardening); false (default) suits a self-hosted LAN/Tailscale setup
 	PeerQuota               int64    `toml:"peer_quota"`                 // global default cap (bytes) on how much an authorized peer may back up here; 0 = unlimited. A per-peer quota overrides it.
-	DriveEnabled            bool     `toml:"drive_enabled"`              // EXPERIMENTAL, off by default: enable the encrypted drive (kind:30630) read path + import. Until it's complete + verified, leaving it false keeps the instance on the stable legacy storage. Do not enable on a relied-upon instance.
 
 	Peers []peers.Peer `toml:"peers"` // federation peers ([[peers]]); config-seeded, out of kind:10063 — see internal/peers
 

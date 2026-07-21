@@ -399,26 +399,21 @@ func (d *Dashboard) deleteNode(ctx context.Context, sess *session.Session, id st
 	return nil
 }
 
-// hasDrive reports whether mutations should write drive nodes: the gate is on AND
-// a drive key exists. It matches driveActive's condition (a drive exists iff its
-// key does) but is lighter, no full node fetch, so mutation handlers can cheaply
-// choose the drive vs legacy write path and stay consistent with the rendered view.
+// hasDrive reports whether mutations should write drive nodes: a drive key exists.
+// It matches driveActive's condition (a drive exists iff its key does) but is
+// lighter, no full node fetch, so mutation handlers can cheaply choose the drive vs
+// legacy write path and stay consistent with the rendered view.
 func (d *Dashboard) hasDrive(ctx context.Context, sess *session.Session) bool {
-	if !d.cfg.DriveEnabled {
-		return false
-	}
 	_, ok := d.loadDriveKey(ctx, sess)
 	return ok
 }
 
-// driveActive reports whether the drive-defined view should be used: the config
-// gate (drive_enabled) must be on AND a drive must exist for this session. The gate
-// keeps the incomplete drive path unreachable on a stable instance, so migrating
-// or an accidental drive event can't switch the view into the half-built state.
+// driveActive reports whether the drive-defined view should be used: a drive must
+// exist for this session (a drive exists iff its key does). The encrypted drive is
+// the default storage model; a session with no drive key yet is either a fresh
+// operator (auto-initialized in doHydrate) or an un-migrated one still on the legacy
+// view until they import.
 func (d *Dashboard) driveActive(ctx context.Context, sess *session.Session) (*drive.Tree, bool) {
-	if !d.cfg.DriveEnabled {
-		return nil, false
-	}
 	// Never flip the view to the drive while a migration is running: the drive key
 	// is minted at the first published node, so the tree is partial mid-migration,
 	// and a partial view would render not-yet-migrated private ciphertext into the

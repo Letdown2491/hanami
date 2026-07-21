@@ -428,27 +428,38 @@ func (d *Dashboard) doHydrate(sess *session.Session) hydrateView {
 	// paint; capture that so we don't cache the incomplete view.
 	signerReady := d.signerReady(sess)
 	lib := library.Load(ctx, d.store, d.libraryServers(sess), sess.Pubkey, sess.Signer)
-	// Model 2: when a drive exists, the library is defined by the drive index, folders
-	// and private files come from the drive tree (via driveModel), and /list is
-	// filtered to drive-known blobs (the rest are unindexed). With no drive yet, fall
-	// back to the legacy folder/private hydrate so nothing changes pre-migration.
+	// The encrypted drive is the default storage model: when a drive exists, the
+	// library is defined by the drive index, folders and private files come from the
+	// drive tree (via driveModel), and /list is filtered to drive-known blobs (the rest
+	// are unindexed). With no drive yet, load the legacy folder/private hydrate, then
+	// decide: a genuinely fresh operator (no legacy folders or private files to migrate)
+	// gets an empty drive auto-initialized so they start on the drive; an operator WITH
+	// legacy data stays on the legacy view until they explicitly migrate, since
+	// auto-minting would hide their legacy files behind an empty drive.
 	var fs []folders.Folder
 	var pl privatelist.PrivateList
 	var pubMeta map[string]privatelist.FileMeta
-	// The drive is gated behind config (drive_enabled, off by default) while its
-	// write path + migration hardening are incomplete: with the gate off the view
-	// is always legacy, so the half-built drive-defined state is unreachable.
 	var unindexed []library.Item
-	if tree, ok := d.driveActive(ctx, sess); ok {
+	tree, ok := d.driveActive(ctx, sess)
+	if !ok {
+		fs, pl = d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt, sess.PassKey)
+		pubMeta = d.fetchPublicMeta(ctx, sess.Relays, sess.Pubkey)
+		if signerReady && sess.CanUpload() && len(fs) == 0 && len(pl.Entries) == 0 {
+			// Fresh operator: initialize an empty drive. ensureDriveKey respects the
+			// backup-peer guard, so a peered setup can't fork its key; on failure we
+			// simply stay on the (empty) legacy view and retry on the next hydrate.
+			if _, err := d.ensureDriveKey(ctx, sess); err == nil {
+				tree, ok = d.driveActive(ctx, sess)
+			}
+		}
+	}
+	if ok {
 		fs, pl, pubMeta = driveModel(tree) // pubMeta keys = the drive's public hashes
 		public := make(map[string]bool, len(pubMeta))
 		for h := range pubMeta {
 			public[h] = true
 		}
 		lib, unindexed = keepDriveBlobs(lib, pl, public)
-	} else {
-		fs, pl = d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt, sess.PassKey)
-		pubMeta = d.fetchPublicMeta(ctx, sess.Relays, sess.Pubkey)
 	}
 	serverCounts := d.computeServerCounts(sess.Pubkey, lib, pl)
 
