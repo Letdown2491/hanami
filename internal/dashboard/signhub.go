@@ -5,11 +5,32 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 
 	"hanami/internal/browsersign"
 	"hanami/internal/session"
 )
+
+// SignerStatus is polled by the reconnect banner while a NIP-07 signer's bridge is
+// down. Once the bridge is back (always, for a non-browser signer) it redirects the
+// view to reload so the drive/private files appear; otherwise it re-renders the banner
+// so the poll continues in place.
+func (d *Dashboard) SignerStatus(w http.ResponseWriter, r *http.Request) {
+	sess, ok := d.requireSession(w, r)
+	if !ok {
+		return
+	}
+	back := backOf(r)
+	if d.signerReady(sess) {
+		redirectHelm(w, back) // signer connected: reload the view so the drive unlocks
+		return
+	}
+	w.Header().Set("content-type", "text/html; charset=utf-8")
+	_ = d.library.ExecuteTemplate(w, "signer-banner", struct{ ReconnectPollHref string }{
+		ReconnectPollHref: "/app/signer-status?back=" + url.QueryEscape(back),
+	})
+}
 
 // signPollWait is how long a poll request blocks before returning empty so the
 // browser re-polls (keeps the long-poll connection fresh).

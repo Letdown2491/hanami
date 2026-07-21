@@ -33,7 +33,6 @@ var libraryHTML = htmlHead(styleCSS+finderCSS) + wallpaperStyleBlock + `
 <div class="finder" h-boost>
   <input type="checkbox" id="nav-open" class="nav-toggle" hidden aria-hidden="true">
   <label for="nav-open" class="nav-scrim" aria-hidden="true"></label>
-  {{if .UnlockHref}}<a href="{{.UnlockHref}}" h-trigger="load" aria-hidden="true" tabindex="-1" style="display:none">unlock</a>{{end}}
   <div class="toolbar">
     <label for="nav-open" class="hamburger" title="Menu" aria-label="Open navigation">{{icoMenu}}</label>
     <a class="brand" href="/" title="hanami" aria-label="hanami, home">` + brandSVG + `</a>
@@ -88,6 +87,7 @@ var libraryHTML = htmlHead(styleCSS+finderCSS) + wallpaperStyleBlock + `
     <aside class="sidebar" id="sidebar">{{template "sidebar-inner" .}}</aside>
 
     <main class="main">
+      {{if .SignerReconnecting}}{{template "signer-banner" .}}{{end}}
       {{if .SharedActive}}{{template "shares-pane" .}}{{else}}
       {{if .Locked}}
       <form class="unlockbar" method="post" action="/app/unlock" h-boost="false">
@@ -205,4 +205,10 @@ var libraryHTML = htmlHead(styleCSS+finderCSS) + wallpaperStyleBlock + `
 // (seal line) and the durability modal (headline), which are separate template
 // sets, so each can render it. Works for durabilitySummary and scrubStatus alike
 // (both expose .Healthy/.AtRisk/.Critical/.Missing).
+// signerBannerDefine: shown (and re-rendered by SignerStatus) while a NIP-07 browser
+// signer's bridge is down. It self-polls every 2s; SignerStatus returns this again
+// while still disconnected, or an H-Redirect that reloads the view once the signer is
+// back (so the drive appears without a manual reload).
+const signerBannerDefine = `{{define "signer-banner"}}<div id="signerbanner" class="signer-banner" h-get="{{.ReconnectPollHref}}" h-trigger="every 2s" h-target="#signerbanner" h-swap="outer" role="status" aria-live="polite"><span class="spin"></span><span class="sb-msg">Connecting to your Nostr signer… your drive unlocks once it is ready.</span></div>{{end}}`
+
 const duraMeterDefine = `{{define "dura-meter"}}<span class="dura-meter" aria-hidden="true">{{if .Healthy}}<i class="seg ok" style="flex:{{.Healthy}}"></i>{{end}}{{if .AtRisk}}<i class="seg risk" style="flex:{{.AtRisk}}"></i>{{end}}{{if .Critical}}<i class="seg crit" style="flex:{{.Critical}}"></i>{{end}}{{if .Missing}}<i class="seg crit" style="flex:{{.Missing}}"></i>{{end}}</span>{{end}}`

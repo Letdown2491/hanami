@@ -210,7 +210,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		pool:                 pool,
 		ingest:               newIngestLimiter(cfg.MaxConcurrentUploads),
 		signIn:               template.Must(template.New("signin").Parse(signInHTML)),
-		library:              template.Must(template.New("library").Funcs(iconFuncs).Parse(libraryHTML + duraMeterDefine + sharesPaneDefine)),
+		library:              template.Must(template.New("library").Funcs(iconFuncs).Parse(libraryHTML + duraMeterDefine + sharesPaneDefine + signerBannerDefine)),
 		settings:             template.Must(template.New("settings").Funcs(iconFuncs).Funcs(settingsFuncs).Parse(settingsHTML)),
 		transferModal:        template.Must(template.New("transfer").Parse(transferModalHTML)),
 		viewModal:            template.Must(template.New("view").Parse(viewModalHTML)),
@@ -779,65 +779,66 @@ type fileItem struct {
 }
 
 type libraryData struct {
-	AcctNpub        string
-	AcctNpubFull    string
-	CanUpload       bool
-	CanWrite        bool
-	BrowserSign     bool   // session signs via the NIP-07 browser bridge → run signer.js
-	UnlockHref      string // set when the private list needs a post-load re-fetch to decrypt
-	Back            string // current view URL, for the passphrase-unlock redirect
-	ListView        bool
-	IconsHref       string
-	ListHref        string
-	AllFilesHref    string
-	PrivateHref     string
-	PrivateActive   bool
-	SharedActive    bool       // the Shared (share-links) view is the active sidebar item
-	Shares          []shareRow // active share-link rows, rendered in the main pane when SharedActive
-	SharesPending   bool       // a shared recipient's profile is still resolving; poll /shares again
-	UnindexedHref   string     // the Unindexed view (drive-active only)
-	UnindexedActive bool
-	UnindexedCount  int // /list blobs with no drive node; row shown only when > 0
-	NewFolderHref   string
-	UploadHref      string
-	UploadTargets   []uploadOpt
-	Kinds           []navKind
-	Kind            string
-	Sort            string
-	SortLabel       string
-	Dir             string
-	SortOpts        []navSort
-	AscHref         string
-	DescHref        string
-	Health          durabilitySummary
-	VerifiedAgo     string // "3m ago" when a HEAD-verified scrub has run this session
-	SealPollHref    string // /seal-poll?since=… : the seal line's cheap change-check
-	AvatarVer       string // cache-busting token for /avatar ("0" when no picture)
-	ProfileName     string // display name from kind:0, for the account menu
-	Theme           string
-	WallpaperSha    string // desktop image behind the window ("" = none)
-	DurabilityHref  string // /durability + current view scope, so the panel opens scoped
-	AtRoot          bool
-	Query           string
-	Path            string
-	Server          string
-	Crumbs          []crumb
-	Folders         []navFolder
-	Servers         []navServer
-	Peers           []navPeer       // private backup peers (out of kind:10063); own sidebar section, backup status not browse
-	PeersPollHref   string          // /peers-poll?v=… : live backup-status refresh for the Peers section
-	Collapsed       map[string]bool // sidebar section keys the user has folded (folders|kinds|servers|peers)
-	PinnedHref      string          // the Pinned view (favorites), a Library-zone nav item
-	PinnedActive    bool
-	PinnedCount     int
-	Items           []fileItem
-	FileCount       int
-	PrivateCount    int
-	TotalBytes      string
-	Locked          bool
-	UnlockError     bool
-	MoreHref        string // infinite-scroll sentinel target ("" = no more)
-	ClearHref       string // re-render page 1 to clear the bulk selection
+	AcctNpub           string
+	AcctNpubFull       string
+	CanUpload          bool
+	CanWrite           bool
+	BrowserSign        bool   // session signs via the NIP-07 browser bridge → run signer.js
+	SignerReconnecting bool   // browser signer bridge is down (e.g. after a restart): show the reconnect banner instead of the degraded/passphrase view
+	ReconnectPollHref  string // the banner self-polls this until the signer is back, then reloads the view
+	Back               string // current view URL, for the passphrase-unlock redirect
+	ListView           bool
+	IconsHref          string
+	ListHref           string
+	AllFilesHref       string
+	PrivateHref        string
+	PrivateActive      bool
+	SharedActive       bool       // the Shared (share-links) view is the active sidebar item
+	Shares             []shareRow // active share-link rows, rendered in the main pane when SharedActive
+	SharesPending      bool       // a shared recipient's profile is still resolving; poll /shares again
+	UnindexedHref      string     // the Unindexed view (drive-active only)
+	UnindexedActive    bool
+	UnindexedCount     int // /list blobs with no drive node; row shown only when > 0
+	NewFolderHref      string
+	UploadHref         string
+	UploadTargets      []uploadOpt
+	Kinds              []navKind
+	Kind               string
+	Sort               string
+	SortLabel          string
+	Dir                string
+	SortOpts           []navSort
+	AscHref            string
+	DescHref           string
+	Health             durabilitySummary
+	VerifiedAgo        string // "3m ago" when a HEAD-verified scrub has run this session
+	SealPollHref       string // /seal-poll?since=… : the seal line's cheap change-check
+	AvatarVer          string // cache-busting token for /avatar ("0" when no picture)
+	ProfileName        string // display name from kind:0, for the account menu
+	Theme              string
+	WallpaperSha       string // desktop image behind the window ("" = none)
+	DurabilityHref     string // /durability + current view scope, so the panel opens scoped
+	AtRoot             bool
+	Query              string
+	Path               string
+	Server             string
+	Crumbs             []crumb
+	Folders            []navFolder
+	Servers            []navServer
+	Peers              []navPeer       // private backup peers (out of kind:10063); own sidebar section, backup status not browse
+	PeersPollHref      string          // /peers-poll?v=… : live backup-status refresh for the Peers section
+	Collapsed          map[string]bool // sidebar section keys the user has folded (folders|kinds|servers|peers)
+	PinnedHref         string          // the Pinned view (favorites), a Library-zone nav item
+	PinnedActive       bool
+	PinnedCount        int
+	Items              []fileItem
+	FileCount          int
+	PrivateCount       int
+	TotalBytes         string
+	Locked             bool
+	UnlockError        bool
+	MoreHref           string // infinite-scroll sentinel target ("" = no more)
+	ClearHref          string // re-render page 1 to clear the bulk selection
 }
 
 // buildCrumbs turns a folder path into breadcrumb links (Home / a / b),
@@ -1511,12 +1512,12 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	nameBySha := d.nameMap(r.Context(), sess, folderList)
 	typeBySha := d.typeMap(r.Context(), sess) // kind:30065 type, a fallback when /list carries none
 
-	unlockHref := ""
-	if usesBrowserSigner(sess) && !signerReady && r.URL.Query().Get("unlock") == "" {
-		q := r.URL.Query()
-		q.Set("unlock", "1")
-		unlockHref = r.URL.Path + "?" + q.Encode()
-	}
+	// A NIP-07 browser signer's bridge is down (notably right after a service restart):
+	// the DK can't decrypt, so the drive and private files are unavailable and the view
+	// would otherwise fall back to the legacy/passphrase screen (reads as "my data is
+	// gone"). Instead show a reconnect banner that self-polls until the signer is back,
+	// then reloads the real view.
+	signerReconnecting := usesBrowserSigner(sess) && !signerReady
 
 	// The Shared view reuses this whole shell but renders the share list in the main
 	// pane, not the file grid, so the entire grid pipeline (livePlacement, scopeItems,
@@ -1983,59 +1984,64 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		sharesPending = d.recipientsPending(sess.Pubkey)
 		crumbs = []crumb{{Label: "Home", Href: "/"}, {Label: "Shared links", Here: true}}
 	}
+	reconnectPollHref := ""
+	if signerReconnecting {
+		reconnectPollHref = "/app/signer-status?back=" + url.QueryEscape(backURI)
+	}
 	data := libraryData{
-		AcctNpub:        shortNpub(npub),
-		AcctNpubFull:    npub,
-		CanUpload:       sess.CanUpload(),
-		CanWrite:        sess.CanUpload() || d.cfg.IsMember(sess.Pubkey),
-		BrowserSign:     usesBrowserSigner(sess),
-		UnlockHref:      unlockHref,
-		Back:            backURI,
-		ListView:        view == "list",
-		IconsHref:       viewToggleHref("icons", path, server, query, kind),
-		ListHref:        viewToggleHref("list", path, server, query, kind),
-		AllFilesHref:    viewHref(view, "", "", "", ""),
-		PrivateHref:     viewHref(view, "", "", "", privateKind),
-		PrivateActive:   privateView,
-		PinnedHref:      viewHref(view, "", "", "", pinnedKind),
-		PinnedActive:    pinnedView,
-		PinnedCount:     pinnedLive,
-		SharedActive:    sharedView,
-		Shares:          shareRows,
-		SharesPending:   sharesPending,
-		UnindexedHref:   viewHref(view, "", "", "", unindexedKind),
-		UnindexedActive: unindexedView,
-		UnindexedCount:  len(d.unindexedOf(r.Context(), sess)),
-		NewFolderHref:   opHref("/folder/new", "", path, backURI),
-		UploadHref:      "/upload-modal?" + url.Values{"path": {path}, "back": {backURI}}.Encode(),
-		UploadTargets:   uploadOptsFor(d, sess, r),
-		Kinds:           navKinds,
-		Kind:            kind,
-		Sort:            sortBy,
-		SortLabel:       sortLabel(sortBy),
-		Dir:             dir,
-		SortOpts:        sortOpts,
-		AscHref:         ascHref,
-		DescHref:        descHref,
-		Health:          viewHealthSummary,
-		VerifiedAgo:     verifiedAgo,
-		SealPollHref:    sealPoll,
-		AvatarVer:       avatarVer,
-		ProfileName:     prof.Name,
-		Theme:           themeAttr(r),
-		WallpaperSha:    prefs.Wallpaper,
-		DurabilityHref:  durabilityHref(r),
-		AtRoot:          atRoot,
-		Query:           query,
-		Path:            path,
-		Server:          server,
-		Crumbs:          crumbs,
-		Folders:         navFolders,
-		Servers:         navServers,
-		Collapsed:       readSidebarCollapsed(r),
-		Peers:           navPeersList,
-		PeersPollHref:   peersPollHref,
-		Items:           items,
+		AcctNpub:           shortNpub(npub),
+		AcctNpubFull:       npub,
+		CanUpload:          sess.CanUpload(),
+		CanWrite:           sess.CanUpload() || d.cfg.IsMember(sess.Pubkey),
+		BrowserSign:        usesBrowserSigner(sess),
+		SignerReconnecting: signerReconnecting,
+		ReconnectPollHref:  reconnectPollHref,
+		Back:               backURI,
+		ListView:           view == "list",
+		IconsHref:          viewToggleHref("icons", path, server, query, kind),
+		ListHref:           viewToggleHref("list", path, server, query, kind),
+		AllFilesHref:       viewHref(view, "", "", "", ""),
+		PrivateHref:        viewHref(view, "", "", "", privateKind),
+		PrivateActive:      privateView,
+		PinnedHref:         viewHref(view, "", "", "", pinnedKind),
+		PinnedActive:       pinnedView,
+		PinnedCount:        pinnedLive,
+		SharedActive:       sharedView,
+		Shares:             shareRows,
+		SharesPending:      sharesPending,
+		UnindexedHref:      viewHref(view, "", "", "", unindexedKind),
+		UnindexedActive:    unindexedView,
+		UnindexedCount:     len(d.unindexedOf(r.Context(), sess)),
+		NewFolderHref:      opHref("/folder/new", "", path, backURI),
+		UploadHref:         "/upload-modal?" + url.Values{"path": {path}, "back": {backURI}}.Encode(),
+		UploadTargets:      uploadOptsFor(d, sess, r),
+		Kinds:              navKinds,
+		Kind:               kind,
+		Sort:               sortBy,
+		SortLabel:          sortLabel(sortBy),
+		Dir:                dir,
+		SortOpts:           sortOpts,
+		AscHref:            ascHref,
+		DescHref:           descHref,
+		Health:             viewHealthSummary,
+		VerifiedAgo:        verifiedAgo,
+		SealPollHref:       sealPoll,
+		AvatarVer:          avatarVer,
+		ProfileName:        prof.Name,
+		Theme:              themeAttr(r),
+		WallpaperSha:       prefs.Wallpaper,
+		DurabilityHref:     durabilityHref(r),
+		AtRoot:             atRoot,
+		Query:              query,
+		Path:               path,
+		Server:             server,
+		Crumbs:             crumbs,
+		Folders:            navFolders,
+		Servers:            navServers,
+		Collapsed:          readSidebarCollapsed(r),
+		Peers:              navPeersList,
+		PeersPollHref:      peersPollHref,
+		Items:              items,
 		// The built-in store's blob count (matches the "This server" sidebar row).
 		// NOTE: Stats() is the whole store across all members; when the members phase
 		// lands, source this (and TotalBytes) from a per-member count instead so a
@@ -2043,7 +2049,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		FileCount:    localCount,
 		PrivateCount: len(priv.Entries),
 		TotalBytes:   humanBytes(localBytes),
-		Locked:       priv.Locked,
+		Locked:       priv.Locked && !signerReconnecting, // reconnecting shows the banner, not a misleading passphrase prompt
 		UnlockError:  r.URL.Query().Get("unlock") == "fail",
 		MoreHref:     moreHref,
 		ClearHref:    clearHref,
@@ -2286,6 +2292,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/blob", d.authed(d.Blob))
 	mux.HandleFunc("/view", d.authed(d.View))
 	mux.HandleFunc("/download", d.authed(d.Download))
+	mux.HandleFunc("/app/signer-status", d.authed(d.SignerStatus))
 	mux.HandleFunc("/app/sign-poll", d.authed(d.SignPoll))
 	mux.HandleFunc("/app/sign-result", d.authed(d.SignResult))
 	blossom := d.blossomGuard(relay)

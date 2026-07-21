@@ -494,6 +494,9 @@ label.xfer-row:hover{background:var(--panel-2)}
 /* unlock (private list) */
 .unlockbar{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin:0 0 1.3rem;padding:.7rem .9rem;
   background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.signer-banner{display:flex;align-items:center;gap:.6rem;margin:0 0 1.2rem;padding:.65rem .9rem;border-radius:10px;
+  background:color-mix(in srgb,var(--accent) 10%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);
+  color:var(--text);font-size:.84rem;line-height:1.45}
 .unlockbar input{flex:1;min-width:150px;font:inherit;font-size:.88rem;padding:.4rem .7rem;border:1px solid var(--line);
   border-radius:7px;background:var(--bg);color:var(--text)}
 .unlockbar button{font:inherit;font-weight:600;padding:.4rem .9rem;border:1px solid var(--line);border-radius:7px;
