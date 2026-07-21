@@ -1,29 +1,14 @@
-// Package servernames stores per-user display names for Blossom servers as a
-// NIP-78 application-data event (kind 30078, d="hanami/server-names"). The server
-// URLs are already public in the user's kind:10063 list, so the names ride along
-// as plaintext ["server", url, name] tags (mirroring kind:10063) rather than
-// encrypted content: any client can read them, and there's no per-render decrypt
-// cost. Replaceable, so republishing after an edit cleanly supersedes the old map.
-//
-// It's the first slice of hanami's nostr-hosted app data; later prefs can take
-// their own d-tag under the same kind.
+// Package servernames provides the normalization and set helper for per-user Blossom
+// server display names. The names are stored ENCRYPTED via hanami's NIP-78 app-data
+// layer (kind:30078, d="hanami/server-names", NIP-44-to-self) — this package no longer
+// builds or parses the on-wire event (that lived in the abandoned plaintext design);
+// it only keeps the url->name map tidy. See internal/dashboard/appdata_servernames.go.
 package servernames
 
-import (
-	"sort"
-	"strings"
+import "strings"
 
-	"github.com/nbd-wtf/go-nostr"
-)
-
-const (
-	// Kind is NIP-78 arbitrary application data.
-	Kind = 30078
-	// Identifier is the d-tag scoping this event to hanami's server-name map.
-	Identifier = "hanami/server-names"
-	// maxName bounds a label so a hostile or fat-fingered value can't bloat the event.
-	maxName = 60
-)
+// maxName bounds a label so a hostile or fat-fingered value can't bloat the record.
+const maxName = 60
 
 // normURL trims whitespace and a trailing slash so names key on the same URL form
 // the kind:10063 server list uses.
@@ -35,48 +20,6 @@ func clip(s string) string {
 		s = strings.TrimSpace(s[:maxName])
 	}
 	return s
-}
-
-// Parse extracts the url->name map from a kind:30078 server-names event. nil-safe;
-// an absent event yields an empty (non-nil) map.
-func Parse(ev *nostr.Event) map[string]string {
-	out := map[string]string{}
-	if ev == nil {
-		return out
-	}
-	for _, t := range ev.Tags {
-		if len(t) >= 3 && t[0] == "server" {
-			if url, name := normURL(t[1]), clip(t[2]); url != "" && name != "" {
-				out[url] = name
-			}
-		}
-	}
-	return out
-}
-
-// Event builds the replaceable kind:30078 event from a url->name map. Entries with
-// an empty (or whitespace-only) name are dropped, so clearing a name reverts that
-// server to its hostname. Tags are sorted by (normalized) URL for a stable,
-// diffable event, and two keys that normalize to the same URL emit one tag.
-func Event(names map[string]string) nostr.Event {
-	type kv struct{ url, name string }
-	list := make([]kv, 0, len(names))
-	for u, n := range names {
-		if nu, cn := normURL(u), clip(n); nu != "" && cn != "" {
-			list = append(list, kv{nu, cn})
-		}
-	}
-	sort.Slice(list, func(i, j int) bool { return list[i].url < list[j].url })
-	tags := nostr.Tags{{"d", Identifier}}
-	last := ""
-	for i, e := range list {
-		if i > 0 && e.url == last {
-			continue // two source keys normalized to the same URL: one tag wins
-		}
-		last = e.url
-		tags = append(tags, nostr.Tag{"server", e.url, e.name})
-	}
-	return nostr.Event{Kind: Kind, Tags: tags}
 }
 
 // Set returns a copy of names with url set to name (empty name removes it). Keys

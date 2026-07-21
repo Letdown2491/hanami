@@ -238,15 +238,18 @@ func (d *Dashboard) MigrateMark(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	// Only mark when genuinely complete (nothing pending) and sync is on (the marker is
-	// app-data). Record the drive's node count for the marker.
+	// Only mark when genuinely complete AND readable: drivePending returns pending==0
+	// both for "nothing to import" and for "private list locked" (blocked != ""), so a
+	// locked list must NOT mark the migration done. Marker is app-data (sync on only).
 	if d.appdataSyncOn(r) {
-		if pending, _ := d.drivePending(ctx, sess); pending == 0 {
+		if pending, blocked := d.drivePending(ctx, sess); pending == 0 && blocked == "" {
 			count := 0
 			if tree, ok := d.loadDriveTree(ctx, sess); ok {
 				count = len(tree.Nodes())
 			}
-			_ = d.markMigrated(ctx, sess, count, time.Now())
+			d.migratedCache.writeSynced(w, r, func(migratedDoc) migratedDoc {
+				return migratedDoc{CompletedAt: time.Now().Unix(), ItemCount: count}
+			})
 		}
 	}
 	d.renderMigrate(w, r, sess)
@@ -267,7 +270,7 @@ func (d *Dashboard) renderMigrateWith(w http.ResponseWriter, r *http.Request, se
 		}
 	}
 	marked, markedWhen := false, ""
-	if doc, ok := d.migratedMarker(r, sess); ok {
+	if doc, ok := d.migratedMarker(r); ok {
 		marked = true
 		markedWhen = time.Unix(doc.CompletedAt, 0).Format("Jan 2, 2006")
 	}

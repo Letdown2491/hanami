@@ -170,23 +170,24 @@ func (d *Dashboard) SetLayout(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	p := d.effectivePrefs(r)
-	if v := r.PostFormValue("view"); v == "list" || v == "icons" {
-		p.View = v
-	}
-	if s := r.PostFormValue("sort"); validSort(s) {
-		p.Sort = s
-	}
-	if dir := r.PostFormValue("dir"); dir == "asc" || dir == "desc" {
-		p.Dir = dir
-	}
-	if v := r.PostFormValue("gthumb"); v == "0" || v == "1" {
-		p.GridThumbs = v == "1"
-	}
-	if v := r.PostFormValue("lthumb"); v == "0" || v == "1" {
-		p.ListThumbs = v == "1"
-	}
-	d.writePrefsSynced(w, r, p)
+	d.prefsCache.writeSynced(w, r, func(p uiPrefs) uiPrefs {
+		if v := r.PostFormValue("view"); v == "list" || v == "icons" {
+			p.View = v
+		}
+		if s := r.PostFormValue("sort"); validSort(s) {
+			p.Sort = s
+		}
+		if dir := r.PostFormValue("dir"); dir == "asc" || dir == "desc" {
+			p.Dir = dir
+		}
+		if v := r.PostFormValue("gthumb"); v == "0" || v == "1" {
+			p.GridThumbs = v == "1"
+		}
+		if v := r.PostFormValue("lthumb"); v == "0" || v == "1" {
+			p.ListThumbs = v == "1"
+		}
+		return p
+	})
 	http.Redirect(w, r, "/settings?p=appearance", http.StatusSeeOther)
 }
 
@@ -197,14 +198,15 @@ func (d *Dashboard) SetShareDefaults(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	p := d.effectivePrefs(r)
-	if v := r.PostFormValue("smode"); v == "anyone" || v == "npub" {
-		p.ShareMode = v
-	}
-	if v := r.PostFormValue("sexp"); validShareExpiry(v) {
-		p.ShareExp = v
-	}
-	d.writePrefsSynced(w, r, p)
+	d.prefsCache.writeSynced(w, r, func(p uiPrefs) uiPrefs {
+		if v := r.PostFormValue("smode"); v == "anyone" || v == "npub" {
+			p.ShareMode = v
+		}
+		if v := r.PostFormValue("sexp"); validShareExpiry(v) {
+			p.ShareExp = v
+		}
+		return p
+	})
 	http.Redirect(w, r, "/settings?p=sharing", http.StatusSeeOther)
 }
 
@@ -214,15 +216,16 @@ func (d *Dashboard) SetUploads(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	p := d.effectivePrefs(r)
-	if v := r.PostFormValue("strip"); v == "0" || v == "1" {
-		p.StripMeta = v == "1"
-	}
-	if v := r.PostFormValue("resize"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && (n == 0 || validResize(n)) {
-			p.ResizeMax = n
+	d.prefsCache.writeSynced(w, r, func(p uiPrefs) uiPrefs {
+		if v := r.PostFormValue("strip"); v == "0" || v == "1" {
+			p.StripMeta = v == "1"
 		}
-	}
-	d.writePrefsSynced(w, r, p)
+		if v := r.PostFormValue("resize"); v != "" {
+			if n, err := strconv.Atoi(v); err == nil && (n == 0 || validResize(n)) {
+				p.ResizeMax = n
+			}
+		}
+		return p
+	})
 	http.Redirect(w, r, "/settings?p=uploads", http.StatusSeeOther)
 }

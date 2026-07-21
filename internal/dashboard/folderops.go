@@ -127,10 +127,13 @@ func (d *Dashboard) RenameApply(w http.ResponseWriter, r *http.Request) {
 					opError(w, "Rename failed: "+err.Error())
 					return
 				}
+			} else {
+				// Unindexed blob: adopt it with the given name (adopt-then-act).
+				d.adoptBlob(ctx, sess, sha, name, drive.Root)
 			}
 		}
 		d.invalidateCacheFor(sess.Pubkey)
-		redirectHelm(w, backOf(r))
+		redirectHelm(w, d.afterUnindexedAction(ctx, sess, r))
 		return
 	}
 
@@ -208,14 +211,30 @@ type moveTarget struct {
 	Here  bool   // the file is already in this folder
 }
 
-// folderDepth is how deeply a folder path is nested (top-level = 0), used to
-// indent the move list into a tree.
-func folderDepth(path string) int {
-	path = strings.Trim(path, "/")
-	if path == "" {
-		return 0
+// folderRow is one folder in depth-first tree order with its nesting depth.
+type folderRow struct {
+	Folder folders.Folder
+	Depth  int
+}
+
+// folderTreeRows flattens the folder list into proper tree order: depth-first, each
+// parent immediately before its descendants, siblings sorted the way the sidebar sorts
+// them (folders.ChildFolders, by name). Nesting is derived from the real parent-child
+// structure via ChildFolders, NOT from the input order, so however the folders are
+// emitted (drive node-id order, legacy, a future source) the tree is always correct
+// and the pickers can't drift from the sidebar. Root (path "") is excluded — it's the
+// dedicated "All Files" row in each picker.
+func folderTreeRows(fs []folders.Folder) []folderRow {
+	var out []folderRow
+	var walk func(path string, depth int)
+	walk = func(path string, depth int) {
+		for _, c := range folders.ChildFolders(fs, path) {
+			out = append(out, folderRow{Folder: c, Depth: depth})
+			walk(c.Path, depth+1)
+		}
 	}
-	return strings.Count(path, "/")
+	walk("", 0)
+	return out
 }
 
 // moveTargets builds the folder-tree rows shared by the single-file and batch
@@ -224,15 +243,13 @@ func folderDepth(path string) int {
 // (single-file only; pass "" to skip).
 func moveTargets(fs []folders.Folder, sha string) []moveTarget {
 	var out []moveTarget
-	for _, f := range fs {
-		if f.Path == "" {
-			continue // root is the "All Files" row, not a target
-		}
+	for _, row := range folderTreeRows(fs) {
+		f := row.Folder
 		out = append(out, moveTarget{
 			ID:    f.Identifier,
 			Label: f.Name,
 			Count: len(f.SHAs),
-			PadPx: 9 + folderDepth(f.Path)*18,
+			PadPx: 9 + row.Depth*18,
 			Here:  sha != "" && f.HasFile(sha),
 		})
 	}
@@ -319,10 +336,14 @@ func (d *Dashboard) MoveApply(w http.ResponseWriter, r *http.Request) {
 					opError(w, "Move failed: "+err.Error())
 					return
 				}
+			} else {
+				// No node yet: this is an unindexed blob. Adopt it straight into the
+				// target folder (adopt-then-act; skips octet-stream / non-unindexed).
+				d.adoptBlob(ctx, sess, sha, "", to)
 			}
 		}
 		d.invalidateCacheFor(sess.Pubkey)
-		redirectHelm(w, backOf(r))
+		redirectHelm(w, d.afterUnindexedAction(ctx, sess, r))
 		return
 	}
 

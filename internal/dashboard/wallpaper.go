@@ -75,9 +75,7 @@ func (d *Dashboard) SetWallpaper(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad sha", http.StatusBadRequest)
 		return
 	}
-	p := d.effectivePrefs(r)
-	p.Wallpaper = sha
-	d.writePrefsSynced(w, r, p)
+	d.prefsCache.writeSynced(w, r, func(p uiPrefs) uiPrefs { p.Wallpaper = sha; return p })
 	wallpaperRedirect(w, r)
 }
 
@@ -90,9 +88,7 @@ func (d *Dashboard) ClearWallpaper(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "sign in", http.StatusUnauthorized)
 		return
 	}
-	p := d.effectivePrefs(r)
-	p.Wallpaper = ""
-	d.writePrefsSynced(w, r, p)
+	d.prefsCache.writeSynced(w, r, func(p uiPrefs) uiPrefs { p.Wallpaper = ""; return p })
 	wallpaperRedirect(w, r)
 }
 

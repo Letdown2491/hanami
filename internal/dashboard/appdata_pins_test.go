@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"hanami/internal/session"
 	"hanami/internal/signer"
@@ -18,7 +17,6 @@ func TestTogglePin(t *testing.T) {
 	var pins []pinRef
 	pins = togglePin(pins, "file", "aaa")
 	pins = togglePin(pins, "folder", "fold1")
-	// Newest-first: folder just added is on top.
 	if len(pins) != 2 || pins[0].Kind != "folder" || pins[0].ID != "fold1" {
 		t.Fatalf("expected folder on top, got %+v", pins)
 	}
@@ -31,7 +29,8 @@ func TestTogglePin(t *testing.T) {
 	}
 }
 
-// The pins cookie round-trips, and effectivePins serves it when sync is off.
+// The pins cookie round-trips; effectivePins serves it when off / cold, and the
+// hydrated synced list overrides it when on.
 func TestEffectivePinsCookieAndToggle(t *testing.T) {
 	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
 	d, _ := testDash(t, sessions)
@@ -60,9 +59,7 @@ func TestEffectivePinsCookieAndToggle(t *testing.T) {
 	}
 
 	// Sync on with a hydrated cache overrides the cookie.
-	d.mu.Lock()
-	d.appdataPins[ls.PublicKey()] = appdataPinsEntry{pins: []pinRef{{Kind: "file", ID: "zzz"}}, ok: true, at: time.Now()}
-	d.mu.Unlock()
+	d.pinsCache.set(ls.PublicKey(), []pinRef{{Kind: "file", ID: "zzz"}})
 	if got := d.effectivePins(bind()); len(got) != 1 || got[0].ID != "zzz" {
 		t.Errorf("synced pins should override the cookie, got %+v", got)
 	}

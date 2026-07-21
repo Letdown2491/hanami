@@ -1,11 +1,9 @@
 package dashboard
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 
-	"hanami/internal/appdata"
 	"hanami/internal/session"
 )
 
@@ -46,19 +44,10 @@ func writeServerNamesCookie(w http.ResponseWriter, names map[string]string) {
 	})
 }
 
-// fetchServerNames loads and decrypts the user's Blossom-server display names from
-// the encrypted hanami/server-names record. Guarded for a nil pool / relay-less or
-// signer-less session (empty map). Encrypted-only: a legacy plaintext event won't
-// decode and simply yields no names (the operator re-sets them once).
-func (d *Dashboard) fetchServerNames(ctx context.Context, sess *session.Session) map[string]string {
-	out := map[string]string{}
-	if d.pool == nil || sess == nil || len(sess.Relays) == 0 {
-		return out
-	}
-	_, dec := d.appdataCrypto(ctx, sess)
-	evs := d.fetchAppData(ctx, sess.Relays, sess.Pubkey, appdata.NSServerNames)
-	if ev := evs[appdata.NSServerNames]; ev != nil {
-		_ = appdata.Parse(ev, dec, &out)
-	}
-	return out
+// serverNamesOf resolves the Blossom-server display names to show: the encrypted
+// hanami/server-names when sync is on, the local cookie when off (and the instant
+// fallback while cold). Delegates to the shared appdata cache. sess is unused (the
+// cache reads the session from r) but kept so the ~10 call sites stay unchanged.
+func (d *Dashboard) serverNamesOf(r *http.Request, _ *session.Session) map[string]string {
+	return d.serverNamesCache.effective(r)
 }

@@ -8,7 +8,6 @@ import (
 
 	"github.com/nbd-wtf/go-nostr"
 
-	"hanami/internal/appdata"
 	"hanami/internal/peers"
 	"hanami/internal/servernames"
 )
@@ -120,30 +119,17 @@ func (d *Dashboard) EditServers(w http.ResponseWriter, r *http.Request) {
 // per-account: the names follow the npub, and the URLs stay authoritative in
 // kind:10063.
 func (d *Dashboard) EditServerName(w http.ResponseWriter, r *http.Request) {
-	sess := d.sessions.ForRequest(r)
-	if sess == nil {
+	if d.sessions.ForRequest(r) == nil {
 		http.Redirect(w, r, "/settings?p=servers", http.StatusSeeOther)
 		return
 	}
-	next := servernames.Set(d.serverNamesOf(r, sess), r.PostFormValue("url"), r.PostFormValue("name"))
-	writeServerNamesCookie(w, next) // local cache, and the source when sync is off
-	// With sync off (or no signer to publish) the cookie is the whole story.
-	if !d.appdataSyncOn(r) || sess.Signer == nil {
-		http.Redirect(w, r, "/settings?p=servers", http.StatusSeeOther)
-		return
-	}
-	// Mirror to the encrypted hanami/server-names record so the names follow the npub.
-	ctx := r.Context()
-	enc, _ := d.appdataCrypto(ctx, sess)
-	ev, err := appdata.Event(appdata.NSServerNames, enc, next)
-	if err == nil {
-		err = d.publish(ctx, sess, ev)
-	}
-	if err != nil {
-		http.Redirect(w, r, "/settings?p=servers&e=publish", http.StatusSeeOther)
-		return
-	}
-	d.invalidateCacheFor(sess.Pubkey)
+	// Cold-safe: the rename is applied to the AUTHORITATIVE name map (not a stale
+	// cookie), writes the cookie immediately, and publishes the encrypted
+	// hanami/server-names record in the background when sync is on.
+	url, name := r.PostFormValue("url"), r.PostFormValue("name")
+	d.serverNamesCache.writeSynced(w, r, func(m map[string]string) map[string]string {
+		return servernames.Set(m, url, name)
+	})
 	http.Redirect(w, r, "/settings?p=servers", http.StatusSeeOther)
 }
 

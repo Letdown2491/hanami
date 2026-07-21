@@ -1,14 +1,11 @@
 package dashboard
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
-	"time"
 
-	"hanami/internal/appdata"
-	"hanami/internal/session"
+	"hanami/internal/drive"
 )
 
 // pinRef is one pinned favorite: a file (by sha256) or a folder (by its Identifier,
@@ -22,14 +19,6 @@ type pinRef struct {
 type pinsDoc struct {
 	Items []pinRef `json:"items"`
 }
-
-type appdataPinsEntry struct {
-	pins []pinRef
-	ok   bool
-	at   time.Time
-}
-
-const appdataPinsTTL = 60 * time.Second
 
 // pinsCookie is the device-local cache of the pin list (url-encoded JSON), the source
 // when sync is off and the instant fallback while hanami/pins hydrates.
@@ -62,102 +51,21 @@ func writePinsCookie(w http.ResponseWriter, pins []pinRef) {
 	})
 }
 
-// effectivePins resolves the pin list: the hydrated hanami/pins when sync is on (so
-// pins follow your npub), else the local cookie; the cookie is also the instant
-// fallback while the pull is cold.
+// effectivePins resolves the pin list: the hydrated hanami/pins when sync is on, else
+// the local cookie (also the instant fallback while cold). See appdataCache.
 func (d *Dashboard) effectivePins(r *http.Request) []pinRef {
-	cookie := readPinsCookie(r)
-	if !d.appdataSyncOn(r) {
-		return cookie
-	}
-	sess := d.sessions.ForRequest(r)
-	if sess == nil || sess.Signer == nil {
-		return cookie
-	}
-	if pins, ok := d.appdataPinsCached(sess); ok {
-		return pins
-	}
-	return cookie
-}
-
-func (d *Dashboard) appdataPinsCached(sess *session.Session) ([]pinRef, bool) {
-	d.mu.Lock()
-	e, have := d.appdataPins[sess.Pubkey]
-	fresh := have && time.Since(e.at) < appdataPinsTTL
-	d.mu.Unlock()
-	if fresh {
-		return e.pins, e.ok
-	}
-	d.hydratePinsAsync(sess)
-	if have {
-		return e.pins, e.ok
-	}
-	return nil, false
-}
-
-func (d *Dashboard) hydratePinsAsync(sess *session.Session) {
-	d.mu.Lock()
-	if d.appdataPinsFetching[sess.Pubkey] {
-		d.mu.Unlock()
-		return
-	}
-	d.appdataPinsFetching[sess.Pubkey] = true
-	d.mu.Unlock()
-
-	go func() {
-		defer func() {
-			d.mu.Lock()
-			delete(d.appdataPinsFetching, sess.Pubkey)
-			d.mu.Unlock()
-		}()
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		_, dec := d.appdataCrypto(ctx, sess)
-		evs := d.fetchAppData(ctx, sess.Relays, sess.Pubkey, appdata.NSPins)
-		pins, ok := []pinRef(nil), false
-		if ev := evs[appdata.NSPins]; ev != nil {
-			var doc pinsDoc
-			if err := appdata.Parse(ev, dec, &doc); err == nil {
-				pins, ok = doc.Items, true
-			}
-		}
-		d.mu.Lock()
-		d.appdataPins[sess.Pubkey] = appdataPinsEntry{pins: pins, ok: ok, at: time.Now()}
-		d.mu.Unlock()
-	}()
-}
-
-// writePinsSynced writes the pins cookie and, when sync is on, mirrors them to
-// hanami/pins: updates the cache immediately (so the change shows this render) and
-// publishes in the background.
-func (d *Dashboard) writePinsSynced(w http.ResponseWriter, r *http.Request, pins []pinRef) {
-	writePinsCookie(w, pins)
-	if !d.appdataSyncOn(r) {
-		return
-	}
-	sess := d.sessions.ForRequest(r)
-	if sess == nil || sess.Signer == nil {
-		return
-	}
-	d.mu.Lock()
-	d.appdataPins[sess.Pubkey] = appdataPinsEntry{pins: pins, ok: true, at: time.Now()}
-	d.mu.Unlock()
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		enc, _ := d.appdataCrypto(ctx, sess)
-		ev, err := appdata.Event(appdata.NSPins, enc, pinsDoc{Items: pins})
-		if err != nil {
-			return
-		}
-		_ = d.publish(ctx, sess, ev)
-	}()
+	return d.pinsCache.effective(r)
 }
 
 // TogglePin pins or unpins a file (by sha) or folder (by Identifier), then reloads the
-// current view so the Pinned nav item, the Pinned view, and the menu state refresh.
+// current view. The toggle is applied cold-safely to the authoritative pin list (not a
+// stale cookie), so a fresh device can't wipe pins another device synced.
 func (d *Dashboard) TogglePin(w http.ResponseWriter, r *http.Request) {
-	if _, ok := d.requireSession(w, r); !ok {
+	if !requirePost(w, r) {
+		return
+	}
+	sess, ok := d.requireSession(w, r)
+	if !ok {
 		return
 	}
 	kind, id := r.PostFormValue("kind"), r.PostFormValue("id")
@@ -165,7 +73,12 @@ func (d *Dashboard) TogglePin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad pin", http.StatusBadRequest)
 		return
 	}
-	d.writePinsSynced(w, r, togglePin(d.effectivePins(r), kind, id))
+	// Adopt-on-pin: pinning an unindexed file pulls it into the drive too (no-op if it
+	// already has a node, isn't unindexed, or is octet-stream). Only when adding a pin.
+	if kind == "file" && !isPinned(d.effectivePins(r), kind, id) {
+		d.adoptBlob(r.Context(), sess, id, "", drive.Root)
+	}
+	d.pinsCache.writeSynced(w, r, func(cur []pinRef) []pinRef { return togglePin(cur, kind, id) })
 	http.Redirect(w, r, backOf(r), http.StatusSeeOther)
 }
 

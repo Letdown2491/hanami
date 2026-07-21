@@ -29,6 +29,7 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 	"github.com/nbd-wtf/go-nostr/nip19"
 
+	"hanami/internal/appdata"
 	"hanami/internal/blobstore"
 	"hanami/internal/blossom"
 	"hanami/internal/browsersign"
@@ -97,7 +98,6 @@ type hydrateEntry struct {
 	lib          library.Library
 	pubMeta      map[string]privatelist.FileMeta // sha -> public metadata (kind:30065, or the drive's own when drive-active)
 	unindexed    []library.Item                  // /list blobs with no drive node (drive-active only); shown in the Unindexed view
-	serverNames  map[string]string               // server URL -> display name (kind:30078)
 	serverCounts map[string]int                  // server URL(trimmed) -> overlay-corrected blob count
 	kindCounts   map[string]int                  // display-kind -> whole-library count (lazily memoized; nil until first render)
 	at           time.Time
@@ -148,12 +148,15 @@ type Dashboard struct {
 	deletedFolders          map[string]bool                   // folder address -> deleted this session (NIP-09 suppression)
 	pendingNodes            map[string]map[string]pendingNode // pubkey -> node id -> recent local drive write (create/edit/tombstone), overlaid on the relay fetch so writes show instantly and survive propagation lag; TTL-aged
 	driveNodes              map[string]driveNodesEntry        // pubkey -> cached decrypted drive nodes, so a mutation resolves its target and a render assembles the tree without re-fetching every node; dropped on any publish (invalidateCacheFor)
-	appdataPrefs            map[string]appdataPrefsEntry      // pubkey -> browsing prefs hydrated from hanami/prefs (NIP-78), the identity-portable copy that overrides the local cookie when sync is on
-	appdataPrefsFetching    map[string]bool                   // pubkey -> a background hanami/prefs hydrate is in flight (single-flight)
-	appdataMigrated         map[string]migratedEntry          // pubkey -> the Bloom->drive migration-complete marker (hanami/migrated)
-	appdataMigratedFetching map[string]bool                   // pubkey -> a background hanami/migrated hydrate is in flight
-	appdataPins             map[string]appdataPinsEntry       // pubkey -> pinned favorites (hanami/pins), files & folders, following the npub
-	appdataPinsFetching     map[string]bool                   // pubkey -> a background hanami/pins hydrate is in flight
+	// NIP-78 app-data (kind:30078), one generic cache per namespace, all hydrated in
+	// one relay round-trip (hydrateAppData) and written cold-safely (see appdataCache).
+	appdataCaches    []appdataHydratable
+	appdataFetching  map[string]bool // pubkey -> a single-flight all-namespace hydrate is in flight
+	appdataMu        sync.Mutex      // guards appdataFetching
+	prefsCache       *appdataCache[uiPrefs]
+	pinsCache        *appdataCache[[]pinRef]
+	migratedCache    *appdataCache[migratedDoc]
+	serverNamesCache *appdataCache[map[string]string]
 
 	scrubMu    sync.Mutex
 	scrubByPK  map[string]*scrubRun // per-member durability scrub (a member sees only their own)
@@ -228,12 +231,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		deletedFolders:          map[string]bool{},
 		pendingNodes:            map[string]map[string]pendingNode{},
 		driveNodes:              map[string]driveNodesEntry{},
-		appdataPrefs:            map[string]appdataPrefsEntry{},
-		appdataPrefsFetching:    map[string]bool{},
-		appdataMigrated:         map[string]migratedEntry{},
-		appdataMigratedFetching: map[string]bool{},
-		appdataPins:             map[string]appdataPinsEntry{},
-		appdataPinsFetching:     map[string]bool{},
+		appdataFetching:         map[string]bool{},
 		repairSeen:              map[string]bool{},
 		scrubByPK:               map[string]*scrubRun{},
 		migrateBy:               map[string]migrateStatus{},
@@ -268,7 +266,64 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 	// signatures/NIP-44 from the extension, full parity with a bunker.
 	d.signHub = browsersign.NewHub()
 	sessions.WithBrowserSigner(func(pk string) session.SignerAny { return d.signHub.NewSigner(pk) })
+	d.initAppdataCaches()
 	return d
+}
+
+// initAppdataCaches registers the NIP-78 namespace caches (each appends itself to
+// d.appdataCaches so hydrateAppData covers them all in one round-trip).
+func (d *Dashboard) initAppdataCaches() {
+	d.prefsCache = newAppdataCache(d, appdata.NSPrefs,
+		defaultPrefs,
+		func(ev *nostr.Event, dec appdata.DecryptFunc) (uiPrefs, bool) {
+			var p uiPrefs
+			if appdata.Parse(ev, dec, &p) != nil {
+				return uiPrefs{}, false
+			}
+			return p, true
+		},
+		func(p uiPrefs) any { return p },
+		func(r *http.Request) (uiPrefs, bool) { return readPrefs(r), true },
+		writePrefs,
+	)
+	d.pinsCache = newAppdataCache(d, appdata.NSPins,
+		func() []pinRef { return nil },
+		func(ev *nostr.Event, dec appdata.DecryptFunc) ([]pinRef, bool) {
+			var doc pinsDoc
+			if appdata.Parse(ev, dec, &doc) != nil {
+				return nil, false
+			}
+			return doc.Items, true
+		},
+		func(p []pinRef) any { return pinsDoc{Items: p} },
+		func(r *http.Request) ([]pinRef, bool) { return readPinsCookie(r), true },
+		writePinsCookie,
+	)
+	d.migratedCache = newAppdataCache(d, appdata.NSMigrated,
+		func() migratedDoc { return migratedDoc{} },
+		func(ev *nostr.Event, dec appdata.DecryptFunc) (migratedDoc, bool) {
+			var m migratedDoc
+			if appdata.Parse(ev, dec, &m) != nil || m.CompletedAt == 0 {
+				return migratedDoc{}, false
+			}
+			return m, true
+		},
+		func(m migratedDoc) any { return m },
+		nil, nil, // no local cookie: the marker is Nostr-only
+	)
+	d.serverNamesCache = newAppdataCache(d, appdata.NSServerNames,
+		func() map[string]string { return map[string]string{} },
+		func(ev *nostr.Event, dec appdata.DecryptFunc) (map[string]string, bool) {
+			out := map[string]string{}
+			if appdata.Parse(ev, dec, &out) != nil {
+				return map[string]string{}, false
+			}
+			return out, true
+		},
+		func(m map[string]string) any { return m },
+		func(r *http.Request) (map[string]string, bool) { return readServerNamesCookie(r), true },
+		writeServerNamesCookie,
+	)
 }
 
 // cachedView returns the user's folders, private list, and cross-server blob
@@ -355,7 +410,6 @@ func (d *Dashboard) doHydrate(sess *session.Session) hydrateView {
 	var fs []folders.Folder
 	var pl privatelist.PrivateList
 	var pubMeta map[string]privatelist.FileMeta
-	var names map[string]string
 	// The drive is gated behind config (drive_enabled, off by default) while its
 	// write path + migration hardening are incomplete: with the gate off the view
 	// is always legacy, so the half-built drive-defined state is unreachable.
@@ -367,14 +421,9 @@ func (d *Dashboard) doHydrate(sess *session.Session) hydrateView {
 			public[h] = true
 		}
 		lib, unindexed = keepDriveBlobs(lib, pl, public)
-		names = d.fetchServerNames(ctx, sess) // no 30065 fetch; names come from the drive
 	} else {
 		fs, pl = d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt, sess.PassKey)
-		var metaWG sync.WaitGroup
-		metaWG.Add(2)
-		go func() { defer metaWG.Done(); pubMeta = d.fetchPublicMeta(ctx, sess.Relays, sess.Pubkey) }()
-		go func() { defer metaWG.Done(); names = d.fetchServerNames(ctx, sess) }()
-		metaWG.Wait()
+		pubMeta = d.fetchPublicMeta(ctx, sess.Relays, sess.Pubkey)
 	}
 	serverCounts := d.computeServerCounts(sess.Pubkey, lib, pl)
 
@@ -382,7 +431,7 @@ func (d *Dashboard) doHydrate(sess *session.Session) hydrateView {
 	if !signerReady {
 		delete(d.cache, sess.Pubkey)
 	} else {
-		d.cache[sess.Pubkey] = hydrateEntry{folders: fs, priv: pl, lib: lib, pubMeta: pubMeta, unindexed: unindexed, serverNames: names, serverCounts: serverCounts, at: time.Now(), passKeyLen: len(sess.PassKey)}
+		d.cache[sess.Pubkey] = hydrateEntry{folders: fs, priv: pl, lib: lib, pubMeta: pubMeta, unindexed: unindexed, serverCounts: serverCounts, at: time.Now(), passKeyLen: len(sess.PassKey)}
 	}
 	d.mu.Unlock()
 	return hydrateView{folders: fs, priv: pl, lib: lib}
@@ -425,27 +474,6 @@ func (d *Dashboard) publicMeta(ctx context.Context, sess *session.Session) map[s
 		return c.pubMeta
 	}
 	return nil
-}
-
-// serverNamesOf resolves the Blossom-server display names to show. When app-data
-// sync is off it's the device-local cookie; when on, the encrypted hanami/server-names
-// hydrated into the view cache (warming it first, like publicMeta), with the cookie as
-// the instant fallback while that's cold. Mirrors effectivePrefs.
-func (d *Dashboard) serverNamesOf(r *http.Request, sess *session.Session) map[string]string {
-	if !d.appdataSyncOn(r) {
-		return readServerNamesCookie(r)
-	}
-	d.cachedView(r.Context(), sess)
-	d.mu.Lock()
-	names := map[string]string{}
-	if c, ok := d.cache[sess.Pubkey]; ok {
-		names = c.serverNames
-	}
-	d.mu.Unlock()
-	if len(names) == 0 {
-		return readServerNamesCookie(r) // cold hydrate: fall back to the local cache
-	}
-	return names
 }
 
 // computeServerCounts tallies, per remote server, how many of the user's blobs it
@@ -713,6 +741,7 @@ type fileItem struct {
 	DownloadZipHref  string // /app/folder-zip?path=<this folder> ; folders with public files only
 	ShareFolderHref  string // /folder/share?path=<this folder> ; folders, sharing on + policy allows
 	IsPinned         bool   // pinned favorite: flips the Pin/Unpin menu label
+	CanAdopt         bool   // an Unindexed blob that can be pulled into the drive (public, not octet-stream)
 	Color            string // folder tag-color preset ("" = none); folders only
 	Emoji            string // folder custom-icon emoji ("" = default glyph); folders only
 	CustomizeHref    string // /folder/customize?… ; drive folders + writable only ("" hides the menu item)
@@ -1370,10 +1399,11 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	}
 	if qView != "" || qSort != "" || qDir != "" {
 		// Preserve every other pref (thumbs, strip-meta, wallpaper); only view/sort/
-		// dir change here.
-		p := prefs
-		p.View, p.Sort, p.Dir = view, sortBy, dir
-		d.writePrefsSynced(w, r, p)
+		// dir change here (applied cold-safely to the authoritative prefs).
+		d.prefsCache.writeSynced(w, r, func(p uiPrefs) uiPrefs {
+			p.View, p.Sort, p.Dir = view, sortBy, dir
+			return p
+		})
 	}
 	// Whether to render image thumbnails in the current view.
 	showThumbs := prefs.GridThumbs
@@ -1609,6 +1639,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			MoveHref: opHref("/move", it.SHA256, path, backURI), RenameHref: opHref("/rename", it.SHA256, path, backURI),
 			IsWallpaper: it.SHA256 == prefs.Wallpaper, Back: backURI,
 			IsPinned: isPinned(pins, "file", it.SHA256),
+			CanAdopt: unindexedView && it.Type != "application/octet-stream",
 			bytes:    it.Size, uploaded: it.Uploaded,
 		})
 	}
@@ -1857,6 +1888,18 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		navPeersList = d.navPeers()
 		peersPollHref = fmt.Sprintf("/peers-poll?v=%d", d.peerStatVersion())
 	}
+	// The sidebar Pinned badge counts only pins whose target still exists, matching
+	// what the Pinned view renders (a dead pin to a deleted file/folder shows nothing).
+	pinnedLive := 0
+	for _, p := range pins {
+		if p.Kind == "folder" {
+			if folderByID(folderList, p.ID) != nil {
+				pinnedLive++
+			}
+		} else if _, pub := typeBySha[p.ID]; pub || privateShas[p.ID] {
+			pinnedLive++
+		}
+	}
 	// Shared view (sharedView computed above): fetch the share rows for the main
 	// pane and swap the crumb; the sidebar row lights via SharedActive.
 	var shareRows []shareRow
@@ -1882,7 +1925,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		PrivateActive:   privateView,
 		PinnedHref:      viewHref(view, "", "", "", pinnedKind),
 		PinnedActive:    pinnedView,
-		PinnedCount:     len(pins),
+		PinnedCount:     pinnedLive,
 		SharedActive:    sharedView,
 		Shares:          shareRows,
 		SharesPending:   sharesPending,
@@ -2022,7 +2065,8 @@ func (d *Dashboard) Logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if sess := d.sessions.ForRequest(r); sess != nil {
-		d.forgetDriveKey(sess.Pubkey) // don't leave the unlocked drive key in memory
+		d.forgetDriveKey(sess.Pubkey)  // don't leave the unlocked drive key in memory
+		d.forgetAppData(sess.Pubkey)   // nor the synced prefs/pins/names/marker caches
 		d.sessions.Disconnect(sess.Token)
 	}
 	d.clearSessionCookie(w)
@@ -2141,6 +2185,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/app/migrate-unlock", d.authed(d.MigrateUnlock))
 	mux.HandleFunc("/app/migrate-mark", d.authed(d.MigrateMark))
 	mux.HandleFunc("/app/pin", d.authed(d.TogglePin))
+	mux.HandleFunc("/app/adopt", d.authed(d.AdoptUnindexed))
 	mux.HandleFunc("/app/private-blob", d.authed(d.PrivateBlob))
 	mux.HandleFunc("/app/unlock", d.authed(d.Unlock))
 	mux.HandleFunc("/thumb", d.authed(d.Thumb))

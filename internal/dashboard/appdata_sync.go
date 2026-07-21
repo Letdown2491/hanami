@@ -21,6 +21,9 @@ func (d *Dashboard) appdataSyncOn(r *http.Request) bool {
 // Appearance). Off keeps prefs, server names, and pins on this device only and stops
 // publishing them to your relays.
 func (d *Dashboard) SetAppdataSync(w http.ResponseWriter, r *http.Request) {
+	if !requirePost(w, r) {
+		return
+	}
 	if d.sessions.ForRequest(r) == nil {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return

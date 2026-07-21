@@ -53,10 +53,8 @@ func folderMoveTargets(fs []folders.Folder, srcPath string) []folderMoveTarget {
 	srcPath = strings.Trim(srcPath, "/")
 	parent := parentPath(srcPath)
 	var out []folderMoveTarget
-	for _, f := range fs {
-		if f.Path == "" {
-			continue // root is the dedicated "All Files" row
-		}
+	for _, row := range folderTreeRows(fs) {
+		f := row.Folder
 		if f.Path == srcPath || strings.HasPrefix(f.Path, srcPath+"/") {
 			continue // into itself or a descendant
 		}
@@ -66,7 +64,7 @@ func folderMoveTargets(fs []folders.Folder, srcPath string) []folderMoveTarget {
 		out = append(out, folderMoveTarget{
 			Path:  f.Path,
 			Label: f.Name,
-			PadPx: 9 + folderDepth(f.Path)*18,
+			PadPx: 9 + row.Depth*18,
 		})
 	}
 	return out
