@@ -4,6 +4,18 @@ All notable changes to hanami are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+0.9.0 in progress: hanami's first public release, focused on hardening, distribution,
+and readiness rather than new features. See docs/plan-0.9.0.md.
+
+### Fixed
+- **Signer connection banner.** When your Nostr signer (a NIP-07 browser extension)
+  is not yet connected, notably right after the server restarts, the library now
+  shows a "Connecting to your Nostr signer" banner and unlocks your drive
+  automatically once it is ready, instead of silently falling back to a passphrase /
+  legacy view that read as data loss.
+
 ## [0.8.0] - 2026-07-20
 
 Two bodies of work: a NIP-78 app-data layer that makes your preferences,
