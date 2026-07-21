@@ -379,6 +379,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
       {{else if eq .Pane "about"}}
         <h2 class="pane-title">About</h2>
         <div class="pane-sub">This instance's configuration and version. The config values are read from config.toml; edit the file and restart to change them.</div>
+        {{if .VaultDegraded}}<div class="scard"><div class="scard-h" style="color:var(--warn)">⚠ Durability degraded</div><div class="srow"><div class="srow-main"><div class="srow-desc">The durable event vault could not be opened, so this instance is running with a temporary in-memory vault. Your drive index and private-file keys are <b>not being backed up locally</b> right now; they live only on your relays until this is fixed. Check that <code>{{.DataDir}}</code> is writable and restart. The server log has the exact error.</div></div></div></div>{{end}}
         <div class="scard">
           <div class="scard-h">Server config <span class="aside">config.toml</span></div>
           <div class="srow"><div class="srow-label">service_url</div><div class="srow-val">{{.ServiceURL}}</div></div>

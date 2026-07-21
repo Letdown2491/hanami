@@ -192,9 +192,10 @@ type Dashboard struct {
 	scrubWake chan struct{} // pokes RunBackgroundScrub to re-read scrubMin after a settings change
 	shareOn   atomic.Bool   // master switch: are share links enabled (owner setting; persisted)
 
-	signHub *browsersign.Hub  // bridges NIP-07 browser signing to the Signer interface
-	shares  *shares.Store     // persisted share links (server-mediated, expiring/revocable)
-	vault   *eventvault.Store // durable local copy of drive-critical events (DK + nodes), healed on read, re-seeded to relays + peers
+	signHub       *browsersign.Hub  // bridges NIP-07 browser signing to the Signer interface
+	shares        *shares.Store     // persisted share links (server-mediated, expiring/revocable)
+	vault         *eventvault.Store // durable local copy of drive-critical events (DK + nodes), healed on read, re-seeded to relays + peers
+	vaultDegraded bool              // the on-disk vault failed to open and we fell back to in-memory: durability is OFF until fixed
 
 	shareGrantMu sync.Mutex            // guards shareGrants
 	shareGrants  map[string]shareGrant // ephemeral recipient auth for npub-gated shares (not member sessions)
@@ -284,7 +285,13 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 	} else if v, err := eventvault.Open(filepath.Join(cfg.DataDir, "eventvault.db")); err == nil {
 		d.vault = v
 	} else {
-		log.Printf("eventvault: %v (using an in-memory vault)", err)
+		// The durable vault failed to open (a corrupt file, an unwritable data dir, or
+		// similar). Fall back to in-memory so the daemon still runs, but make the loss
+		// of durability impossible to miss, in the log and in Settings, since a silent
+		// downgrade is how the drive index/keys quietly stop being backed up.
+		log.Printf("eventvault: DURABILITY DEGRADED: could not open %s: %v", filepath.Join(cfg.DataDir, "eventvault.db"), err)
+		log.Printf("eventvault: running with an in-memory vault, the drive index and private-file keys are NOT being backed up locally; fix the data dir and restart")
+		d.vaultDegraded = true
 		d.vault, _ = eventvault.Open(":memory:")
 	}
 	// NIP-07 sign-in gets a browser-bridge signer so the daemon can request
@@ -387,6 +394,19 @@ func (d *Dashboard) cachedView(_ context.Context, sess *session.Session) ([]fold
 	}
 }
 
+// viewWarm reports whether a usable hydrated view is cached for this session (a
+// completed signer-ready hydrate under the current passkey). The reconnect poll uses it
+// to hold the redirect until the view is actually ready to paint, so the reloaded page
+// shows the drive instead of an empty grid it then has to hydrate (the "empty after
+// reconnect" symptom).
+func (d *Dashboard) viewWarm(sess *session.Session) bool {
+	d.mu.Lock()
+	c, have := d.cache[sess.Pubkey]
+	warm := have && c.passKeyLen == len(sess.PassKey)
+	d.mu.Unlock()
+	return warm
+}
+
 // startHydrate returns the in-flight background hydrate for the session, starting
 // one if none is running. The bool is true only for the caller that started it.
 // Single-flight so concurrent renders (and the scrub) share one hydrate instead of
@@ -464,11 +484,13 @@ func (d *Dashboard) doHydrate(sess *session.Session) hydrateView {
 	serverCounts := d.computeServerCounts(sess.Pubkey, lib, pl)
 
 	d.mu.Lock()
-	if !signerReady {
-		delete(d.cache, sess.Pubkey)
-	} else {
+	if signerReady {
 		d.cache[sess.Pubkey] = hydrateEntry{folders: fs, priv: pl, lib: lib, pubMeta: pubMeta, unindexed: unindexed, serverCounts: serverCounts, at: time.Now(), passKeyLen: len(sess.PassKey)}
 	}
+	// When the signer isn't ready the hydrate is incomplete (no /list tokens, the private
+	// list still locked); don't cache it, but leave any prior good view in place, so a
+	// reconnect reload serves the last-good drive instantly instead of a cold, possibly
+	// empty paint (the "empty after reconnect, fixed by refresh" symptom).
 	d.mu.Unlock()
 	return hydrateView{folders: fs, priv: pl, lib: lib}
 }
@@ -1527,8 +1549,13 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	// the DK can't decrypt, so the drive and private files are unavailable and the view
 	// would otherwise fall back to the legacy/passphrase screen (reads as "my data is
 	// gone"). Instead show a reconnect banner that self-polls until the signer is back,
-	// then reloads the real view.
-	signerReconnecting := usesBrowserSigner(sess) && !signerReady
+	// then reloads the real view. This also covers a subtler window: the bridge is up but
+	// the drive key hasn't been fetched/decrypted yet, so driveActive fell back to the
+	// legacy hydrate with priv.Locked set. For a known drive user (the key event is in our
+	// durable vault) that Locked view is transient, not real, so keep the banner up rather
+	// than flash a misleading passphrase prompt until the drive resolves.
+	driveExpected := d.driveKeyKnownLocally(sess.Pubkey)
+	signerReconnecting := usesBrowserSigner(sess) && (!signerReady || (driveExpected && priv.Locked))
 
 	// The Shared view reuses this whole shell but renders the share list in the main
 	// pane, not the file grid, so the entire grid pipeline (livePlacement, scopeItems,
@@ -2304,6 +2331,8 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/view", d.authed(d.View))
 	mux.HandleFunc("/download", d.authed(d.Download))
 	mux.HandleFunc("/app/signer-status", d.authed(d.SignerStatus))
+	mux.HandleFunc("/app/drive-dump", d.authed(d.DriveDump))   // owner diagnostic: log the decrypted drive tree
+	mux.HandleFunc("/app/drive-dedup", d.authed(d.DriveDedup)) // owner repair: dedup-repair the drive (dry-run unless ?apply=1)
 	mux.HandleFunc("/app/sign-poll", d.authed(d.SignPoll))
 	mux.HandleFunc("/app/sign-result", d.authed(d.SignResult))
 	blossom := d.blossomGuard(relay)

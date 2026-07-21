@@ -408,6 +408,21 @@ func (d *Dashboard) hasDrive(ctx context.Context, sess *session.Session) bool {
 	return ok
 }
 
+// driveKeyKnownLocally reports whether this instance holds the session's drive-key
+// event in its durable vault. It is a cheap, local, signer-free signal that "this pubkey
+// has a drive", true even while the signer is still coming up and the key hasn't been
+// decrypted yet, and durable across restarts (the vault persists). serveLibrary uses it
+// to keep the reconnect banner up (rather than flashing the legacy passphrase) during
+// that window, which the bare signerReady check misses. A genuinely keyless (legacy or
+// fresh) user has no such event, so it stays false for them.
+func (d *Dashboard) driveKeyKnownLocally(pubkey string) bool {
+	if d.vault == nil {
+		return false
+	}
+	ev, err := d.vault.Get(pubkey, appdata.Kind, appdata.NSDriveKey)
+	return err == nil && ev != nil
+}
+
 // driveActive reports whether the drive-defined view should be used: a drive must
 // exist for this session (a drive exists iff its key does). The encrypted drive is
 // the default storage model; a session with no drive key yet is either a fresh

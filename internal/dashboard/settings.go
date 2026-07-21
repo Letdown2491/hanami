@@ -101,29 +101,30 @@ func (d *Dashboard) peerRows() []peerRow {
 }
 
 type settingsData struct {
-	AcctNpub     string // shortened npub for the avatar dropdown
-	AcctNpubFull string // full npub, for the dropdown copy affordance
-	AvatarVer    string // avatar dropdown (shared toolbar chrome)
-	ProfileName  string
-	Mode         string
-	CanWrite     bool
-	IsAdmin      bool // the session is the owner; gates instance-wide controls
-	RelayRows    []listRow
-	ServerRows   []listRow
-	PeerRows     []peerRow
-	InstanceNpub string // node key, shown so the operator can whitelist it on a backup peer
-	Err          string // "publish" → a failure banner
-	BuiltinURL   string
-	BuiltinWarn  bool // service_url looks local/unroutable to other clients
-	ServiceURL   string
-	ListenAddr   string
-	FipsPort     string // listen_addr's port, for the <npub>.fips:<port> peer hint
-	DataDir      string
-	Members      []string
-	AdminMembers []memberRow // full whitelist for the owner-only Members pane
-	PublicReads  bool
-	ShowMigrate  bool // show the Bloom Migration row: an un-migrated operator, or a populated drive (for Reset / re-import)
-	MemberCount  int
+	AcctNpub      string // shortened npub for the avatar dropdown
+	AcctNpubFull  string // full npub, for the dropdown copy affordance
+	AvatarVer     string // avatar dropdown (shared toolbar chrome)
+	ProfileName   string
+	Mode          string
+	CanWrite      bool
+	IsAdmin       bool // the session is the owner; gates instance-wide controls
+	RelayRows     []listRow
+	ServerRows    []listRow
+	PeerRows      []peerRow
+	InstanceNpub  string // node key, shown so the operator can whitelist it on a backup peer
+	Err           string // "publish" → a failure banner
+	BuiltinURL    string
+	BuiltinWarn   bool // service_url looks local/unroutable to other clients
+	ServiceURL    string
+	ListenAddr    string
+	FipsPort      string // listen_addr's port, for the <npub>.fips:<port> peer hint
+	DataDir       string
+	Members       []string
+	AdminMembers  []memberRow // full whitelist for the owner-only Members pane
+	PublicReads   bool
+	ShowMigrate   bool // show the Bloom Migration row: an un-migrated operator, or a populated drive (for Reset / re-import)
+	VaultDegraded bool // the durable vault failed to open; durability is off until fixed (shown in About)
+	MemberCount   int
 
 	// Sharing
 	SharingEnabled bool          // master switch (owner control)
@@ -329,29 +330,30 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.settings.Execute(w, settingsData{
-		AcctNpub:     acctNpub,
-		AcctNpubFull: acctNpubFull,
-		AvatarVer:    avatarVer,
-		ProfileName:  profileName,
-		Mode:         mode,
-		CanWrite:     sess.CanUpload(),
-		IsAdmin:      isAdmin,
-		RelayRows:    listRows(sess.Relays),
-		ServerRows:   serverRows(sess.Servers, d.serverNamesOf(r)),
-		PeerRows:     d.peerRows(),
-		InstanceNpub: d.cfg.InstanceNpub(),
-		Err:          r.URL.Query().Get("e"),
-		BuiltinURL:   d.cfg.ServiceURL,
-		BuiltinWarn:  strings.Contains(d.cfg.ServiceURL, "127.0.0.1") || strings.Contains(d.cfg.ServiceURL, "localhost") || strings.Contains(d.cfg.ServiceURL, "0.0.0.0"),
-		ServiceURL:   d.cfg.ServiceURL,
-		ListenAddr:   d.cfg.ListenAddr,
-		FipsPort:     fipsPort(d.cfg.ListenAddr),
-		DataDir:      d.cfg.DataDir,
-		Members:      members,
-		AdminMembers: adminMembers,
-		PublicReads:  d.cfg.AllowPublicReadsNow(),
-		ShowMigrate:  showMigrate,
-		MemberCount:  d.cfg.MemberCount(),
+		AcctNpub:      acctNpub,
+		AcctNpubFull:  acctNpubFull,
+		AvatarVer:     avatarVer,
+		ProfileName:   profileName,
+		Mode:          mode,
+		CanWrite:      sess.CanUpload(),
+		IsAdmin:       isAdmin,
+		RelayRows:     listRows(sess.Relays),
+		ServerRows:    serverRows(sess.Servers, d.serverNamesOf(r)),
+		PeerRows:      d.peerRows(),
+		InstanceNpub:  d.cfg.InstanceNpub(),
+		Err:           r.URL.Query().Get("e"),
+		BuiltinURL:    d.cfg.ServiceURL,
+		BuiltinWarn:   strings.Contains(d.cfg.ServiceURL, "127.0.0.1") || strings.Contains(d.cfg.ServiceURL, "localhost") || strings.Contains(d.cfg.ServiceURL, "0.0.0.0"),
+		ServiceURL:    d.cfg.ServiceURL,
+		ListenAddr:    d.cfg.ListenAddr,
+		FipsPort:      fipsPort(d.cfg.ListenAddr),
+		DataDir:       d.cfg.DataDir,
+		Members:       members,
+		AdminMembers:  adminMembers,
+		PublicReads:   d.cfg.AllowPublicReadsNow(),
+		ShowMigrate:   showMigrate,
+		VaultDegraded: d.vaultDegraded,
+		MemberCount:   d.cfg.MemberCount(),
 
 		SharingEnabled: d.sharingOn(),
 		PrefShareMode:  prefs.ShareMode,
