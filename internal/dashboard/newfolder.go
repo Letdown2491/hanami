@@ -171,8 +171,13 @@ func (d *Dashboard) DeleteFolder(w http.ResponseWriter, r *http.Request) {
 	if d.hasDrive(ctx, sess) {
 		if tree, ok := d.loadDriveTree(ctx, sess); ok {
 			if _, exists := tree.Get(id); exists {
-				for _, fid := range driveFolderSubtree(tree, id) {
-					if err := d.deleteNode(ctx, sess, fid); err != nil {
+				// Delete children before parents (reverse of driveFolderSubtree's
+				// root-first order), so a mid-delete failure leaves a still
+				// root-connected, retryable tree instead of stranding child folders
+				// under a deleted parent.
+				subtree := driveFolderSubtree(tree, id)
+				for i := len(subtree) - 1; i >= 0; i-- {
+					if err := d.deleteNode(ctx, sess, subtree[i]); err != nil {
 						opError(w, "Couldn't delete the folder: "+err.Error())
 						return
 					}
