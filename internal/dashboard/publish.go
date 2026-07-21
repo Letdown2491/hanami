@@ -8,6 +8,7 @@ import (
 
 	"github.com/nbd-wtf/go-nostr"
 
+	"hanami/internal/eventvault"
 	"hanami/internal/session"
 )
 
@@ -38,8 +39,8 @@ func (d *Dashboard) publish(ctx context.Context, sess *session.Session, ev nostr
 	// Capture drive-critical events (the drive key + drive nodes) in the durable
 	// vault the moment they're signed, before touching relays, so the drive index
 	// and per-file keys survive even a total relay-publish failure or later loss.
-	if d.vault != nil && driveCriticalKind(ev.Kind) {
-		if err := d.vault.Put(&ev); err != nil {
+	if d.vault != nil && vaultedKind(ev.Kind) {
+		if err := d.vault.Put(&ev, eventvault.Local); err != nil {
 			log.Printf("eventvault: capture kind %d: %v", ev.Kind, err)
 		}
 	}

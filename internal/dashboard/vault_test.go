@@ -15,6 +15,7 @@ import (
 	"hanami/internal/appdata"
 	"hanami/internal/blossom"
 	"hanami/internal/drive"
+	"hanami/internal/eventvault"
 	"hanami/internal/session"
 	"hanami/internal/signer"
 )
@@ -28,7 +29,7 @@ func TestFetchAppDataVaultedHeals(t *testing.T) {
 	ns := appdata.NSDriveKey
 
 	stored := &nostr.Event{ID: "stored1", PubKey: pk, Kind: appdata.Kind, CreatedAt: 100, Tags: nostr.Tags{{"d", ns}}, Content: "ciphertext"}
-	if err := d.vault.Put(stored); err != nil {
+	if err := d.vault.Put(stored, eventvault.Local); err != nil {
 		t.Fatal(err)
 	}
 	d.appdataFetch = func(context.Context, []string, string, ...string) map[string]*nostr.Event {
@@ -41,8 +42,52 @@ func TestFetchAppDataVaultedHeals(t *testing.T) {
 	}
 }
 
-// The peer backup endpoint: node-key (member/peer) authed; it stores owner-signed
-// drive events, refuses a forged one, and serves them back for restore.
+// When relays return no drive nodes (outage/prune) but the vault holds them, the node
+// set is healed from the vault so the drive view survives.
+func TestFetchDriveNodesVaultedHeals(t *testing.T) {
+	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
+	d, _ := testDash(t, sessions)
+	pk := strings.Repeat("b", 64)
+
+	node := &nostr.Event{ID: "n1v1", PubKey: pk, Kind: drive.NodeKind, CreatedAt: 100, Tags: nostr.Tags{{"d", "node1"}}, Content: "ciphertext"}
+	if err := d.vault.Put(node, eventvault.Local); err != nil {
+		t.Fatal(err)
+	}
+	// nil pool in testDash => fetchDriveNodes returns nothing; heal must supply the node.
+	got := d.fetchDriveNodesVaulted(context.Background(), &session.Session{Pubkey: pk, Relays: []string{"wss://r"}})
+	if len(got) != 1 || got[0].ID != "n1v1" {
+		t.Fatalf("drive nodes should be healed from the vault, got %+v", got)
+	}
+}
+
+// The restore latch must only close on a DEFINITIVE outcome, so a transient peer
+// outage (non-definitive) leaves the door open to retry rather than declaring the user
+// keyless (which would let ensureDriveKey mint a divergent key and orphan files).
+func TestRestoreLatchOnlyOnDefinitive(t *testing.T) {
+	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
+	d, _ := testDash(t, sessions)
+	pk := "pk-latch"
+
+	if d.restoreConfirmed(pk) {
+		t.Error("restore should not be confirmed by default")
+	}
+	d.finishRestore(pk, false) // a peer was unreachable
+	if d.restoreConfirmed(pk) {
+		t.Error("a non-definitive outcome must NOT latch (retry stays open)")
+	}
+	d.finishRestore(pk, true) // all backup peers reached, confirmed empty
+	if !d.restoreConfirmed(pk) {
+		t.Error("a definitive outcome should latch")
+	}
+	// No backup peers configured in testDash, so a restore is never attempted.
+	if d.shouldRestore("other") {
+		t.Error("with no backup peers, shouldRestore must be false")
+	}
+}
+
+// The peer backup endpoint: node-key (member/peer) authed; stores owner-signed events
+// under the pushing peer's source, refuses a forged one, serves back only what that
+// peer pushed, and rejects a non-member/peer with 403.
 func TestPeerEventsRoundTrip(t *testing.T) {
 	ownerSK := nostr.GeneratePrivateKey()
 	ownerPK, _ := nostr.GetPublicKey(ownerSK)
@@ -50,8 +95,8 @@ func TestPeerEventsRoundTrip(t *testing.T) {
 	d, _ := ownerMemberDash(t, ownerNpub) // owner counts as a member -> peerAuthed
 	ownerSgn, _ := signer.NewLocal(ownerSK)
 
-	authHdr := func(verb string) string {
-		h, err := blossom.AuthHeader(context.Background(), ownerSgn, verb, "http://local", "")
+	authHdr := func(sgn signer.Signer, verb string) string {
+		h, err := blossom.AuthHeader(context.Background(), sgn, verb, "http://local", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -68,23 +113,32 @@ func TestPeerEventsRoundTrip(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("no auth = %d, want 401", rec.Code)
 	}
+	// Authed but not a member/peer -> 403.
+	stranger, _ := signer.NewLocal(nostr.GeneratePrivateKey())
+	req := httptest.NewRequest(http.MethodGet, "/peer/events?owner="+ownerPK, nil)
+	req.Header.Set("Authorization", authHdr(stranger, "list"))
+	rec = httptest.NewRecorder()
+	d.PeerEvents(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("stranger = %d, want 403", rec.Code)
+	}
 
-	// Push the signed node.
+	// Push the signed node (stored under the member's source).
 	body, _ := json.Marshal([]*nostr.Event{node})
-	req := httptest.NewRequest(http.MethodPost, "/peer/events", bytes.NewReader(body))
-	req.Header.Set("Authorization", authHdr("upload"))
+	req = httptest.NewRequest(http.MethodPost, "/peer/events", bytes.NewReader(body))
+	req.Header.Set("Authorization", authHdr(ownerSgn, "upload"))
 	rec = httptest.NewRecorder()
 	d.PeerEvents(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("push = %d: %s", rec.Code, rec.Body.String())
 	}
-	if got, _ := d.vault.Get(ownerPK, drive.NodeKind, "node1"); got == nil || got.ID != node.ID {
-		t.Fatalf("pushed event was not vaulted: %+v", got)
+	if got, _ := d.vault.AllFor(ownerPK, ownerPK, drive.NodeKind); len(got) != 1 || got[0].ID != node.ID {
+		t.Fatalf("pushed event not stored under the peer's source: %+v", got)
 	}
 
-	// GET serves it back (the restore path).
+	// GET (as that peer) serves it back; a different requester gets nothing (scoping).
 	req = httptest.NewRequest(http.MethodGet, "/peer/events?owner="+ownerPK, nil)
-	req.Header.Set("Authorization", authHdr("list"))
+	req.Header.Set("Authorization", authHdr(ownerSgn, "list"))
 	rec = httptest.NewRecorder()
 	d.PeerEvents(rec, req)
 	if rec.Code != http.StatusOK {
@@ -102,7 +156,7 @@ func TestPeerEventsRoundTrip(t *testing.T) {
 	forged := &nostr.Event{ID: strings.Repeat("d", 64), PubKey: ownerPK, Kind: drive.NodeKind, CreatedAt: 200, Tags: nostr.Tags{{"d", "node2"}}, Sig: strings.Repeat("0", 128), Content: "x"}
 	body, _ = json.Marshal([]*nostr.Event{forged})
 	req = httptest.NewRequest(http.MethodPost, "/peer/events", bytes.NewReader(body))
-	req.Header.Set("Authorization", authHdr("upload"))
+	req.Header.Set("Authorization", authHdr(ownerSgn, "upload"))
 	rec = httptest.NewRecorder()
 	d.PeerEvents(rec, req)
 	var res map[string]int
@@ -110,7 +164,7 @@ func TestPeerEventsRoundTrip(t *testing.T) {
 	if res["stored"] != 0 {
 		t.Errorf("forged event should be skipped, stored=%d", res["stored"])
 	}
-	if got, _ := d.vault.Get(ownerPK, drive.NodeKind, "node2"); got != nil {
+	if got, _ := d.vault.AllFor(ownerPK, ownerPK, drive.NodeKind); len(got) != 1 {
 		t.Error("a forged event must never enter the vault")
 	}
 }

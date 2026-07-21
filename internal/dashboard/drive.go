@@ -38,14 +38,19 @@ func (d *Dashboard) loadDriveKey(ctx context.Context, sess *session.Session) ([d
 	ev, ok := evs[appdata.NSDriveKey]
 	if !ok {
 		// Nothing on relays or in the local vault. On a fresh disk that's just an empty
-		// vault, not a keyless user, so try a one-time peer restore, then re-read.
-		if d.tryRestore(sess.Pubkey) {
-			d.restoreFromPeers(ctx, sess.Pubkey)
-			evs = d.fetchAppDataVaulted(ctx, sess, appdata.NSDriveKey)
-			ev, ok = evs[appdata.NSDriveKey]
+		// vault, not a keyless user, so try a peer restore, then re-read. shouldRestore
+		// single-flights and only latches on a definitive outcome, so a transient peer
+		// outage retries on the next load rather than declaring the user keyless.
+		if d.shouldRestore(sess.Pubkey) {
+			restored, definitive := d.restoreFromPeers(ctx, sess.Pubkey)
+			d.finishRestore(sess.Pubkey, definitive)
+			if restored {
+				evs = d.fetchAppDataVaulted(ctx, sess, appdata.NSDriveKey)
+				ev, ok = evs[appdata.NSDriveKey]
+			}
 		}
 		if !ok {
-			return zero, false // genuinely no drive yet
+			return zero, false // no drive found (yet)
 		}
 	}
 	var doc drive.KeyDoc
@@ -77,6 +82,12 @@ func (d *Dashboard) ensureDriveKey(ctx context.Context, sess *session.Session) (
 		return k, nil
 	}
 	var zero [drive.KeyLen]byte
+	// Don't mint a fresh drive key while a drive might still exist on a backup peer we
+	// couldn't reach: a divergent key would orphan every existing private file under the
+	// unrecovered one. Refuse until a restore has definitively confirmed no drive exists.
+	if d.hasBackupPeers() && !d.restoreConfirmed(sess.Pubkey) {
+		return zero, errors.New("couldn't reach your backup peers to check for an existing drive; check peer connectivity and try again")
+	}
 	enc, _ := d.appdataCrypto(ctx, sess)
 	if enc == nil {
 		return zero, errors.New("sign in with a signer to create your drive")
@@ -298,8 +309,16 @@ func (d *Dashboard) putNode(ctx context.Context, sess *session.Session, id strin
 	}
 	// Fix the timestamp up front (publish preserves a preset created_at) so the
 	// pending overlay can match the exact version that lands on relays and drop
-	// itself once the fetch returns it, instead of leaning on the TTL.
+	// itself once the fetch returns it, instead of leaning on the TTL. Keep it
+	// STRICTLY greater than this node's last known version: created_at is
+	// second-granularity, so a create+delete in the same second would otherwise tie,
+	// and a re-fetched content event could then overwrite (resurrect) the tombstone.
 	ev.CreatedAt = nostr.Now()
+	if d.vault != nil {
+		if prev, _ := d.vault.Get(sess.Pubkey, drive.NodeKind, id); prev != nil && ev.CreatedAt <= prev.CreatedAt {
+			ev.CreatedAt = prev.CreatedAt + 1
+		}
+	}
 	if err := d.publishRetry(ctx, sess, ev); err != nil {
 		return err
 	}

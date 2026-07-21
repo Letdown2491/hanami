@@ -51,11 +51,11 @@ features apply everywhere.
   it too. Private ciphertext is never made public this way; it is steered to the
   Bloom Migration instead.
 - **Durable drive index (drive).** The drive key and drive nodes, which otherwise
-  live only on your Nostr relays, are now also kept in a durable local store, backed
-  up to your peers, and re-seeded to any relay that has dropped them. So a relay
-  pruning or losing events can no longer take your library structure or your
-  private-file decryption keys with it: the next load heals from the local copy (or,
-  on a fresh disk, from a peer) and repopulates the relays.
+  live only on your Nostr relays, are now also kept in a durable local store (and,
+  if you run peers, backed up to them) and re-seeded to any relay that has dropped
+  them. So a relay pruning or losing events can no longer take your library structure
+  or your private-file decryption keys with it: the next load heals from the local
+  copy (or, on a fresh disk, from a peer) and repopulates the relays.
 
 ## [0.7.0] - 2026-07-19
 

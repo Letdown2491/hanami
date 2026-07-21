@@ -25,11 +25,11 @@ func TestPutNewestWins(t *testing.T) {
 	defer s.Close()
 
 	owner := "aaaa"
-	if err := s.Put(ev(owner, 30630, "node1", "v2", 200)); err != nil {
+	if err := s.Put(ev(owner, 30630, "node1", "v2", 200), Local); err != nil {
 		t.Fatal(err)
 	}
 	// An older copy (e.g. re-fetched from a lagging relay) must not overwrite v2.
-	if err := s.Put(ev(owner, 30630, "node1", "v1", 100)); err != nil {
+	if err := s.Put(ev(owner, 30630, "node1", "v1", 100), Local); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.Get(owner, 30630, "node1")
@@ -40,7 +40,7 @@ func TestPutNewestWins(t *testing.T) {
 		t.Errorf("older Put clobbered newer: got %s, want v2", got.ID)
 	}
 	// A newer copy (a tombstone / later edit) wins.
-	if err := s.Put(ev(owner, 30630, "node1", "v3", 300)); err != nil {
+	if err := s.Put(ev(owner, 30630, "node1", "v3", 300), Local); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.Get(owner, 30630, "node1"); got == nil || got.ID != "v3" {
@@ -48,36 +48,97 @@ func TestPutNewestWins(t *testing.T) {
 	}
 }
 
-func TestAllForAndOwners(t *testing.T) {
+func TestSourceScoping(t *testing.T) {
 	s, _ := Open(":memory:")
 	defer s.Close()
 
-	s.Put(ev("alice", 30078, "hanami/drive-key", "k", 1))
-	s.Put(ev("alice", 30630, "n1", "a", 1))
-	s.Put(ev("alice", 30630, "n2", "b", 1))
-	s.Put(ev("bob", 30630, "n1", "c", 1))
+	// Same (owner,kind,dtag) from two sources are distinct rows.
+	s.Put(ev("alice", 30630, "n1", "local", 5), Local)
+	s.Put(ev("alice", 30630, "n1", "frompeer", 9), "peerNodeKey")
 
-	nodes, err := s.AllFor("alice", 30630)
+	// Get returns the LOCAL row, not the peer's copy.
+	if got, _ := s.Get("alice", 30630, "n1"); got == nil || got.ID != "local" {
+		t.Errorf("Get should return the local row, got %+v", got)
+	}
+	// AllFor scopes by source.
+	if got, _ := s.AllFor("alice", Local); len(got) != 1 || got[0].ID != "local" {
+		t.Errorf("AllFor(Local) = %+v, want [local]", got)
+	}
+	if got, _ := s.AllFor("alice", "peerNodeKey"); len(got) != 1 || got[0].ID != "frompeer" {
+		t.Errorf("AllFor(peer) = %+v, want [frompeer]", got)
+	}
+	// A different peer sees nothing.
+	if got, _ := s.AllFor("alice", "otherpeer"); len(got) != 0 {
+		t.Errorf("AllFor(otherpeer) should be empty, got %+v", got)
+	}
+}
+
+func TestAllForKindsAndOwners(t *testing.T) {
+	s, _ := Open(":memory:")
+	defer s.Close()
+
+	s.Put(ev("alice", 30078, "hanami/drive-key", "k", 1), Local)
+	s.Put(ev("alice", 30630, "n1", "a", 1), Local)
+	s.Put(ev("alice", 30630, "n2", "b", 1), Local)
+	s.Put(ev("bob", 30630, "n1", "c", 1), Local)
+	s.Put(ev("carol", 30630, "n1", "d", 1), "peerX") // a peer's backup, not our own
+
+	nodes, err := s.AllFor("alice", Local, 30630)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(nodes) != 2 {
-		t.Errorf("AllFor(alice, nodes) = %d, want 2", len(nodes))
+		t.Errorf("AllFor(alice, Local, nodes) = %d, want 2", len(nodes))
 	}
-	all, _ := s.AllFor("alice")
+	all, _ := s.AllFor("alice", Local)
 	if len(all) != 3 {
-		t.Errorf("AllFor(alice) = %d, want 3 (key + 2 nodes)", len(all))
+		t.Errorf("AllFor(alice, Local) = %d, want 3 (key + 2 nodes)", len(all))
 	}
+	// Owners lists only owners with OWN rows (carol is peer-sourced only).
 	owners, _ := s.Owners()
 	if len(owners) != 2 {
-		t.Errorf("Owners() = %v, want alice+bob", owners)
+		t.Errorf("Owners() = %v, want alice+bob (not carol)", owners)
+	}
+}
+
+func TestCount(t *testing.T) {
+	s, _ := Open(":memory:")
+	defer s.Close()
+	s.Put(ev("alice", 30630, "n1", "a", 1), "peerX")
+	s.Put(ev("alice", 30630, "n2", "b", 1), "peerX")
+	s.Put(ev("bob", 30630, "n1", "c", 1), "peerY")
+	if n, _ := s.Count("peerX"); n != 2 {
+		t.Errorf("Count(peerX) = %d, want 2", n)
+	}
+	if n, _ := s.Count("peerY"); n != 1 {
+		t.Errorf("Count(peerY) = %d, want 1", n)
+	}
+}
+
+func TestPutManyNewestWins(t *testing.T) {
+	s, _ := Open(":memory:")
+	defer s.Close()
+	s.Put(ev("alice", 30630, "n1", "new", 200), Local)
+	// Batch includes an OLDER copy of n1 and a fresh n2.
+	err := s.PutMany([]*nostr.Event{
+		ev("alice", 30630, "n1", "old", 100),
+		ev("alice", 30630, "n2", "fresh", 50),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get("alice", 30630, "n1"); got == nil || got.ID != "new" {
+		t.Errorf("PutMany let an older copy win: %+v", got)
+	}
+	if got, _ := s.Get("alice", 30630, "n2"); got == nil || got.ID != "fresh" {
+		t.Errorf("PutMany should have inserted n2: %+v", got)
 	}
 }
 
 func TestPutRejectsUnsigned(t *testing.T) {
 	s, _ := Open(":memory:")
 	defer s.Close()
-	if err := s.Put(&nostr.Event{Kind: 30630}); err == nil {
+	if err := s.Put(&nostr.Event{Kind: 30630}, Local); err == nil {
 		t.Error("Put should reject an event with no owner/id")
 	}
 }

@@ -139,11 +139,15 @@ type Dashboard struct {
 	shareGone            *template.Template
 	shareAuth            *template.Template
 
-	mu           sync.Mutex
-	cache        map[string]hydrateEntry // pubkey -> folders/private
-	driveKeys    map[string][32]byte     // pubkey -> unlocked drive key (in-memory only; one signer decrypt per session)
-	restoreTried map[string]bool         // pubkey -> a peer vault-restore was attempted this process (guards tryRestore)
-	driveKeyGen  sync.Mutex              // serializes drive-key create-on-first-use so two writers can't mint divergent keys
+	mu              sync.Mutex
+	cache           map[string]hydrateEntry // pubkey -> folders/private
+	driveKeys       map[string][32]byte     // pubkey -> unlocked drive key (in-memory only; one signer decrypt per session)
+	restoreDone     map[string]bool         // pubkey -> a peer vault-restore reached a definitive outcome (restored, or all backup peers confirmed empty)
+	restoreInflight map[string]bool         // pubkey -> a restore attempt is running (single-flight)
+	restoreAt       map[string]time.Time    // pubkey -> last restore attempt, to throttle retries while peers are down
+	reseedMu        sync.Mutex              // guards reseededAt
+	reseededAt      map[string]time.Time    // "pubkey|kind:dtag" -> last relay reseed, throttles perpetual re-broadcast of a lost event
+	driveKeyGen     sync.Mutex              // serializes drive-key create-on-first-use so two writers can't mint divergent keys
 
 	hydrateMu       sync.Mutex                        // guards hydrateInflight
 	hydrateInflight map[string]*hydrateCall           // pubkey -> in-flight background hydrate (single-flight)
@@ -232,7 +236,10 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		shareAuth:            template.Must(template.New("shareauth").Parse(shareAuthHTML)),
 		cache:                map[string]hydrateEntry{},
 		driveKeys:            map[string][32]byte{},
-		restoreTried:         map[string]bool{},
+		restoreDone:          map[string]bool{},
+		restoreInflight:      map[string]bool{},
+		restoreAt:            map[string]time.Time{},
+		reseededAt:           map[string]time.Time{},
 		hydrateInflight:      map[string]*hydrateCall{},
 		deletedFolders:       map[string]bool{},
 		pendingNodes:         map[string]map[string]pendingNode{},

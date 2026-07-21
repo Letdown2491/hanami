@@ -194,7 +194,7 @@ var helpHTML = htmlHead(styleCSS+finderCSS+settingsCSS+helpCSS) + wallpaperStyle
         <div class="scard">
           <div class="scard-h">Why they matter</div>
           <div class="hrow"><p>If none of your relays are reachable, your library can look empty for a moment. It fills back in as soon as a relay responds, or from this server's own copy of the index.</p></div>
-          <div class="hrow"><span class="hlead">Durability</span><p>Relays can prune or drop events, so hanami keeps a durable copy of your drive index and drive key, backs it up to your peers, and re-seeds any relay that has lost them. Your library and private-file keys never live on relays alone.</p></div>
+          <div class="hrow"><span class="hlead">Durability</span><p>Relays can prune or drop events, so hanami keeps a durable copy of your drive index and drive key, backs it up to your peers if you run them, and re-seeds any relay that has lost them. Your library and private-file keys never live on relays alone.</p></div>
           <div class="hrow"><span class="hlead">Manage relays</span><p>Add or reorder relays in <b>Settings → Relays</b>, or use <b>Re-sync from relays</b> to pull a fresh copy of your lists.</p></div>
         </div>
 
