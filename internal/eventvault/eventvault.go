@@ -45,7 +45,7 @@ import (
 // peer pushed here, whose source is the peer's node key).
 const Local = ""
 
-const schema = `
+const createTable = `
 CREATE TABLE IF NOT EXISTS events (
   owner      TEXT    NOT NULL,
   kind       INTEGER NOT NULL,
@@ -55,10 +55,11 @@ CREATE TABLE IF NOT EXISTS events (
   created_at INTEGER NOT NULL DEFAULT 0,
   raw        TEXT    NOT NULL,
   PRIMARY KEY (owner, kind, dtag, source)
-);
+);`
+
+const createIndexes = `
 CREATE INDEX IF NOT EXISTS idx_events_owner_source ON events(owner, source);
-CREATE INDEX IF NOT EXISTS idx_events_source ON events(source);
-`
+CREATE INDEX IF NOT EXISTS idx_events_source ON events(source);`
 
 // Store is the durable event vault.
 type Store struct{ db *sql.DB }
@@ -76,11 +77,78 @@ func Open(path string) (*Store, error) {
 			return nil, fmt.Errorf("eventvault: %s: %w", pragma, err)
 		}
 	}
-	if _, err := db.Exec(schema); err != nil {
+	// Create the table for a fresh vault (a no-op for an existing one, which may be on
+	// an older schema, brought current by migrate next), then build indexes only after
+	// the schema is guaranteed to have every indexed column.
+	if _, err := db.Exec(createTable); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("eventvault: schema: %w", err)
 	}
+	if err := migrate(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("eventvault: migrate: %w", err)
+	}
+	if _, err := db.Exec(createIndexes); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("eventvault: indexes: %w", err)
+	}
 	return &Store{db: db}, nil
+}
+
+// migrate brings an existing vault up to the current schema. The one migration so far:
+// peer replication added the `source` column and moved the primary key to include it. A
+// vault written before that has no `source` column, and SQLite cannot ALTER a primary
+// key, so the table is rebuilt and its rows are copied in as this instance's own events
+// (source ""), which is exactly what they were. Without this, opening a pre-source vault
+// fails on the source index and the daemon silently falls back to an in-memory vault,
+// dropping durability on upgrade. Idempotent: a vault already on the new schema is left
+// untouched.
+func migrate(db *sql.DB) error {
+	hasSource, err := columnExists(db, "events", "source")
+	if err != nil {
+		return err
+	}
+	if hasSource {
+		return nil
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	for _, stmt := range []string{
+		`ALTER TABLE events RENAME TO events_presource`,
+		createTable,
+		`INSERT INTO events (owner, kind, dtag, source, id, created_at, raw)
+		   SELECT owner, kind, dtag, '', id, created_at, raw FROM events_presource`,
+		`DROP TABLE events_presource`,
+	} {
+		if _, err := tx.Exec(stmt); err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// columnExists reports whether a table has the named column, via PRAGMA table_info.
+func columnExists(db *sql.DB, table, column string) (bool, error) {
+	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, ctype string
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return false, err
+		}
+		if name == column {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }
 
 // Close releases the database.

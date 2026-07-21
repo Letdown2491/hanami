@@ -1,6 +1,9 @@
 package eventvault
 
 import (
+	"database/sql"
+	"encoding/json"
+	"path/filepath"
 	"testing"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -140,5 +143,55 @@ func TestPutRejectsUnsigned(t *testing.T) {
 	defer s.Close()
 	if err := s.Put(&nostr.Event{Kind: 30630}, Local); err == nil {
 		t.Error("Put should reject an event with no owner/id")
+	}
+}
+
+// A vault written before peer replication added the `source` column must migrate in
+// place on open, preserving its rows, not fail into a throwaway in-memory vault (which
+// silently drops durability on upgrade, the drive index/keys stop being backed up).
+func TestOpenMigratesPreSourceSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "eventvault.db")
+
+	// Build a vault on the pre-source schema (the shape shipped before peer backup).
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec(`CREATE TABLE events (
+  owner TEXT NOT NULL, kind INTEGER NOT NULL, dtag TEXT NOT NULL DEFAULT '',
+  id TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL DEFAULT 0, raw TEXT NOT NULL,
+  PRIMARY KEY (owner, kind, dtag));
+CREATE INDEX idx_events_owner ON events(owner);`); err != nil {
+		t.Fatal(err)
+	}
+	owner := "daa4"
+	node := ev(owner, 30630, "node1", "id1", 100)
+	raw, _ := json.Marshal(node)
+	if _, err := old.Exec(`INSERT INTO events (owner, kind, dtag, id, created_at, raw) VALUES (?, ?, ?, ?, ?, ?)`,
+		node.PubKey, node.Kind, "node1", node.ID, int64(node.CreatedAt), string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Opening with the current code must migrate the schema in place, not error.
+	s, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open must migrate a pre-source vault, got error: %v", err)
+	}
+	defer s.Close()
+
+	// Pre-existing rows survive, readable as this instance's own (source Local).
+	got, err := s.AllFor(owner, Local, 30630)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != "id1" {
+		t.Fatalf("migrated rows: want 1 (id1), got %d %+v", len(got), got)
+	}
+	// And the migrated store is writable under the new, source-aware schema.
+	if err := s.Put(ev(owner, 30630, "node2", "id2", 200), Local); err != nil {
+		t.Fatalf("Put after migration: %v", err)
 	}
 }
