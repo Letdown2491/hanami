@@ -18,6 +18,11 @@ import (
 // omit every private file, so we refuse rather than migrate a partial library.
 var errLockedList = errors.New("Unlock your private list first, then import (otherwise your private files would be left behind).")
 
+// errListUnavailable blocks the import when none of your Blossom servers could be
+// listed (typically the signer wasn't connected to sign the /list request), so the
+// public file set is untrustworthy. Reconnect your signer and retry.
+var errListUnavailable = errors.New("Couldn't list your Blossom servers (is your signer connected?). Reconnect and try importing again, so no public files are missed.")
+
 // folderPlan is a folder node to create during migration, with its assigned id so
 // children can reference it as their parent, and its derived path for idempotent
 // dedup against an already-partly-migrated drive.
@@ -137,25 +142,61 @@ func planMigration(folderList []folders.Folder, priv privatelist.PrivateList, pu
 		}
 		files = append(files, n)
 	}
-	for _, it := range pubItems {
-		if privShas[it.SHA256] {
-			continue // a private ciphertext blob, already handled above
+	// Every public file to migrate: the UNION of /list blobs (pubItems) and public
+	// folder members (shaFolder). A foldered public file that /list didn't return, e.g.
+	// the signed /list failed mid-migration ("browser signer not connected"), still
+	// migrates from its kind:30065 metadata, so a /list hiccup can't strand a foldered
+	// file and leave its folder empty.
+	byList := map[string]*library.Item{}
+	for i := range pubItems {
+		byList[pubItems[i].SHA256] = &pubItems[i]
+	}
+	pubShas := map[string]bool{}
+	for i := range pubItems {
+		if !privShas[pubItems[i].SHA256] {
+			pubShas[pubItems[i].SHA256] = true
 		}
-		// Never migrate an octet-stream /list blob as public: that's exactly how a
-		// private ciphertext is stored, and if its private-list entry failed to load
-		// (a transient relay miss, not a lock) migrating it as public would leak it
-		// permanently. Skipping it leaves it Unindexed, recoverable on a re-run once
-		// the private list loads. Genuinely-binary public files land in Unindexed too
-		// (rare; the user can re-file them).
-		if it.Type == "application/octet-stream" {
+	}
+	for sha := range shaFolder { // shaFolder already excludes private shas
+		pubShas[sha] = true
+	}
+	shas := make([]string, 0, len(pubShas))
+	for sha := range pubShas {
+		shas = append(shas, sha)
+	}
+	sort.Strings(shas) // deterministic node order
+	for _, sha := range shas {
+		m := pubMeta[sha]
+		// Type/size/servers/time: prefer the /list descriptor when we have it, else the
+		// kind:30065 metadata, so a file absent from /list still gets full metadata.
+		mime, size, servers, uploaded := m.Type, int64(0), m.Servers, int64(0)
+		if m.Size != nil {
+			size = *m.Size
+		}
+		if it := byList[sha]; it != nil {
+			if it.Type != "" {
+				mime = it.Type
+			}
+			if it.Size != 0 {
+				size = it.Size
+			}
+			if len(it.Servers) != 0 {
+				servers = it.Servers
+			}
+			uploaded = it.Uploaded
+		}
+		// Never migrate an octet-stream blob as public: that's exactly how a private
+		// ciphertext is stored, and if its private-list entry failed to load (a transient
+		// miss, not a lock) migrating it as public would leak it permanently. Skipping it
+		// leaves it Unindexed, recoverable on a re-run. Genuinely-binary public files land
+		// in Unindexed too (rare; the user can re-file them).
+		if mime == "application/octet-stream" {
 			continue
 		}
-		m := pubMeta[it.SHA256]
 		files = append(files, drive.Node{
-			Type: drive.TypeFile, Name: m.Name, Parent: parentOf(shaFolder[it.SHA256]),
-			BlobHash: it.SHA256, Size: it.Size, MIME: it.Type, Public: true,
-			Servers: it.Servers, UploadedAt: it.Uploaded,
-			Dim: m.Dim, Alt: m.Alt,
+			Type: drive.TypeFile, Name: m.Name, Parent: parentOf(shaFolder[sha]),
+			BlobHash: sha, Size: size, MIME: mime, Public: true,
+			Servers: servers, UploadedAt: uploaded, Dim: m.Dim, Alt: m.Alt,
 		})
 	}
 	return fps, files
@@ -165,7 +206,7 @@ func planMigration(folderList []folders.Folder, priv privatelist.PrivateList, pu
 // items, and a sha->name map), bypassing cachedView, which, once a drive exists,
 // returns the drive model rather than legacy. The migration is the sole legacy
 // reader, so it must read the legacy events itself.
-func (d *Dashboard) legacyModel(ctx context.Context, sess *session.Session) ([]folders.Folder, privatelist.PrivateList, []library.Item, map[string]privatelist.FileMeta) {
+func (d *Dashboard) legacyModel(ctx context.Context, sess *session.Session) ([]folders.Folder, privatelist.PrivateList, []library.Item, map[string]privatelist.FileMeta, bool) {
 	var decrypt privatelist.DecryptFunc
 	if sess.Signer != nil {
 		sgn := sess.Signer
@@ -173,6 +214,22 @@ func (d *Dashboard) legacyModel(ctx context.Context, sess *session.Session) ([]f
 	}
 	fs, pl := d.hydrate(ctx, sess.Relays, sess.Pubkey, decrypt, sess.PassKey)
 	lib := library.Load(ctx, d.store, d.libraryServers(sess), sess.Pubkey, sess.Signer)
+	// listOK is false when every declared Blossom server failed to list (e.g. the
+	// signed /list couldn't be signed, "browser signer not connected"). Folder-membered
+	// public files still migrate from folder events + kind:30065, but an all-servers
+	// failure means the public /list is untrustworthy, so the migration should not run
+	// on it (unfoldered public files would be missed).
+	listOK := true
+	remote, ok := 0, 0
+	for _, s := range lib.Servers {
+		remote++
+		if s.OK {
+			ok++
+		}
+	}
+	if remote > 0 && ok == 0 {
+		listOK = false
+	}
 	// Public metadata for the migration: kind:30065 events (name/dim/alt), overlaid
 	// with folder name hints where a file has no meta name.
 	pubMeta := map[string]privatelist.FileMeta{}
@@ -185,7 +242,7 @@ func (d *Dashboard) legacyModel(ctx context.Context, sess *session.Session) ([]f
 			pubMeta[sha] = m
 		}
 	}
-	return fs, pl, lib.Items, pubMeta
+	return fs, pl, lib.Items, pubMeta, listOK
 }
 
 // drivePending counts the drive nodes the migration would still publish: legacy
@@ -195,7 +252,7 @@ func (d *Dashboard) drivePending(ctx context.Context, sess *session.Session) (in
 	if !d.cfg.DriveEnabled {
 		return 0, ""
 	}
-	fs, pl, pubItems, pubMeta := d.legacyModel(ctx, sess)
+	fs, pl, pubItems, pubMeta, _ := d.legacyModel(ctx, sess)
 	if pl.Locked {
 		return 0, errLockedList.Error() // block: private files would be silently dropped
 	}
@@ -234,7 +291,13 @@ func (d *Dashboard) drivePending(ctx context.Context, sess *session.Session) (in
 // that stays a separate, verified cleanup step, so an interrupted migration never
 // loses data. Returns the number of nodes published.
 func (d *Dashboard) migrateToDrive(ctx context.Context, sess *session.Session) (int, error) {
-	fs, pl, pubItems, pubMeta := d.legacyModel(ctx, sess)
+	fs, pl, pubItems, pubMeta, listOK := d.legacyModel(ctx, sess)
+	if !listOK {
+		// The public /list failed on every server: don't import against a partial view
+		// (unfoldered public files would be missed). Foldered files would still come in,
+		// but a clean retry once the signer is connected is safer.
+		return 0, errListUnavailable
+	}
 	if pl.Locked {
 		// Never import a locked list: its private files (and their keys) would be
 		// dropped, and their ciphertext blobs would be miscategorized as public.

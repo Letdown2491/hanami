@@ -2209,6 +2209,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/app/migrate-private", d.authed(d.MigratePrivateRun))
 	mux.HandleFunc("/app/migrate-unlock", d.authed(d.MigrateUnlock))
 	mux.HandleFunc("/app/migrate-mark", d.authed(d.MigrateMark))
+	mux.HandleFunc("/app/drive-reset", d.authed(d.DriveReset))
 	mux.HandleFunc("/app/pin", d.authed(d.TogglePin))
 	mux.HandleFunc("/app/adopt", d.authed(d.AdoptUnindexed))
 	mux.HandleFunc("/app/private-blob", d.authed(d.PrivateBlob))

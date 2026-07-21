@@ -6,7 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"hanami/internal/appdata"
 	"hanami/internal/blossom"
+	"hanami/internal/drive"
 	"hanami/internal/privatelist"
 	"hanami/internal/session"
 )
@@ -26,6 +28,7 @@ type migrateStatus struct {
 	LastRun     time.Time
 	Done        bool   // completed at least once this session
 	Err         string // a fatal reason it couldn't run (e.g. locked list)
+	Op          string // "" / "import" for a migration, "reset" for a drive wipe (labels the progress)
 }
 
 // Pct is migration progress 0-100.
@@ -117,6 +120,94 @@ func (d *Dashboard) runMigrate(ctx context.Context, sess *session.Session) {
 	d.migrateMu.Unlock()
 }
 
+// StartReset launches a background drive wipe (single flight): it tombstones every
+// drive node so a re-migration starts from a clean slate, keeping the drive key (so no
+// re-unlock) and never touching the legacy Bloom events or the blobs. Returns false if
+// the drive is off, something is already running, or the session can't sign.
+func (d *Dashboard) StartReset(sess *session.Session) bool {
+	if sess == nil || sess.Signer == nil || !d.cfg.DriveEnabled {
+		return false
+	}
+	d.migrateMu.Lock()
+	if d.migrateBy[sess.Pubkey].Running {
+		d.migrateMu.Unlock()
+		return false
+	}
+	d.migrateBy[sess.Pubkey] = migrateStatus{Running: true, Op: "reset", LastRun: d.migrateBy[sess.Pubkey].LastRun}
+	d.migrateMu.Unlock()
+	go d.runReset(context.Background(), sess)
+	return true
+}
+
+// bumpReset updates the wipe's live progress (nodes tombstoned of total).
+func (d *Dashboard) bumpReset(pubkey string, done, total int) {
+	d.migrateMu.Lock()
+	st := d.migrateBy[pubkey]
+	st.Op, st.Running, st.Migrated, st.Checked, st.Total = "reset", true, done, done, total
+	d.migrateBy[pubkey] = st
+	d.migrateMu.Unlock()
+}
+
+func (d *Dashboard) runReset(ctx context.Context, sess *session.Session) {
+	pk := sess.Pubkey
+	defer func() {
+		d.migrateMu.Lock()
+		st := d.migrateBy[pk]
+		st.Running, st.LastRun, st.Done = false, time.Now(), true
+		d.migrateBy[pk] = st
+		d.migrateMu.Unlock()
+		d.invalidateCacheFor(pk) // the drive is now empty; re-fetch the view
+	}()
+	tree, ok := d.loadDriveTree(ctx, sess)
+	if !ok {
+		return
+	}
+	var ids []string
+	for id := range tree.Nodes() {
+		ids = append(ids, id)
+	}
+	d.bumpReset(pk, 0, len(ids))
+	done := 0
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			return
+		}
+		// Tombstone (a Deleted node replaces it, newest-wins) rather than NIP-09, so the
+		// wipe is reliable even where NIP-09 isn't honored and doesn't spawn a delete
+		// goroutine per node.
+		if err := d.putNode(ctx, sess, id, drive.Node{Deleted: true}); err != nil {
+			d.migrateMu.Lock()
+			st := d.migrateBy[pk]
+			st.Err = err.Error()
+			d.migrateBy[pk] = st
+			d.migrateMu.Unlock()
+		}
+		done++
+		d.bumpReset(pk, done, len(ids))
+	}
+	// Clear the migration-complete marker so the empty drive reads as fresh.
+	if enc, _ := d.appdataCrypto(ctx, sess); enc != nil {
+		if ev, err := appdata.Event(appdata.NSMigrated, enc, migratedDoc{}); err == nil {
+			_ = d.publish(ctx, sess, ev)
+			d.migratedCache.setLocal(pk, migratedDoc{})
+		}
+	}
+}
+
+// DriveReset wipes the drive (background) and re-renders the modal, which polls the
+// progress. Used to recover from a bad migration and to iterate while testing.
+func (d *Dashboard) DriveReset(w http.ResponseWriter, r *http.Request) {
+	sess, ok := d.requireSigner(w, r, "reset the drive")
+	if !ok {
+		return
+	}
+	if d.refuseWhenImporting(w, sess) {
+		return
+	}
+	d.StartReset(sess)
+	d.renderMigrate(w, r, sess)
+}
+
 func (d *Dashboard) recordMigrate(pubkey, kind string) {
 	d.migrateMu.Lock()
 	defer d.migrateMu.Unlock()
@@ -176,14 +267,15 @@ func (d *Dashboard) ciphertextReachable(ctx context.Context, sess *session.Sessi
 }
 
 type migrateData struct {
-	Status     migrateStatus
-	Pending    int    // legacy entries still migratable (computed when not running)
-	CanRun     bool   // has a signer
-	Locked     bool   // the legacy private list is passphrase-locked: show an unlock field so private files aren't left behind
-	UnlockFail bool   // the last passphrase attempt didn't match
-	Marked     bool   // the hanami/migrated marker is set (migration recorded complete)
-	MarkedWhen string // the marker's date, formatted for display
-	CanMark    bool   // offer the "Mark as migrated" button: verified complete, not yet marked, sync on
+	Status        migrateStatus
+	Pending       int    // legacy entries still migratable (computed when not running)
+	CanRun        bool   // has a signer
+	Locked        bool   // the legacy private list is passphrase-locked: show an unlock field so private files aren't left behind
+	UnlockFail    bool   // the last passphrase attempt didn't match
+	Marked        bool   // the hanami/migrated marker is set (migration recorded complete)
+	MarkedWhen    string // the marker's date, formatted for display
+	CanMark       bool   // offer the "Mark as migrated" button: verified complete, not yet marked, sync on
+	HasDriveNodes bool   // the drive already holds nodes (offer "Reset drive" to wipe + re-migrate clean)
 }
 
 // MigratePrivate renders the migration panel (polls itself while running).
@@ -285,6 +377,12 @@ func (d *Dashboard) renderMigrateWith(w http.ResponseWriter, r *http.Request, se
 	// Offer "Mark as migrated" only once the drive verifies nothing is left, it isn't
 	// already marked, and sync is on (the marker is app-data).
 	canMark := !st.Running && !locked && !marked && pending == 0 && sess.CanUpload() && d.appdataSyncOn(r)
+	hasNodes := false
+	if !st.Running {
+		if tree, ok := d.loadDriveTree(r.Context(), sess); ok && len(tree.Nodes()) > 0 {
+			hasNodes = true
+		}
+	}
 	w.Header().Set("content-type", "text/html; charset=utf-8")
-	_ = d.migrateModal.Execute(w, migrateData{Status: st, Pending: pending, CanRun: sess.CanUpload(), Locked: locked, UnlockFail: unlockFail, Marked: marked, MarkedWhen: markedWhen, CanMark: canMark})
+	_ = d.migrateModal.Execute(w, migrateData{Status: st, Pending: pending, CanRun: sess.CanUpload(), Locked: locked, UnlockFail: unlockFail, Marked: marked, MarkedWhen: markedWhen, CanMark: canMark, HasDriveNodes: hasNodes})
 }

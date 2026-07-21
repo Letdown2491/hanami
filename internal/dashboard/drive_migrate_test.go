@@ -63,6 +63,37 @@ func TestPlanMigration(t *testing.T) {
 	}
 }
 
+// REPRO (prod 0.8.0): a public file that is a member of a folder (and has kind:30065
+// metadata) but is MISSING from /list, e.g. the signed /list failed mid-migration
+// ("browser signer not connected"), must still migrate into its folder from folder
+// membership. Otherwise the folder migrates empty and the files are stranded (the
+// top-level Logos bug).
+func TestPlanMigrationFolderedPublicMissingFromList(t *testing.T) {
+	folderList := []folders.Folder{
+		{Path: "Logos", Name: "Logos", SHAs: []string{"logo1", "logo2"}},
+	}
+	var pubItems []library.Item // /list returned nothing (it failed during migration)
+	sz := int64(1024)
+	pubMeta := map[string]privatelist.FileMeta{
+		"logo1": {SHA256: "logo1", Name: "a.png", Type: "image/png", Size: &sz, Servers: []string{"https://s"}},
+		"logo2": {SHA256: "logo2", Name: "b.png", Type: "image/png", Size: &sz, Servers: []string{"https://s"}},
+	}
+	folderPlans, files := planMigration(folderList, privatelist.PrivateList{}, pubItems, pubMeta, counterID())
+	if len(folderPlans) != 1 {
+		t.Fatalf("want the Logos folder, got %+v", folderPlans)
+	}
+	logos := folderPlans[0]
+	got := 0
+	for _, f := range files {
+		if f.Public && f.Parent == logos.ID {
+			got++
+		}
+	}
+	if got != 2 {
+		t.Errorf("foldered public files missing from /list should still migrate into their folder; got %d nodes, want 2", got)
+	}
+}
+
 // P0: a private file's server hints and a public file's placement/timestamp are
 // preserved through the migration (so a private blob on a since-removed server
 // stays locatable, and public upload dates + sort order survive).
