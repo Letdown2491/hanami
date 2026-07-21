@@ -31,7 +31,11 @@ features apply everywhere.
   no longer shows the library's unlock bar). Your original Bloom events are left
   intact so it can be re-run. It lives on its own `drive_enabled`-gated Settings
   page. Mutations are refused while a migration runs, so a concurrent change can't
-  be lost to or resurrected by the import.
+  be lost to or resurrected by the import. Foldered public files import from their
+  folder membership and metadata even if a server list momentarily fails, and the
+  tool refuses to run when no server can be listed, so a disconnected signer can't
+  produce a half-migrated drive. A **Reset drive** action wipes the drive (leaving
+  your Bloom events and blobs untouched) so you can re-import from a clean slate.
 - **Your settings follow your account.** Layout, sort, upload and share defaults,
   wallpaper, and Blossom-server display names now sync through an encrypted NIP-78
   app-data record keyed to your npub, so a new browser or device inherits them once
@@ -56,6 +60,14 @@ features apply everywhere.
   them. So a relay pruning or losing events can no longer take your library structure
   or your private-file decryption keys with it: the next load heals from the local
   copy (or, on a fresh disk, from a peer) and repopulates the relays.
+
+### Fixed
+- **Folder counts reflect the whole subtree.** A folder's "N items" now counts its
+  own files plus everything in its subfolders, so a container folder (files only in
+  subfolders) no longer reads "0 items."
+- **Library icon/list toggle.** Switching back to icon view from a saved list view
+  now works; the Icons button carries an explicit view that overrides the saved
+  preference instead of falling back to it.
 
 ## [0.7.0] - 2026-07-19
 

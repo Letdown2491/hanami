@@ -339,6 +339,15 @@ Idempotency: re-running migrates only items that lack a 30630 node, so a mid-run
 failure (or a fresh instance finishing the job) is safe. This is the **only**
 remaining folder/file migration; 30630 is the final schema.
 
+Robustness: a public file is migrated from the **union** of `/list` and its folder
+membership (its 30065 metadata supplies name/type/size/servers), so a foldered
+public file whose signed `/list` momentarily failed is still imported into its
+folder rather than stranded (which would leave the folder empty). If **no** server
+can be listed at all, the migration refuses rather than run against a partial view.
+A **Reset drive** action tombstones every drive node (keeping the drive key,
+leaving legacy events and blobs untouched) so a bad or partial import can be redone
+from a clean slate.
+
 **Drive-only writes.** New writes go to 30630 only. An older hanami build (or any
 non-hanami client) reads the legacy kinds and so will **not see** the drive, and a
 new build does not read legacy in its main view. The guidance is simply **upgrade
