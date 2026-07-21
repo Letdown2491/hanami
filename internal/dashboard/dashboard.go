@@ -1290,6 +1290,28 @@ func viewHref(view, path, server, q, kind string) string {
 	return "/?" + v.Encode()
 }
 
+// viewToggleHref is viewHref for the icon/list toggle buttons only: it ALWAYS carries an
+// explicit view param (even for "icons"), so clicking Icons from a saved "list" view
+// actually overrides the preference. Ordinary links use viewHref, which keeps "icons"
+// paramless (the clean default URL).
+func viewToggleHref(view, path, server, q, kind string) string {
+	v := url.Values{}
+	v.Set("view", view)
+	if path != "" {
+		v.Set("path", path)
+	}
+	if server != "" {
+		v.Set("server", server)
+	}
+	if q != "" {
+		v.Set("q", q)
+	}
+	if kind != "" {
+		v.Set("kind", kind)
+	}
+	return "/?" + v.Encode()
+}
+
 // sortFileItems orders files by the chosen field/direction (stable, so ties keep
 // their listing order). Folders are handled separately (they always lead).
 func sortFileItems(items []fileItem, by, dir string) {
@@ -1422,9 +1444,10 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	if qDir == "asc" || qDir == "desc" {
 		dir = qDir
 	}
-	if qView != "" || qSort != "" || qDir != "" {
-		// Preserve every other pref (thumbs, strip-meta, wallpaper); only view/sort/
-		// dir change here (applied cold-safely to the authoritative prefs).
+	if view != prefs.View || sortBy != prefs.Sort || dir != prefs.Dir {
+		// A param actually changed the resolved view/sort/dir: persist it (cold-safely,
+		// preserving every other pref). Only on a real change, so ordinary navigation
+		// (which now carries ?view= for both modes) doesn't republish prefs every click.
 		d.prefsCache.writeSynced(w, r, func(p uiPrefs) uiPrefs {
 			p.View, p.Sort, p.Dir = view, sortBy, dir
 			return p
@@ -1943,8 +1966,8 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		UnlockHref:      unlockHref,
 		Back:            backURI,
 		ListView:        view == "list",
-		IconsHref:       viewHref("icons", path, server, query, kind),
-		ListHref:        viewHref("list", path, server, query, kind),
+		IconsHref:       viewToggleHref("icons", path, server, query, kind),
+		ListHref:        viewToggleHref("list", path, server, query, kind),
 		AllFilesHref:    viewHref(view, "", "", "", ""),
 		PrivateHref:     viewHref(view, "", "", "", privateKind),
 		PrivateActive:   privateView,
