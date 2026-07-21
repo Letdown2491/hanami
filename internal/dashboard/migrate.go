@@ -177,10 +177,10 @@ func (d *Dashboard) ciphertextReachable(ctx context.Context, sess *session.Sessi
 
 type migrateData struct {
 	Status     migrateStatus
-	Pending    int  // legacy entries still migratable (computed when not running)
-	CanRun     bool // has a signer
-	Locked     bool // the legacy private list is passphrase-locked: show an unlock field so private files aren't left behind
-	UnlockFail bool // the last passphrase attempt didn't match
+	Pending    int    // legacy entries still migratable (computed when not running)
+	CanRun     bool   // has a signer
+	Locked     bool   // the legacy private list is passphrase-locked: show an unlock field so private files aren't left behind
+	UnlockFail bool   // the last passphrase attempt didn't match
 	Marked     bool   // the hanami/migrated marker is set (migration recorded complete)
 	MarkedWhen string // the marker's date, formatted for display
 	CanMark    bool   // offer the "Mark as migrated" button: verified complete, not yet marked, sync on

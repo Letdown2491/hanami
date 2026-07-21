@@ -190,7 +190,7 @@ func (c *appdataCache[T]) loadCtx(ctx context.Context, sess *session.Session) T 
 		return c.def()
 	}
 	_, dec := c.d.appdataCrypto(ctx, sess)
-	evs := c.d.fetchAppData(ctx, sess.Relays, sess.Pubkey, c.ns)
+	evs := c.d.fetchAppDataVaulted(ctx, sess, c.ns)
 	c.store(sess.Pubkey, evs[c.ns], dec)
 	if val, ok, _ := c.peek(sess.Pubkey); ok {
 		return val
@@ -272,7 +272,7 @@ func (d *Dashboard) hydrateAppDataAsync(sess *session.Session) {
 			nss = append(nss, c.namespace())
 		}
 		_, dec := d.appdataCrypto(ctx, sess)
-		evs := d.fetchAppData(ctx, sess.Relays, sess.Pubkey, nss...)
+		evs := d.fetchAppDataVaulted(ctx, sess, nss...)
 		d.storeHydrated(sess.Pubkey, gen, evs, dec)
 	}()
 }

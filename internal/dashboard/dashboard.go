@@ -34,6 +34,7 @@ import (
 	"hanami/internal/blossom"
 	"hanami/internal/browsersign"
 	"hanami/internal/config"
+	"hanami/internal/eventvault"
 	"hanami/internal/folders"
 	"hanami/internal/library"
 	"hanami/internal/peers"
@@ -138,22 +139,23 @@ type Dashboard struct {
 	shareGone            *template.Template
 	shareAuth            *template.Template
 
-	mu          sync.Mutex
-	cache       map[string]hydrateEntry // pubkey -> folders/private
-	driveKeys   map[string][32]byte     // pubkey -> unlocked drive key (in-memory only; one signer decrypt per session)
-	driveKeyGen sync.Mutex              // serializes drive-key create-on-first-use so two writers can't mint divergent keys
+	mu           sync.Mutex
+	cache        map[string]hydrateEntry // pubkey -> folders/private
+	driveKeys    map[string][32]byte     // pubkey -> unlocked drive key (in-memory only; one signer decrypt per session)
+	restoreTried map[string]bool         // pubkey -> a peer vault-restore was attempted this process (guards tryRestore)
+	driveKeyGen  sync.Mutex              // serializes drive-key create-on-first-use so two writers can't mint divergent keys
 
-	hydrateMu               sync.Mutex                        // guards hydrateInflight
-	hydrateInflight         map[string]*hydrateCall           // pubkey -> in-flight background hydrate (single-flight)
-	deletedFolders          map[string]bool                   // folder address -> deleted this session (NIP-09 suppression)
-	pendingNodes            map[string]map[string]pendingNode // pubkey -> node id -> recent local drive write (create/edit/tombstone), overlaid on the relay fetch so writes show instantly and survive propagation lag; TTL-aged
-	driveNodes              map[string]driveNodesEntry        // pubkey -> cached decrypted drive nodes, so a mutation resolves its target and a render assembles the tree without re-fetching every node; dropped on any publish (invalidateCacheFor)
+	hydrateMu       sync.Mutex                        // guards hydrateInflight
+	hydrateInflight map[string]*hydrateCall           // pubkey -> in-flight background hydrate (single-flight)
+	deletedFolders  map[string]bool                   // folder address -> deleted this session (NIP-09 suppression)
+	pendingNodes    map[string]map[string]pendingNode // pubkey -> node id -> recent local drive write (create/edit/tombstone), overlaid on the relay fetch so writes show instantly and survive propagation lag; TTL-aged
+	driveNodes      map[string]driveNodesEntry        // pubkey -> cached decrypted drive nodes, so a mutation resolves its target and a render assembles the tree without re-fetching every node; dropped on any publish (invalidateCacheFor)
 	// NIP-78 app-data (kind:30078), one generic cache per namespace, all hydrated in
 	// one relay round-trip (hydrateAppDataAsync) and written cold-safely (see appdataCache).
 	appdataCaches    []appdataHydratable
-	appdataFetching  map[string]bool   // pubkey -> a single-flight all-namespace hydrate is in flight
-	appdataGen       map[string]uint64 // pubkey -> logout generation; bumped on forget so a stale in-flight goroutine can't repopulate the cache
-	appdataMu        sync.Mutex        // guards appdataFetching + appdataGen
+	appdataFetching  map[string]bool                                                                                         // pubkey -> a single-flight all-namespace hydrate is in flight
+	appdataGen       map[string]uint64                                                                                       // pubkey -> logout generation; bumped on forget so a stale in-flight goroutine can't repopulate the cache
+	appdataMu        sync.Mutex                                                                                              // guards appdataFetching + appdataGen
 	appdataFetch     func(ctx context.Context, relays []string, pubkey string, namespaces ...string) map[string]*nostr.Event // test seam for fetchAppData; nil in production
 	prefsCache       *appdataCache[uiPrefs]
 	pinsCache        *appdataCache[[]pinRef]
@@ -186,8 +188,9 @@ type Dashboard struct {
 	scrubWake chan struct{} // pokes RunBackgroundScrub to re-read scrubMin after a settings change
 	shareOn   atomic.Bool   // master switch: are share links enabled (owner setting; persisted)
 
-	signHub *browsersign.Hub // bridges NIP-07 browser signing to the Signer interface
-	shares  *shares.Store    // persisted share links (server-mediated, expiring/revocable)
+	signHub *browsersign.Hub  // bridges NIP-07 browser signing to the Signer interface
+	shares  *shares.Store     // persisted share links (server-mediated, expiring/revocable)
+	vault   *eventvault.Store // durable local copy of drive-critical events (DK + nodes), healed on read, re-seeded to relays + peers
 
 	shareGrantMu sync.Mutex            // guards shareGrants
 	shareGrants  map[string]shareGrant // ephemeral recipient auth for npub-gated shares (not member sessions)
@@ -197,56 +200,57 @@ type Dashboard struct {
 // empty), which is convenient for tests.
 func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, pool *nostr.SimplePool) *Dashboard {
 	d := &Dashboard{
-		cfg:                     cfg,
-		store:                   store,
-		sessions:                sessions,
-		pool:                    pool,
-		ingest:                  newIngestLimiter(cfg.MaxConcurrentUploads),
-		signIn:                  template.Must(template.New("signin").Parse(signInHTML)),
-		library:                 template.Must(template.New("library").Funcs(iconFuncs).Parse(libraryHTML + duraMeterDefine + sharesPaneDefine)),
-		settings:                template.Must(template.New("settings").Funcs(iconFuncs).Funcs(settingsFuncs).Parse(settingsHTML)),
-		transferModal:           template.Must(template.New("transfer").Parse(transferModalHTML)),
-		viewModal:               template.Must(template.New("view").Parse(viewModalHTML)),
-		renameModal:             template.Must(template.New("rename").Parse(renameModalHTML)),
-		moveModal:               template.Must(template.New("move").Parse(moveModalHTML)),
-		moveFolderModal:         template.Must(template.New("movefolder").Parse(moveFolderModalHTML)),
-		mergeFolderModal:        template.Must(template.New("mergefolder").Parse(mergeFolderModalHTML)),
-		renameFolderModal:       template.Must(template.New("renamefolder").Parse(renameFolderModalHTML)),
-		customizeFolderModal:    template.Must(template.New("customizefolder").Parse(customizeFolderModalHTML)),
-		uploadModal:             template.Must(template.New("upload").Funcs(iconFuncs).Parse(uploadModalHTML)),
-		newFolder:               template.Must(template.New("newfolder").Parse(newFolderModalHTML)),
-		durabilityModal:         template.Must(template.New("durability").Parse(durabilityModalHTML + duraMeterDefine)),
-		migrateModal:            template.Must(template.New("migrate").Parse(migrateModalHTML)),
-		bulkCopy:                template.Must(template.New("bulkcopy").Parse(bulkCopyModalHTML)),
-		bulkMove:                template.Must(template.New("bulkmove").Parse(bulkMoveModalHTML)),
-		bulkDownload:            template.Must(template.New("bulkdl").Parse(bulkDownloadModalHTML)),
-		shareDialog:             template.Must(template.New("sharedlg").Parse(shareDialogHTML)),
-		shareCreated:            template.Must(template.New("sharemade").Parse(shareCreatedHTML)),
-		help:                    template.Must(template.New("help").Funcs(iconFuncs).Parse(helpHTML)),
-		shareView:               template.Must(template.New("shareview").Parse(shareViewHTML)),
-		shareFolderView:         template.Must(template.New("sharefolderview").Parse(shareFolderViewHTML)),
-		shareGone:               template.Must(template.New("sharegone").Parse(shareGoneHTML)),
-		shareAuth:               template.Must(template.New("shareauth").Parse(shareAuthHTML)),
-		cache:                   map[string]hydrateEntry{},
-		driveKeys:               map[string][32]byte{},
-		hydrateInflight:         map[string]*hydrateCall{},
-		deletedFolders:          map[string]bool{},
-		pendingNodes:            map[string]map[string]pendingNode{},
-		driveNodes:              map[string]driveNodesEntry{},
-		appdataFetching:         map[string]bool{},
-		appdataGen:              map[string]uint64{},
-		repairSeen:              map[string]bool{},
-		scrubByPK:               map[string]*scrubRun{},
-		migrateBy:               map[string]migrateStatus{},
-		profiles:                map[string]profEntry{},
-		profFetch:               map[string]bool{},
-		verified:                newVerifiedPlacement(),
-		fileCache:               map[string]privatelist.PrivateEntry{},
-		legacyCache:             map[string]legacyCacheEntry{},
-		scrubWake:               make(chan struct{}, 1),
-		peerStat:                map[string]peerBackup{},
-		peerWake:                make(chan struct{}, 1),
-		shareGrants:             map[string]shareGrant{},
+		cfg:                  cfg,
+		store:                store,
+		sessions:             sessions,
+		pool:                 pool,
+		ingest:               newIngestLimiter(cfg.MaxConcurrentUploads),
+		signIn:               template.Must(template.New("signin").Parse(signInHTML)),
+		library:              template.Must(template.New("library").Funcs(iconFuncs).Parse(libraryHTML + duraMeterDefine + sharesPaneDefine)),
+		settings:             template.Must(template.New("settings").Funcs(iconFuncs).Funcs(settingsFuncs).Parse(settingsHTML)),
+		transferModal:        template.Must(template.New("transfer").Parse(transferModalHTML)),
+		viewModal:            template.Must(template.New("view").Parse(viewModalHTML)),
+		renameModal:          template.Must(template.New("rename").Parse(renameModalHTML)),
+		moveModal:            template.Must(template.New("move").Parse(moveModalHTML)),
+		moveFolderModal:      template.Must(template.New("movefolder").Parse(moveFolderModalHTML)),
+		mergeFolderModal:     template.Must(template.New("mergefolder").Parse(mergeFolderModalHTML)),
+		renameFolderModal:    template.Must(template.New("renamefolder").Parse(renameFolderModalHTML)),
+		customizeFolderModal: template.Must(template.New("customizefolder").Parse(customizeFolderModalHTML)),
+		uploadModal:          template.Must(template.New("upload").Funcs(iconFuncs).Parse(uploadModalHTML)),
+		newFolder:            template.Must(template.New("newfolder").Parse(newFolderModalHTML)),
+		durabilityModal:      template.Must(template.New("durability").Parse(durabilityModalHTML + duraMeterDefine)),
+		migrateModal:         template.Must(template.New("migrate").Parse(migrateModalHTML)),
+		bulkCopy:             template.Must(template.New("bulkcopy").Parse(bulkCopyModalHTML)),
+		bulkMove:             template.Must(template.New("bulkmove").Parse(bulkMoveModalHTML)),
+		bulkDownload:         template.Must(template.New("bulkdl").Parse(bulkDownloadModalHTML)),
+		shareDialog:          template.Must(template.New("sharedlg").Parse(shareDialogHTML)),
+		shareCreated:         template.Must(template.New("sharemade").Parse(shareCreatedHTML)),
+		help:                 template.Must(template.New("help").Funcs(iconFuncs).Parse(helpHTML)),
+		shareView:            template.Must(template.New("shareview").Parse(shareViewHTML)),
+		shareFolderView:      template.Must(template.New("sharefolderview").Parse(shareFolderViewHTML)),
+		shareGone:            template.Must(template.New("sharegone").Parse(shareGoneHTML)),
+		shareAuth:            template.Must(template.New("shareauth").Parse(shareAuthHTML)),
+		cache:                map[string]hydrateEntry{},
+		driveKeys:            map[string][32]byte{},
+		restoreTried:         map[string]bool{},
+		hydrateInflight:      map[string]*hydrateCall{},
+		deletedFolders:       map[string]bool{},
+		pendingNodes:         map[string]map[string]pendingNode{},
+		driveNodes:           map[string]driveNodesEntry{},
+		appdataFetching:      map[string]bool{},
+		appdataGen:           map[string]uint64{},
+		repairSeen:           map[string]bool{},
+		scrubByPK:            map[string]*scrubRun{},
+		migrateBy:            map[string]migrateStatus{},
+		profiles:             map[string]profEntry{},
+		profFetch:            map[string]bool{},
+		verified:             newVerifiedPlacement(),
+		fileCache:            map[string]privatelist.PrivateEntry{},
+		legacyCache:          map[string]legacyCacheEntry{},
+		scrubWake:            make(chan struct{}, 1),
+		peerStat:             map[string]peerBackup{},
+		peerWake:             make(chan struct{}, 1),
+		shareGrants:          map[string]shareGrant{},
 	}
 	d.hydrate = d.poolHydrate
 	d.redTarget.Store(int64(cfg.RedundancyTarget))
@@ -265,6 +269,17 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		d.shares, _ = shares.Open(":memory:")
 	}
 	d.shares.Prune(time.Now()) // drop revoked/expired rows left from earlier runs
+	// The durable drive-event vault (DK + drive nodes), so a relay loss can't take
+	// the drive index or private-file keys with it. In-memory when there's no data
+	// dir (tests), so nothing lands in the cwd.
+	if cfg.DataDir == "" {
+		d.vault, _ = eventvault.Open(":memory:")
+	} else if v, err := eventvault.Open(filepath.Join(cfg.DataDir, "eventvault.db")); err == nil {
+		d.vault = v
+	} else {
+		log.Printf("eventvault: %v (using an in-memory vault)", err)
+		d.vault, _ = eventvault.Open(":memory:")
+	}
 	// NIP-07 sign-in gets a browser-bridge signer so the daemon can request
 	// signatures/NIP-44 from the extension, full parity with a bunker.
 	d.signHub = browsersign.NewHub()
@@ -1485,7 +1500,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	}
 	fp := newFolderPolicy(folderList) // O(1) share-policy lookups, built once per render
 	blockedShas := fp.blockedShas()   // public blobs in a non-shareable folder subtree
-	names := d.serverNamesOf(r) // user's server display names (kind:30078)
+	names := d.serverNamesOf(r)       // user's server display names (kind:30078)
 	serverCrumb := ""
 	if server != "" {
 		serverCrumb = "This server"
@@ -2068,8 +2083,8 @@ func (d *Dashboard) Logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if sess := d.sessions.ForRequest(r); sess != nil {
-		d.forgetDriveKey(sess.Pubkey)  // don't leave the unlocked drive key in memory
-		d.forgetAppData(sess.Pubkey)   // nor the synced prefs/pins/names/marker caches
+		d.forgetDriveKey(sess.Pubkey) // don't leave the unlocked drive key in memory
+		d.forgetAppData(sess.Pubkey)  // nor the synced prefs/pins/names/marker caches
 		d.sessions.Disconnect(sess.Token)
 	}
 	d.clearSessionCookie(w)
@@ -2285,6 +2300,12 @@ func (d *Dashboard) blossomGuard(next http.Handler) http.Handler {
 				h.Set("X-Reason", "mirror accepts PUT")
 				http.Error(w, "mirror accepts PUT", http.StatusMethodNotAllowed)
 			}
+			return
+		}
+		if r.URL.Path == "/peer/events" {
+			// Durable drive-event backup between peers (node-key authed). GET serves an
+			// owner's events for a restore/diff, POST accepts a backup batch.
+			d.PeerEvents(w, r)
 			return
 		}
 		isIngest := r.Method == http.MethodPut && (r.URL.Path == "/upload" || r.URL.Path == "/media")

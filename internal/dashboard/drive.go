@@ -34,10 +34,19 @@ func (d *Dashboard) loadDriveKey(ctx context.Context, sess *session.Session) ([d
 	if dec == nil {
 		return zero, false // read-only session: can't unlock
 	}
-	evs := d.fetchAppData(ctx, sess.Relays, sess.Pubkey, appdata.NSDriveKey)
+	evs := d.fetchAppDataVaulted(ctx, sess, appdata.NSDriveKey)
 	ev, ok := evs[appdata.NSDriveKey]
 	if !ok {
-		return zero, false // no drive yet
+		// Nothing on relays or in the local vault. On a fresh disk that's just an empty
+		// vault, not a keyless user, so try a one-time peer restore, then re-read.
+		if d.tryRestore(sess.Pubkey) {
+			d.restoreFromPeers(ctx, sess.Pubkey)
+			evs = d.fetchAppDataVaulted(ctx, sess, appdata.NSDriveKey)
+			ev, ok = evs[appdata.NSDriveKey]
+		}
+		if !ok {
+			return zero, false // genuinely no drive yet
+		}
 	}
 	var doc drive.KeyDoc
 	if err := appdata.Parse(ev, dec, &doc); err != nil {
@@ -457,7 +466,7 @@ func (d *Dashboard) cachedDriveNodes(ctx context.Context, sess *session.Session,
 		return e.nodes
 	}
 	raw := map[string]fetchedNode{}
-	for _, ev := range d.fetchDriveNodes(ctx, sess.Relays, sess.Pubkey) {
+	for _, ev := range d.fetchDriveNodesVaulted(ctx, sess) {
 		id, n, err := drive.ParseNode(ev, dk)
 		if err != nil || id == "" {
 			continue

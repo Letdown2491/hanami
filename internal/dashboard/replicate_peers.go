@@ -192,6 +192,10 @@ func (d *Dashboard) replicateToPeersOnce(ctx context.Context, s signer.Signer) {
 		if p.URL == "" {
 			continue // inbound-only peer (accept its backups, but nothing to push to)
 		}
+		// Back up the drive index (DK + nodes) to the peer first: it's tiny next to the
+		// blobs and it's the part whose loss is unrecoverable, so it should never wait
+		// behind a long blob backlog.
+		d.replicateEventsToPeer(ctx, s, p.URL)
 		have, reachable, lastErr := d.peerHave(ctx, s, p.URL, node)
 		present, pushed, failed, attempted := 0, 0, 0, 0
 		for _, b := range blobs {
