@@ -5,7 +5,6 @@ import (
 	"context"
 	"net/http"
 	"strings"
-	"time"
 
 	"hanami/internal/blossom"
 	"hanami/internal/privatelist"
@@ -49,43 +48,6 @@ func (d *Dashboard) PrivateBlob(w http.ResponseWriter, r *http.Request) {
 	// as the public /blob proxy.
 	w.Header().Set("cache-control", "private, no-store")
 	serveBlobSafely(w, r, sha, bytes.NewReader(plain))
-}
-
-// Unlock derives the passphrase key for a passphrase-locked private list and
-// caches it on the session, so the list's entries become visible. Networked
-// (it reads the raw list from relays). Ports unlockPrivateList.
-func (d *Dashboard) Unlock(w http.ResponseWriter, r *http.Request) {
-	if !requirePost(w, r) {
-		return
-	}
-	sess, ok := d.requireSession(w, r)
-	if !ok {
-		return
-	}
-	// Return to the view the user unlocked from (with an ?unlock=fail hint on a
-	// bad passphrase), rather than bouncing to root.
-	back := backOf(r)
-	failURL := back
-	if strings.Contains(failURL, "?") {
-		failURL += "&unlock=fail"
-	} else {
-		failURL += "?unlock=fail"
-	}
-	passphrase := r.PostFormValue("passphrase")
-	if passphrase == "" || d.pool == nil || len(sess.Relays) == 0 {
-		http.Redirect(w, r, failURL, http.StatusSeeOther)
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
-	defer cancel()
-	content := privatelist.FetchRaw(ctx, d.pool, sess.Relays, sess.Pubkey)
-	key, err := privatelist.Unlock(content, passphrase)
-	if err != nil {
-		http.Redirect(w, r, failURL, http.StatusSeeOther)
-		return
-	}
-	d.sessions.SetPassKey(sess.Token, key)
-	http.Redirect(w, r, back, http.StatusSeeOther)
 }
 
 // findPrivateEntry returns the decrypted private entry for a ciphertext hash, or

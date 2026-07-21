@@ -89,15 +89,6 @@ var libraryHTML = htmlHead(styleCSS+finderCSS) + wallpaperStyleBlock + `
     <main class="main">
       {{if .SignerReconnecting}}{{template "signer-banner" .}}{{end}}
       {{if .SharedActive}}{{template "shares-pane" .}}{{else}}
-      {{if .Locked}}
-      <form class="unlockbar" method="post" action="/app/unlock" h-boost="false">
-        <span>🔒</span>
-        <input type="hidden" name="back" value="{{.Back}}">
-        <input type="password" name="passphrase" placeholder="Private-list passphrase" autocomplete="off" required>
-        <button type="submit">Unlock</button>
-        {{if .UnlockError}}<span class="unlock-err">Incorrect passphrase</span>{{end}}
-      </form>
-      {{end}}
 
       {{if .Items}}
         {{if .ListView}}

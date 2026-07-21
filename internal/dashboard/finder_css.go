@@ -491,18 +491,10 @@ label.xfer-row:hover{background:var(--panel-2)}
 .mv2-div{height:1px;background:var(--line);margin:.5rem .1rem}
 @media (prefers-reduced-motion:reduce){.mv2-go{transition:none}}
 
-/* unlock (private list) */
-.unlockbar{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin:0 0 1.3rem;padding:.7rem .9rem;
-  background:var(--panel);border:1px solid var(--line);border-radius:10px}
+/* signer reconnect banner */
 .signer-banner{display:flex;align-items:center;gap:.6rem;margin:0 0 1.2rem;padding:.65rem .9rem;border-radius:10px;
   background:color-mix(in srgb,var(--accent) 10%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);
   color:var(--text);font-size:.84rem;line-height:1.45}
-.unlockbar input{flex:1;min-width:150px;font:inherit;font-size:.88rem;padding:.4rem .7rem;border:1px solid var(--line);
-  border-radius:7px;background:var(--bg);color:var(--text)}
-.unlockbar button{font:inherit;font-weight:600;padding:.4rem .9rem;border:1px solid var(--line);border-radius:7px;
-  background:var(--bg);color:var(--text);cursor:pointer}
-.unlockbar button:hover{background:var(--accent);color:#fff;border-color:var(--accent)}
-.unlock-err{color:var(--accent);font-family:var(--mono);font-size:.76rem}
 
 /* pager */
 .more{grid-column:1 / -1;text-align:center;color:var(--muted);font-size:.78rem;padding:1.1rem 0;font-family:var(--mono)}

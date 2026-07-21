@@ -871,8 +871,6 @@ type libraryData struct {
 	FileCount          int
 	PrivateCount       int
 	TotalBytes         string
-	Locked             bool
-	UnlockError        bool
 	MoreHref           string // infinite-scroll sentinel target ("" = no more)
 	ClearHref          string // re-render page 1 to clear the bulk selection
 }
@@ -1566,17 +1564,11 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	nameBySha := d.nameMap(r.Context(), sess, folderList)
 	typeBySha := d.typeMap(r.Context(), sess) // kind:30065 type, a fallback when /list carries none
 
-	// A NIP-07 browser signer's bridge is down (notably right after a service restart):
-	// the DK can't decrypt, so the drive and private files are unavailable and the view
-	// would otherwise fall back to the legacy/passphrase screen (reads as "my data is
-	// gone"). Instead show a reconnect banner that self-polls until the signer is back,
-	// then reloads the real view. This also covers a subtler window: the bridge is up but
-	// the drive key hasn't been fetched/decrypted yet, so driveActive fell back to the
-	// legacy hydrate with priv.Locked set. For a known drive user (the key event is in our
-	// durable vault) that Locked view is transient, not real, so keep the banner up rather
-	// than flash a misleading passphrase prompt until the drive resolves.
-	driveExpected := d.driveKeyKnownLocally(sess.Pubkey)
-	signerReconnecting := usesBrowserSigner(sess) && (!signerReady || (driveExpected && priv.Locked))
+	// A NIP-07 browser signer's bridge is down (notably right after a service restart): the
+	// drive key can't decrypt, so the drive is unavailable and the view would otherwise fall
+	// to an empty/unindexed screen (reads as "my data is gone"). Instead show a reconnect
+	// banner that self-polls until the signer is back, then reloads the real view.
+	signerReconnecting := usesBrowserSigner(sess) && !signerReady
 
 	// The Shared view reuses this whole shell but renders the share list in the main
 	// pane, not the file grid, so the entire grid pipeline (livePlacement, scopeItems,
@@ -2108,8 +2100,6 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		FileCount:    localCount,
 		PrivateCount: len(priv.Entries),
 		TotalBytes:   humanBytes(localBytes),
-		Locked:       priv.Locked && !signerReconnecting, // reconnecting shows the banner, not a misleading passphrase prompt
-		UnlockError:  r.URL.Query().Get("unlock") == "fail",
 		MoreHref:     moreHref,
 		ClearHref:    clearHref,
 	}
@@ -2327,7 +2317,6 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/app/pin", d.authed(d.TogglePin))
 	mux.HandleFunc("/app/adopt", d.authed(d.AdoptUnindexed))
 	mux.HandleFunc("/app/private-blob", d.authed(d.PrivateBlob))
-	mux.HandleFunc("/app/unlock", d.authed(d.Unlock))
 	mux.HandleFunc("/thumb", d.authed(d.Thumb))
 	mux.HandleFunc("/thumb-put", d.authed(d.ThumbPut))
 	mux.HandleFunc("/share", d.authed(d.Share))
