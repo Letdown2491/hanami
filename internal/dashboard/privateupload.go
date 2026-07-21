@@ -150,7 +150,7 @@ func (d *Dashboard) uploadPrivate(w http.ResponseWriter, r *http.Request, sess *
 		}
 		rows = append(rows, transferRow{Label: "This server", OK: err == nil, Note: okNote(err, "stored")})
 	}
-	names := d.serverNamesOf(r, sess)
+	names := d.serverNamesOf(r)
 	for _, srv := range sess.Servers {
 		if !wants(srv) {
 			continue

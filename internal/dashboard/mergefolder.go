@@ -14,7 +14,7 @@ import (
 
 // folderMergeTargets lists every folder src may merge INTO: all folders except
 // src's own subtree. Unlike move, the current parent IS a valid target (merging
-// dissolves src's files into it), and there is no root ("All Files") row —
+// dissolves src's files into it), and there is no root ("All Files") row, since
 // merging into the top level isn't offered.
 func folderMergeTargets(fs []folders.Folder, srcPath string) []folderMoveTarget {
 	srcPath = strings.Trim(srcPath, "/")
@@ -34,7 +34,7 @@ func folderMergeTargets(fs []folders.Folder, srcPath string) []folderMoveTarget 
 }
 
 // MergeFolder renders the merge-folder modal: a destination picker of the user's
-// other folders. Merging dissolves the source folder into the chosen one — its
+// other folders. Merging dissolves the source folder into the chosen one: its
 // files and subfolders move over (same-named subfolders union) and the source is
 // removed.
 func (d *Dashboard) MergeFolder(w http.ResponseWriter, r *http.Request) {
@@ -68,7 +68,7 @@ func (d *Dashboard) MergeFolder(w http.ResponseWriter, r *http.Request) {
 // maps to the same-named subfolder under the destination (unioning members where
 // one already exists), and the source's events are deleted (NIP-09). Updated and
 // new lists publish before the old ones are removed, so nothing briefly vanishes.
-// Blobs and private lists are untouched — it's all hash references.
+// Blobs and private lists are untouched; it's all hash references.
 // driveMerge dissolves the srcID folder's contents into dstID: files reparent to
 // dst; a subfolder whose name matches a dst child recurses (union), then its
 // emptied source is deleted; a subfolder with no name match reparents whole. It

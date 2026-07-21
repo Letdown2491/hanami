@@ -77,7 +77,7 @@ func (d *Dashboard) Copy(w http.ResponseWriter, r *http.Request) {
 	have, local := d.placementOf(sess.Pubkey, lib, sha)
 	name := orShort(folders.BuildNameMap(folderList)[sha], sha)
 
-	names := d.serverNamesOf(r, sess)
+	names := d.serverNamesOf(r)
 	var rows []transferRow
 	if d.cfg.IsMember(sess.Pubkey) {
 		rows = append(rows, transferRow{Value: localTarget, Label: "This server", Has: local})
@@ -130,7 +130,7 @@ func (d *Dashboard) Mirror(w http.ResponseWriter, r *http.Request) {
 	for _, t := range r.PostForm["target"] {
 		sel[t] = true
 	}
-	names := d.serverNamesOf(r, sess)
+	names := d.serverNamesOf(r)
 
 	var rows []transferRow
 	if d.cfg.IsMember(sess.Pubkey) && sel[localTarget] {

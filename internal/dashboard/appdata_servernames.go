@@ -3,8 +3,6 @@ package dashboard
 import (
 	"net/http"
 	"net/url"
-
-	"hanami/internal/session"
 )
 
 // serverNamesCookie is the device-local cache of Blossom-server display names
@@ -46,8 +44,8 @@ func writeServerNamesCookie(w http.ResponseWriter, names map[string]string) {
 
 // serverNamesOf resolves the Blossom-server display names to show: the encrypted
 // hanami/server-names when sync is on, the local cookie when off (and the instant
-// fallback while cold). Delegates to the shared appdata cache. sess is unused (the
-// cache reads the session from r) but kept so the ~10 call sites stay unchanged.
-func (d *Dashboard) serverNamesOf(r *http.Request, _ *session.Session) map[string]string {
+// fallback while cold). Delegates to the shared appdata cache, which reads the
+// session from r.
+func (d *Dashboard) serverNamesOf(r *http.Request) map[string]string {
 	return d.serverNamesCache.effective(r)
 }

@@ -70,7 +70,7 @@ const cacheTTL = 30 * time.Second
 // hydrate before giving up and painting empty. go-nostr's pool query does NOT
 // honor ctx cancellation for a stalled relay (its wg.Wait blocks until the relay's
 // goroutine exits, which a silent-but-connected relay never does), so a ctx
-// deadline can't bound it — the hydrate runs in the background and this only bounds
+// deadline can't bound it; the hydrate runs in the background and this only bounds
 // the wait. Healthy relays finish in ~1-2s.
 const renderTimeout = 8 * time.Second
 
@@ -154,6 +154,7 @@ type Dashboard struct {
 	appdataFetching  map[string]bool   // pubkey -> a single-flight all-namespace hydrate is in flight
 	appdataGen       map[string]uint64 // pubkey -> logout generation; bumped on forget so a stale in-flight goroutine can't repopulate the cache
 	appdataMu        sync.Mutex        // guards appdataFetching + appdataGen
+	appdataFetch     func(ctx context.Context, relays []string, pubkey string, namespaces ...string) map[string]*nostr.Event // test seam for fetchAppData; nil in production
 	prefsCache       *appdataCache[uiPrefs]
 	pinsCache        *appdataCache[[]pinRef]
 	migratedCache    *appdataCache[migratedDoc]
@@ -347,7 +348,7 @@ func (d *Dashboard) cachedView(_ context.Context, sess *session.Session) ([]fold
 	// relay (go-nostr's pool query ignores ctx cancellation), so we never wait on it
 	// in the request: kick off (or join) a single background hydrate and serve the
 	// last-good view instantly. Only a first-ever render (no prior view at all)
-	// waits, briefly, for a first paint — else it renders empty and fills in on the
+	// waits, briefly, for a first paint, else it renders empty and fills in on the
 	// next load once the background hydrate has cached a result.
 	call, started := d.startHydrate(sess)
 	if usable {
@@ -390,7 +391,7 @@ func (d *Dashboard) startHydrate(sess *session.Session) (*hydrateCall, bool) {
 
 // doHydrate performs the networked hydration and caches it. It runs off the request
 // goroutine (see cachedView), so it uses its own background context; the pool query
-// may overrun it, which is fine — the caller has already returned.
+// may overrun it, which is fine; the caller has already returned.
 func (d *Dashboard) doHydrate(sess *session.Session) hydrateView {
 	ctx, cancel := context.WithTimeout(context.Background(), hydrateTimeout)
 	defer cancel()
@@ -908,7 +909,7 @@ var mimeExt = map[string]string{
 
 // blobExt returns the lowercase URL extension for a public blob link (".png"),
 // preferring the file's own name extension, then its MIME type. Empty when neither
-// is known — the link then stays a bare hash. Blossom ignores the extension for
+// is known, in which case the link stays a bare hash. Blossom ignores the extension for
 // lookup (BUD-01), so this is purely a hint that makes the link preview in clients.
 func blobExt(mime, name string) string {
 	if e := strings.ToLower(path.Ext(name)); len(e) >= 2 && len(e) <= 6 {
@@ -959,7 +960,7 @@ type uploadOpt struct {
 // upload destination checkboxes.
 func uploadOptsFor(d *Dashboard, sess *session.Session, r *http.Request) []uploadOpt {
 	pref, has := uploadPref(r)
-	return d.uploadOpts(sess, pref, has, d.serverNamesOf(r, sess))
+	return d.uploadOpts(sess, pref, has, d.serverNamesOf(r))
 }
 
 // uploadOpts lists the upload destinations, the built-in store (members only)
@@ -1484,7 +1485,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	}
 	fp := newFolderPolicy(folderList) // O(1) share-policy lookups, built once per render
 	blockedShas := fp.blockedShas()   // public blobs in a non-shareable folder subtree
-	names := d.serverNamesOf(r, sess) // user's server display names (kind:30078)
+	names := d.serverNamesOf(r) // user's server display names (kind:30078)
 	serverCrumb := ""
 	if server != "" {
 		serverCrumb = "This server"
@@ -2232,7 +2233,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 
 // accessLog times every request and logs the slow ones, so a "loading forever"
 // on prod can be pinned to hanami (a slow render logs here) vs. the client/proxy
-// (nothing logs — hanami answered fast). The long-poll endpoints are skipped
+// (nothing logs; hanami answered fast). The long-poll endpoints are skipped
 // since they block on purpose. Temporary diagnostic.
 func accessLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

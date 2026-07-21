@@ -79,7 +79,7 @@ func (d *Dashboard) BulkCopy(w http.ResponseWriter, r *http.Request) {
 		d.blankModal(w)
 		return
 	}
-	names := d.serverNamesOf(r, sess)
+	names := d.serverNamesOf(r)
 	servers := make([]bulkTarget, 0, len(sess.Servers)+1)
 	if d.cfg.IsMember(sess.Pubkey) {
 		servers = append(servers, bulkTarget{Value: localTarget, Label: "This server"})

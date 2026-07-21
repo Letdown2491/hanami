@@ -8,10 +8,13 @@ import (
 	"net/url"
 	"sync"
 	"testing"
+	"time"
 
+	"hanami/internal/appdata"
 	"hanami/internal/drive"
 	"hanami/internal/library"
 	"hanami/internal/session"
+	"hanami/internal/signer"
 
 	"github.com/nbd-wtf/go-nostr"
 )
@@ -79,6 +82,62 @@ func TestAdoptItemSkipsOctetStream(t *testing.T) {
 	it := library.Item{SHA256: "abc", Type: "application/octet-stream"}
 	if id, ok := d.adoptItem(context.Background(), sess, it, "", drive.Root); ok || id != "" {
 		t.Errorf("octet-stream (private ciphertext) must not be adopted, got (%q, %v)", id, ok)
+	}
+}
+
+// The COLD-path cold-safe write: on a cold cache, writeSynced fetches the authoritative
+// value from relays (here injected via the appdataFetch seam), then folds the transform
+// onto it, so a fresh device merges its change instead of clobbering the synced list.
+func TestWriteSyncedColdPathMergesFetched(t *testing.T) {
+	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
+	d, _ := testDash(t, sessions)
+	ls, _ := signer.NewLocal(nostr.GeneratePrivateKey())
+	sess := &session.Session{Pubkey: ls.PublicKey(), Signer: ls}
+	tok := sessions.Adopt(sess)
+	pk := ls.PublicKey()
+
+	// The pins doc the relay would return: [X, Y], encrypted to self exactly as a real
+	// publish would have. The cache starts COLD (no entry).
+	enc, _ := d.appdataCrypto(context.Background(), sess)
+	ev, err := appdata.Event(d.pinsCache.ns, enc, d.pinsCache.toPayload([]pinRef{{Kind: "file", ID: "X"}, {Kind: "file", ID: "Y"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.appdataFetch = func(context.Context, []string, string, ...string) map[string]*nostr.Event {
+		return map[string]*nostr.Event{d.pinsCache.ns: &ev}
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	req.AddCookie(&http.Cookie{Name: session.CookieName, Value: tok})
+	d.pinsCache.writeSynced(httptest.NewRecorder(), req, func(cur []pinRef) []pinRef {
+		return togglePin(cur, "file", "Z")
+	})
+
+	// The cold fetch+fold runs in the write goroutine; poll until it lands.
+	var got []pinRef
+	for i := 0; i < 200; i++ {
+		if v, ok, _ := d.pinsCache.peek(pk); ok && len(v) == 3 {
+			got = v
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if len(got) != 3 || !isPinned(got, "file", "X") || !isPinned(got, "file", "Y") || !isPinned(got, "file", "Z") {
+		t.Fatalf("cold write should merge Z onto the fetched [X,Y], got %+v", got)
+	}
+}
+
+// A private list that is locked reports pending==0 with a non-empty blocked reason, and
+// must NOT let the migration be marked complete (the review's discarded-return bug).
+func TestMigrationComplete(t *testing.T) {
+	if !migrationComplete(0, "") {
+		t.Error("nothing pending and not blocked should be complete")
+	}
+	if migrationComplete(0, "a private list is locked") {
+		t.Error("a locked list (blocked) must not count as complete even at 0 pending")
+	}
+	if migrationComplete(3, "") {
+		t.Error("items still pending should not be complete")
 	}
 }
 

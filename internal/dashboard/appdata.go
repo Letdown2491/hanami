@@ -29,6 +29,9 @@ func (d *Dashboard) appdataCrypto(ctx context.Context, sess *session.Session) (a
 // (keyed by its d tag). Guarded so tests (nil pool) and relay-less sessions get an
 // empty map. Content stays encrypted; callers decrypt via appdata.Parse.
 func (d *Dashboard) fetchAppData(ctx context.Context, relays []string, pubkey string, namespaces ...string) map[string]*nostr.Event {
+	if d.appdataFetch != nil {
+		return d.appdataFetch(ctx, relays, pubkey, namespaces...)
+	}
 	out := map[string]*nostr.Event{}
 	if d.pool == nil || len(relays) == 0 || len(namespaces) == 0 {
 		return out

@@ -229,6 +229,14 @@ func (d *Dashboard) MigrateUnlock(w http.ResponseWriter, r *http.Request) {
 	d.renderMigrateWith(w, r, sess, fail)
 }
 
+// migrationComplete reports whether the legacy->drive migration may be marked done:
+// nothing left to import (pending == 0) AND the read wasn't blocked. drivePending
+// returns pending == 0 both for "nothing to import" and for "a private list is locked"
+// (blocked != ""), so a locked list must not count as complete.
+func migrationComplete(pending int, blocked string) bool {
+	return pending == 0 && blocked == ""
+}
+
 // MigrateMark records the migration as complete (the hanami/migrated marker), so this
 // and every other instance you sign into knows not to offer a wholesale re-import. An
 // explicit user action, offered only once the drive verifies nothing is left to import.
@@ -242,7 +250,7 @@ func (d *Dashboard) MigrateMark(w http.ResponseWriter, r *http.Request) {
 	// both for "nothing to import" and for "private list locked" (blocked != ""), so a
 	// locked list must NOT mark the migration done. Marker is app-data (sync on only).
 	if d.appdataSyncOn(r) {
-		if pending, blocked := d.drivePending(ctx, sess); pending == 0 && blocked == "" {
+		if pending, blocked := d.drivePending(ctx, sess); migrationComplete(pending, blocked) {
 			count := 0
 			if tree, ok := d.loadDriveTree(ctx, sess); ok {
 				count = len(tree.Nodes())

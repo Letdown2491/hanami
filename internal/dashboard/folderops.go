@@ -443,7 +443,10 @@ func backOf(r *http.Request) string {
 	if b == "" {
 		b = r.PostFormValue("back")
 	}
-	if b == "" || !strings.HasPrefix(b, "/") || strings.HasPrefix(b, "//") {
+	// Must be a same-origin absolute path. Reject anything not starting with "/", and
+	// any "//x" or "/\x": browsers normalize the backslash to a slash, so both are
+	// protocol-relative URLs that would redirect off-site.
+	if b == "" || b[0] != '/' || (len(b) > 1 && (b[1] == '/' || b[1] == '\\')) {
 		return "/"
 	}
 	return b
