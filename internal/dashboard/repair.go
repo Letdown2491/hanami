@@ -123,6 +123,7 @@ func (d *Dashboard) scopedHealth(ctx context.Context, sess *session.Session, r *
 	pred := blossom.ParseQuery(r.URL.Query().Get("q"))
 
 	folderList, priv, lib := d.cachedView(ctx, sess)
+	lib = d.withUnindexed(ctx, sess, lib) // loose blobs are protected too
 	nameBySha := d.nameMap(ctx, sess, folderList)
 	typeBySha := d.typeMap(ctx, sess)
 	privateShas := make(map[string]bool, len(priv.Entries))
@@ -276,6 +277,7 @@ func sniffType(data []byte) string {
 func (d *Dashboard) libraryHealth(ctx context.Context, sess *session.Session) durabilitySummary {
 	sum := durabilitySummary{Target: d.redundancyTarget()}
 	_, priv, lib := d.cachedView(ctx, sess)
+	lib = d.withUnindexed(ctx, sess, lib) // loose blobs count toward durability too
 	live := make(map[string]bool, len(lib.Items))
 	for i := range lib.Items {
 		it := &lib.Items[i]

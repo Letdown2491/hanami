@@ -114,7 +114,8 @@ func (d *Dashboard) BulkCopyRun(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	_, priv, lib := d.cachedView(ctx, sess)
-	shas = dropPrivateShas(shas, priv) // copy applies to public blobs only
+	lib = d.withUnindexed(ctx, sess, lib) // loose blobs are mirrorable too
+	shas = dropPrivateShas(shas, priv)    // copy applies to public blobs only
 	if len(shas) == 0 {
 		d.blankModal(w)
 		return

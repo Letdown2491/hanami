@@ -1475,6 +1475,24 @@ func (d *Dashboard) unindexedOf(ctx context.Context, sess *session.Session) []li
 	return nil
 }
 
+// withUnindexed appends the session's unindexed (loose) blobs to a drive-filtered
+// library, so durability (health, scrub, repair) and placement (mirror/transfer) cover
+// every blob on the operator's servers, not just the drive-organized ones. Blossom stores
+// blobs regardless of the drive, so an un-filed upload must be protected the same as a
+// filed one. keepDriveBlobs splits kept vs unindexed disjointly, so there are no dupes.
+func (d *Dashboard) withUnindexed(ctx context.Context, sess *session.Session, lib library.Library) library.Library {
+	un := d.unindexedOf(ctx, sess)
+	if len(un) == 0 {
+		return lib
+	}
+	items := make([]library.Item, 0, len(lib.Items)+len(un))
+	items = append(items, lib.Items...)
+	items = append(items, un...)
+	lib.Items = items
+	lib.TotalBlobs = len(items)
+	return lib
+}
+
 // navKind is a sidebar "Kinds" filter row.
 type navKind struct {
 	Label  string

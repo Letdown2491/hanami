@@ -74,6 +74,7 @@ func (d *Dashboard) Copy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	folderList, _, lib := d.cachedView(r.Context(), sess)
+	lib = d.withUnindexed(r.Context(), sess, lib) // a loose blob is mirrorable too
 	have, local := d.placementOf(sess.Pubkey, lib, sha)
 	name := orShort(folders.BuildNameMap(folderList)[sha], sha)
 
@@ -116,6 +117,7 @@ func (d *Dashboard) Mirror(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	folderList, _, lib := d.cachedView(ctx, sess)
+	lib = d.withUnindexed(ctx, sess, lib) // a loose blob is mirrorable too
 	have, local := d.placementOf(sess.Pubkey, lib, sha)
 	var typ string
 	for _, it := range lib.Items {
