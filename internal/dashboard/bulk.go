@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nbd-wtf/go-nostr"
-
 	"hanami/internal/blossom"
 	"hanami/internal/drive"
 	"hanami/internal/folders"
@@ -525,9 +523,9 @@ func (d *Dashboard) BulkDelete(w http.ResponseWriter, r *http.Request) {
 	d.refreshGrid(w, r, sess)
 }
 
-// bulkDeletePrivate drops all selected private entries from the encrypted list in
-// a single re-encrypt + republish, then deletes their ciphertext blobs. A no-op
-// when the selection has no private files or the list is locked.
+// bulkDeletePrivate deletes the ciphertext blobs of the selected private files. Their
+// drive nodes are removed by the caller (deleteDriveNodesForShas). A no-op when the
+// selection has no private files.
 func (d *Dashboard) bulkDeletePrivate(ctx context.Context, sess *session.Session, shas []string, private map[string]bool) {
 	var targets []string
 	for _, s := range shas {
@@ -538,38 +536,12 @@ func (d *Dashboard) bulkDeletePrivate(ctx context.Context, sess *session.Session
 	if len(targets) == 0 {
 		return
 	}
-	// Placement (from the merged view) for the ciphertext-blob deletes.
+	// Placement (from the drive view) for the ciphertext-blob deletes.
 	_, priv, _ := d.cachedView(ctx, sess)
 	placement := make(map[string][]string, len(priv.Entries))
 	for i := range priv.Entries {
 		placement[priv.Entries[i].SHA256] = priv.Entries[i].Servers
 	}
-
-	// New format: NIP-09 delete each file reference (no-op if legacy-only).
-	for _, sha := range targets {
-		_ = d.deleteFileEvent(ctx, sess, sha)
-	}
-
-	// Legacy format: one list rewrite removing every target that's in it.
-	if ev := privatelist.FetchEvent(ctx, d.pool, sess.Relays, sess.Pubkey); ev != nil {
-		decrypt := func(peer, ct string) (string, error) { return sess.Signer.NIP44Decrypt(ctx, peer, ct) }
-		list := privatelist.Decode(ev.Content, sess.Pubkey, decrypt, sess.PassKey)
-		if !list.Locked {
-			changed := false
-			for _, sha := range targets {
-				if reduced, gone := privatelist.RemoveEntry(list, sha); gone != nil {
-					list, changed = reduced, true
-				}
-			}
-			if changed {
-				if content, err := d.encryptPrivateList(ctx, sess, list, ev.Content); err == nil {
-					_ = d.publish(ctx, sess, nostr.Event{Kind: privatelist.PrivateListKind, Content: content, Tags: cloneTags(ev.Tags)})
-				}
-			}
-		}
-	}
-
-	// Delete the ciphertext blobs.
 	for _, sha := range targets {
 		for _, srv := range dedupeServers(placement[sha], sess.Servers) {
 			_ = blossom.Delete(ctx, srv, sha, sess.Signer)

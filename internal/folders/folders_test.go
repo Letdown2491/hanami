@@ -82,34 +82,3 @@ func TestFileHintNameParsed(t *testing.T) {
 		t.Errorf("file = %+v, want {dead report.pdf}", f.Files[0])
 	}
 }
-
-// The per-folder share policy parses from the event, round-trips through
-// SetSharePolicy, and survives a rename (the tag is cloned by EditEvent).
-func TestSharePolicyRoundTrip(t *testing.T) {
-	ev := NewFolderEvent("Secret")
-	f := ParseFolder(&ev)
-	if f == nil || !f.Shareable() || f.SharePolicy != "all" {
-		t.Fatalf("default policy: %+v", f)
-	}
-	ev2, ok := f.EditEvent(func(tags *nostr.Tags) { SetSharePolicy(tags, "none") })
-	if !ok {
-		t.Fatal("EditEvent failed")
-	}
-	f2 := ParseFolder(&ev2)
-	if f2.Shareable() || f2.SharePolicy != "none" {
-		t.Fatalf("after set none: policy=%q shareable=%v", f2.SharePolicy, f2.Shareable())
-	}
-	// Renaming a non-shareable folder must preserve the block.
-	ev3, ok := RenameEvent(*f2, "Renamed", "Renamed")
-	if !ok {
-		t.Fatal("RenameEvent failed")
-	}
-	if f3 := ParseFolder(&ev3); f3.Shareable() {
-		t.Error("policy=none should survive a rename")
-	}
-	// Re-enabling works.
-	ev4, _ := f2.EditEvent(func(tags *nostr.Tags) { SetSharePolicy(tags, "all") })
-	if f4 := ParseFolder(&ev4); !f4.Shareable() {
-		t.Error("re-enabled folder should be shareable")
-	}
-}

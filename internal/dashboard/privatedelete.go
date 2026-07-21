@@ -4,8 +4,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/nbd-wtf/go-nostr"
-
 	"hanami/internal/blossom"
 	"hanami/internal/session"
 )
@@ -67,13 +65,4 @@ func (d *Dashboard) finishDelete(w http.ResponseWriter, r *http.Request, sess *s
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
-}
-
-// cloneTags deep-copies an event's tags so an edit never mutates the source.
-func cloneTags(tags nostr.Tags) nostr.Tags {
-	out := make(nostr.Tags, len(tags))
-	for i, t := range tags {
-		out[i] = append(nostr.Tag(nil), t...)
-	}
-	return out
 }

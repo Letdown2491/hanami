@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -104,22 +103,6 @@ func seenEvent(events []*nostr.Event, id string) bool {
 		}
 	}
 	return false
-}
-
-// encryptPrivateList re-encrypts a serialized list, preserving the event's
-// existing lock mode: a passphrase envelope stays passphrase-locked (rewritten
-// as Argon2id v3 when we hold the passphrase, else the existing envelope's key),
-// and everything else uses NIP-44 self-encryption, the strong default for a new
-// list. Shared by the upload, delete, and bulk-delete write paths.
-func (d *Dashboard) encryptPrivateList(ctx context.Context, sess *session.Session, list privatelist.PrivateList, existingContent string) (string, error) {
-	payload, err := privatelist.Serialize(list)
-	if err != nil {
-		return "", err
-	}
-	if privatelist.IsPassphraseEnvelope(existingContent) {
-		return privatelist.ReencryptEnvelope(payload, existingContent, sess.PassKey)
-	}
-	return sess.Signer.NIP44Encrypt(ctx, sess.Pubkey, payload)
 }
 
 // uploadPrivate encrypts a file, stores the ciphertext as a content-addressed
@@ -242,59 +225,6 @@ func (d *Dashboard) publishFileEvent(ctx context.Context, sess *session.Session,
 		Kind: privatelist.FileKind, Content: content,
 		Tags: nostr.Tags{nostr.Tag{"d", e.SHA256}},
 	})
-}
-
-// deleteFileEvent publishes a NIP-09 deletion for a kind:30064 file reference. A
-// no-op on relays if no such event exists (e.g. the file was legacy-only), so it
-// is always safe to call.
-func (d *Dashboard) deleteFileEvent(ctx context.Context, sess *session.Session, sha string) error {
-	addr := fmt.Sprintf("%d:%s:%s", privatelist.FileKind, sess.Pubkey, sha)
-	return d.publish(ctx, sess, nostr.Event{Kind: 5, Tags: nostr.Tags{
-		nostr.Tag{"a", addr},
-		nostr.Tag{"k", strconv.Itoa(privatelist.FileKind)},
-	}})
-}
-
-// removeFromLegacyList rewrites the legacy kind:30000 list without sha, if it's
-// there. It reuses the cached decrypted list (from loadPrivate) so a delete
-// doesn't hinge on a second, flaky bunker decrypt; it only falls back to a fresh
-// fetch+decrypt when nothing is cached. No-op (nil) when there's no legacy list,
-// it's locked, or sha isn't in it, so it composes with deleteFileEvent to cover
-// both formats.
-func (d *Dashboard) removeFromLegacyList(ctx context.Context, sess *session.Session, sha string) error {
-	d.mu.Lock()
-	cached, ok := d.legacyCache[sess.Pubkey]
-	d.mu.Unlock()
-
-	list := cached.list
-	ev := cached.event
-	if !ok || ev == nil {
-		ev = privatelist.FetchEvent(ctx, d.pool, sess.Relays, sess.Pubkey)
-		if ev == nil {
-			return nil
-		}
-		decrypt := func(peer, ct string) (string, error) { return sess.Signer.NIP44Decrypt(ctx, peer, ct) }
-		list = privatelist.Decode(ev.Content, sess.Pubkey, decrypt, sess.PassKey)
-		if list.Locked {
-			return nil
-		}
-	}
-	reduced, removed := privatelist.RemoveEntry(list, sha)
-	if removed == nil {
-		return nil // not in the legacy list (new-format-only or already gone)
-	}
-	content, err := d.encryptPrivateList(ctx, sess, reduced, ev.Content)
-	if err != nil {
-		return err
-	}
-	if err := d.publish(ctx, sess, nostr.Event{Kind: privatelist.PrivateListKind, Content: content, Tags: cloneTags(ev.Tags)}); err != nil {
-		return err
-	}
-	// Keep the cache consistent so a follow-up delete sees the reduced list.
-	d.mu.Lock()
-	d.legacyCache[sess.Pubkey] = legacyCacheEntry{list: reduced, event: ev, at: cached.at}
-	d.mu.Unlock()
-	return nil
 }
 
 // encryptedUploadNote turns a raw upload error into a clear result-row note,
