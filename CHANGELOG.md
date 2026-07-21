@@ -20,10 +20,10 @@ features apply everywhere.
   unlocked once per session, so relays and Blossom servers see only opaque
   ciphertext and never learn your folder structure. Folder moves are O(1)
   (id-based parents), and the library is defined by the drive index rather than
-  reassembled from separate folder and private-list events. Retires the
-  `30000`/`30064`/`30065` kinds it supersedes. Recent writes overlay instantly and
-  are confirmed against relays, and deletes are tombstoned so they survive where
-  NIP-09 is not honored. Hardened by an adversarial review before release.
+  reassembled from separate folder and private-list events, which it supersedes.
+  Recent writes overlay instantly and are confirmed against relays, and deletes are
+  tombstoned so they survive where NIP-09 is not honored. Hardened by an adversarial
+  review before release.
 - **Bloom Migration.** A one-way, non-destructive tool imports a Bloom-format
   library (folders, public and private files) into drive nodes, with a progress
   bar. Private files carry their keys across from the private list; when that list

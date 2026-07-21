@@ -46,10 +46,13 @@ their Bloom origins.
   folder-tree pickers. The library is defined by this drive index rather than
   reassembled from separate events; a one-way, non-destructive **Bloom Migration**
   imports a legacy library, and an **Unindexed** view surfaces blobs not yet in the
-  drive so nothing looks lost. Gated behind `drive_enabled` while it is hardened.
-  **Private files** additionally encrypt the blob with a per-file key before upload
-  (Blossom only ever stores ciphertext); decrypt-and-serve with Range support for
-  media seeking.
+  drive so nothing looks lost. The drive key and nodes, which otherwise live only on
+  relays, are kept in a durable local store (and backed up to peers), healed on read,
+  and re-seeded to any relay that dropped them, so a relay prune or loss can't take
+  the index or your private-file keys with it. Gated behind `drive_enabled` while it
+  is hardened. **Private files** additionally encrypt the blob with a per-file key
+  before upload (Blossom only ever stores ciphertext); decrypt-and-serve with Range
+  support for media seeking.
 - **Settings follow your account** (NIP-78): layout, sort, upload and share
   defaults, wallpaper, pinned favorites, and Blossom-server display names sync
   through an encrypted app-data record keyed to your npub, so a new device inherits
@@ -134,6 +137,7 @@ redundancy_target = 3
 # max_blob_size = 100000000          # per-upload byte cap (default 100 MB)
 # max_concurrent_uploads = 8         # cap on in-flight ingestions (peak memory ≈ this × max_blob_size)
 # restrict_servers_to_public = false # true = reject member server URLs on loopback/LAN/CGNAT (public instances)
+# drive_enabled = false              # EXPERIMENTAL: the encrypted drive (kind 30630, private by default). Off while it is hardened; becomes the default in a later release
 
 # Federation peers (private backup tier; also addable live in Settings → Peers):
 # peer_quota = 10000000000            # global cap (bytes, 10 GB here) on what a peer may back up here; 0 = unlimited

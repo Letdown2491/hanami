@@ -173,7 +173,7 @@ var helpHTML = htmlHead(styleCSS+finderCSS+settingsCSS+helpCSS) + wallpaperStyle
         <div class="pane-sub">Peers are other instances you back up to, kept private and separate from your public server list. They're a backup tier, not places you browse.</div>
         <div class="scard">
           <div class="scard-h">How it works</div>
-          <div class="hrow"><p>This instance quietly streams a copy of its blobs to each peer's URL. A peer only accepts backups signed by a node key it has been told to trust.</p></div>
+          <div class="hrow"><p>This instance quietly streams a copy of its blobs, and of your encrypted drive index (the drive key and nodes), to each peer's URL. A peer only accepts backups signed by a node key it has been told to trust, and if you ever start from an empty disk your drive is restored from a peer.</p></div>
           <div class="hrow"><span class="hlead">Add a peer</span><p>In <b>Settings → Peers</b>, give the peer's URL (where you back up to) and/or its node key (whose backups you accept). Hand your own node key to a peer so it will accept yours.</p></div>
           <div class="scard-note">Peers back up in the background on their own. You can set a per-peer or global storage cap so no peer fills your disk.</div>
         </div>

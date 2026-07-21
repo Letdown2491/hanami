@@ -1,7 +1,9 @@
 # hanami Encrypted Drive (spec)
 
-Status: draft, pre-implementation. Target 0.8.0 (the last feature train before the
-1.0 freeze). This is a one-way migration, so the schema here is meant to be final.
+Status: implemented in 0.8.0 (gated behind `drive_enabled` while it is hardened;
+becomes the default in a later release). This is a one-way migration, so the schema
+here is final. See also the Durability section below (the local event vault added
+after the first cut).
 
 A hanami drive is a private, encrypted file system: blobs live on Blossom, and a
 single encrypted index of nodes (files and folders) lives on Nostr relays. It
@@ -170,6 +172,51 @@ area (not the main library), where you can name one / add it to your drive. This
 Private ciphertext blobs that predate migration also appear here (as opaque tiles)
 until migrated; on your own single-user instance that transient exposure is
 acceptable and clears the moment you import.
+
+## Durability (the event vault)
+
+Making the drive index the source of truth moves a durability risk onto the relays:
+the drive key and every drive node live as Nostr events, and relays are not durable
+storage (they prune, go offline, get wiped). hanami keeps blobs durable across
+multiple servers and peers with background repair; without the same for the index,
+a relay loss would take the folder structure and, worse, every private file's key
+with it, and because the drive key is a random secret stored only in its one
+app-data event, losing that event alone loses the whole drive. hanami already made
+the blobs bulletproof; the index that makes them usable needs the same.
+
+**The vault (`internal/eventvault`)** is a local, durable system-of-record for the
+drive-critical events (the app-data key + all app-data, and every 30630 node),
+backed by the same SQLite store as the blob index. Rows are keyed by
+`(owner, kind, d-tag, source)`, newest-wins on `created_at`, where `source`
+separates this instance's own events from backups a peer pushed here.
+
+- **Capture.** Every drive-critical event is written to the vault the moment it is
+  signed, before it is sent to relays, so a total relay-publish failure still leaves
+  a durable copy.
+- **Read heal + re-seed.** The relay reads for the drive key and the node set are
+  reconciled with the vault (newest-wins). An event the relays lost or lag on is
+  served from the vault and re-broadcast (unchanged signature) to relays in the
+  background, with a per-event cooldown. So a relay that dropped part or all of the
+  index is transparently backfilled on the next load.
+- **Peer replication + restore.** The peer-backup pass pushes the index to each peer
+  (node-key authed `POST /peer/events`, quota'd, signature-verified) before blobs,
+  since the index is tiny and its loss is unrecoverable. On a fresh disk the drive is
+  pulled back from peers (`GET /peer/events`, scoped so a peer only gets what it
+  pushed), then re-seeds relays. To avoid minting a divergent key that would orphan
+  every private file, `ensureDriveKey` refuses to create a new drive key while a
+  backup peer might still hold an existing one and hasn't been reached to confirm.
+- **Monotonic node timestamps.** Because `created_at` is second-granularity, a
+  create+delete of one node in the same second could tie; node writes bump the stamp
+  strictly above the node's last known version so a tombstone always wins and a
+  re-fetched content event can't resurrect a deleted (private) file.
+
+Threat note: a peer is a trusted, operator-authorized backup target. Newest-wins and
+signature verification keep a hostile peer from overwriting a fresher row or forging
+an event. The one residual is a rollback on a fresh disk whose relays have also lost
+the events (a sole compromised peer serving a stale-but-valid older node); it is
+bounded (the drive key never rotates, restore is newest-wins across all peers, relays
+reconcile, a rolled-back node is visible and re-editable) and accepted under the
+trusted-peer model.
 
 ## Operations
 

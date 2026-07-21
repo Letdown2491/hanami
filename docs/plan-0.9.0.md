@@ -28,7 +28,11 @@ at once. Surface to cover:
 - SSRF (netguard) end to end, including the peer-client exemption added in 0.6.0
 - Share-link server-mediation (bearer + npub-gated), private-file crypto,
   avatar / proxy gates
-- Peer federation auth (`IsMember || IsAuthorizedPeer`), quotas
+- Peer federation auth (`IsMember || IsAuthorizedPeer`), quotas, and the drive-event
+  vault surface added in 0.8.0 (`POST`/`GET /peer/events`, source scoping, per-peer
+  quota, the restore/ensureDriveKey divergent-key guard)
+- Encrypted drive: NIP-44 v2 node crypto, the drive key lifecycle, migration
+  legacy-read completeness, and the durability vault (relay re-seed, peer restore)
 - File handling (decompression bombs, path traversal, content-type sniffing, the
   resize / thumbnail pipelines)
 - Abuse / DoS resistance on public endpoints (rate limits)
@@ -58,15 +62,18 @@ at once. Surface to cover:
 2. **Security-review approach.** Self-review (thorough, adversarial, multi-pass) vs
    budgeting an external audit before 1.0.0. External eyes are the gold standard for
    a security product but cost money/time.
-3. **Drive-key timing.** Tentatively POST-1.0: private files already work
-   (client-encrypted), so drive-key encrypted folders ([[nip-fs-drivekey-idea]]) is
-   an enhancement, not a blocker. BUT the user may resolve the drive-key design
-   question by the time 0.9.0 comes up; if so, drive-key MAY be bumped into 0.9.0.
-   Otherwise 0.9.0 stays hardening-only.
+3. **Make the drive the default.** The encrypted drive shipped in 0.8.0 (with its
+   durability vault) but is gated behind `drive_enabled`, off by default. 0.9.0 flips
+   it on as the standard model: this is a prerequisite of the drive-model docs
+   (README / Help already describe the drive as the reality) and a gate on the
+   whole-codebase review confirming the drive + migration + vault are safe for every
+   operator, not just opt-in testers. (Supersedes the old "drive-key timing" question,
+   now answered by the drive itself.)
 4. **1.0.0 stability contract.** Going public means committing to compatibility.
    0.9.0 should DECLARE what 1.0.0 will freeze: config format, the custom event kinds
-   (30064 / 30065 / 30078 + any 0.8.0 app-data `d`-tags), and the data-dir layout, so
-   operators can trust upgrades.
+   (**30630** the drive node, plus **30078** app-data `d`-tags), and the data-dir
+   layout (now including `eventvault.db`), so operators can trust upgrades. (Only
+   30630 needs reserving; the pre-drive internal kinds never shipped publicly.)
 
 ## Sequence
 
