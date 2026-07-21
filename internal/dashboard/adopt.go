@@ -11,15 +11,15 @@ import (
 	"hanami/internal/session"
 )
 
-// afterUnindexedAction resolves the return URL after an action that may have pulled
-// the last blob out of the Unindexed view (adopt, or an adopt-then-act move/rename).
-// When the caller came from Unindexed and nothing unindexed remains, it lands them in
-// All Files rather than the now-empty view; otherwise it returns backOf(r) unchanged.
-// Callers must invalidate the cache first, so the unindexed count is fresh.
-func (d *Dashboard) afterUnindexedAction(ctx context.Context, sess *session.Session, r *http.Request) string {
+// landAfterUnindexed picks the return URL after an action on the Unindexed view. When
+// the caller came from Unindexed and no unindexed blobs remain, it lands the user in
+// All Files rather than the now-empty view; otherwise backOf(r). remaining is the
+// caller's own count of unindexed blobs left, computed from data already in hand, so
+// this adds no fresh hydrate on the request path.
+func landAfterUnindexed(r *http.Request, remaining int) string {
 	back := backOf(r)
-	if u, err := url.Parse(back); err == nil && u.Query().Get("kind") == unindexedKind {
-		if len(d.unindexedOf(ctx, sess)) == 0 {
+	if remaining <= 0 {
+		if u, err := url.Parse(back); err == nil && u.Query().Get("kind") == unindexedKind {
 			return "/" // the view they came from is now empty
 		}
 	}
@@ -38,17 +38,17 @@ func (d *Dashboard) unindexedItem(ctx context.Context, sess *session.Session, sh
 	return nil
 }
 
-// adoptBlob mints a public drive node for an unindexed blob (one on your servers with
-// no drive node), pulling it into your library. It SKIPS application/octet-stream:
-// that's the shape of private ciphertext, which must be imported with its key via the
-// Bloom Migration, not silently made public. Returns ("", false) when skipped or the
-// blob isn't (or is no longer) unindexed. name "" leaves it unnamed; parent "" = Root.
-func (d *Dashboard) adoptBlob(ctx context.Context, sess *session.Session, sha, name, parent string) (string, bool) {
+// adoptItem mints a public drive node for an already-resolved unindexed blob, pulling
+// it into your library. It SKIPS application/octet-stream: that's the shape of private
+// ciphertext, which must be imported with its key via the Bloom Migration, not silently
+// made public. Returns ("", false) when skipped or on error. name "" leaves it unnamed;
+// parent "" = Root. Bulk callers snapshot the unindexed set once and call this per item,
+// so each mint doesn't re-resolve (and re-hydrate) the whole set.
+func (d *Dashboard) adoptItem(ctx context.Context, sess *session.Session, it library.Item, name, parent string) (string, bool) {
 	if parent == "" {
 		parent = drive.Root
 	}
-	it := d.unindexedItem(ctx, sess, sha)
-	if it == nil || it.Type == "application/octet-stream" {
+	if it.Type == "application/octet-stream" {
 		return "", false
 	}
 	id, err := d.createNode(ctx, sess, drive.Node{
@@ -61,9 +61,46 @@ func (d *Dashboard) adoptBlob(ctx context.Context, sess *session.Session, sha, n
 	return id, true
 }
 
+// adoptBlob resolves an unindexed blob by sha, then mints a public node for it (see
+// adoptItem). Returns ("", false) when the blob isn't (or is no longer) unindexed, or
+// is skipped. Used by the single-item adopt-then-act paths (move / rename / pin).
+func (d *Dashboard) adoptBlob(ctx context.Context, sess *session.Session, sha, name, parent string) (string, bool) {
+	it := d.unindexedItem(ctx, sess, sha)
+	if it == nil {
+		return "", false
+	}
+	return d.adoptItem(ctx, sess, *it, name, parent)
+}
+
+// adoptUnindexedInto adopts a single unindexed blob (by sha) into parent with an
+// optional name, for the adopt-then-act move/rename paths. It reads the unindexed set
+// ONCE (warm, before the adopt publishes and invalidates it) and returns how many
+// unindexed blobs remain afterward (for the redirect) plus a user-facing message when
+// the blob is private ciphertext (application/octet-stream) that can't be made public.
+func (d *Dashboard) adoptUnindexedInto(ctx context.Context, sess *session.Session, sha, name, parent string) (remaining int, msg string) {
+	unindexed := d.unindexedOf(ctx, sess)
+	remaining = len(unindexed)
+	for i := range unindexed {
+		if unindexed[i].SHA256 != sha {
+			continue
+		}
+		if unindexed[i].Type == "application/octet-stream" {
+			return remaining, "This looks like a private file. Import it with its key from the Bloom Migration first."
+		}
+		if _, done := d.adoptItem(ctx, sess, unindexed[i], name, parent); done {
+			remaining--
+		}
+		break
+	}
+	return remaining, ""
+}
+
 // AdoptUnindexed adds one or more unindexed blobs to the drive as public file nodes
 // (the "Add to drive" action + its bulk form), then reloads the view.
 func (d *Dashboard) AdoptUnindexed(w http.ResponseWriter, r *http.Request) {
+	if !requirePost(w, r) {
+		return
+	}
 	sess, ok := d.requireSigner(w, r, "add files to your drive")
 	if !ok {
 		return
@@ -83,13 +120,25 @@ func (d *Dashboard) AdoptUnindexed(w http.ResponseWriter, r *http.Request) {
 			shas = []string{s}
 		}
 	}
+	// Snapshot the unindexed set ONCE. Each adopt publishes, which invalidates the view
+	// cache, so resolving per-sha inside the loop would cold-re-hydrate the whole view
+	// on every iteration (N blobs would cost N relay round-trips).
+	index := map[string]library.Item{}
+	for _, it := range d.unindexedOf(ctx, sess) {
+		index[it.SHA256] = it
+	}
+	adopted := 0
 	for _, sha := range shas {
-		d.adoptBlob(ctx, sess, sha, "", drive.Root)
+		if it, ok := index[sha]; ok {
+			if _, done := d.adoptItem(ctx, sess, it, "", drive.Root); done {
+				adopted++
+			}
+		}
 	}
 	d.invalidateCacheFor(sess.Pubkey)
-	// Reload the current view: the adopted blobs leave Unindexed for the library. If
-	// that emptied Unindexed, land the user in All Files rather than a bare view.
-	back := d.afterUnindexedAction(ctx, sess, r)
+	// The adopted blobs leave Unindexed for the library. If that emptied the view, land
+	// the user in All Files rather than a bare Unindexed screen.
+	back := landAfterUnindexed(r, len(index)-adopted)
 	if r.Header.Get("H-Request") == "true" {
 		redirectHelm(w, back)
 		return

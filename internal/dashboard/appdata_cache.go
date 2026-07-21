@@ -44,8 +44,8 @@ type appdataHydratable interface {
 // cookie as the instant fallback while cold or when sync is off) and writes it
 // COLD-SAFELY: a write applies its transform to the hydrated (authoritative) value,
 // never a stale/empty cookie, so it can never clobber a copy another device synced.
-// The four namespaces share one hydrate (see hydrateAppData), collapsing to a single
-// relay round-trip. Generic over the payload type T.
+// The four namespaces share one hydrate (see hydrateAppDataAsync), collapsing to a
+// single relay round-trip. Generic over the payload type T.
 type appdataCache[T any] struct {
 	d           *Dashboard
 	ns          string
@@ -100,6 +100,29 @@ func (c *appdataCache[T]) setLocal(pubkey string, val T) {
 	c.mu.Lock()
 	c.entries[pubkey] = appEntry[T]{val: val, ok: true, at: now, protectedUntil: now.Add(appdataWriteProtect)}
 	c.mu.Unlock()
+}
+
+// update atomically applies transform to the entry's authoritative value and records
+// the result (with a fresh protection window), all under c.mu, so two overlapping
+// same-namespace writes chain cumulatively instead of racing a check-then-act peek and
+// setLocal (which would drop one update in memory). It returns the new value and
+// whether the cache was warm. When cold (!fresh) it does NOT fabricate a base or store
+// anything; the caller must fetch the authoritative value first, then call update again.
+func (c *appdataCache[T]) update(pubkey string, transform func(T) T) (next T, fresh bool) {
+	now := time.Now()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, have := c.entries[pubkey]
+	if !have || now.Sub(e.at) >= appdataTTL {
+		return c.def(), false
+	}
+	base := c.def()
+	if e.ok {
+		base = e.val
+	}
+	next = transform(base)
+	c.entries[pubkey] = appEntry[T]{val: next, ok: true, at: now, protectedUntil: now.Add(appdataWriteProtect)}
+	return next, true
 }
 
 // set records a value without a protection window (used by tests to simulate a
@@ -176,10 +199,11 @@ func (c *appdataCache[T]) loadCtx(ctx context.Context, sess *session.Session) T 
 }
 
 // writeSynced applies transform to the value and persists it: the cookie updates
-// immediately (instant local reflection), and when sync is on the change is mirrored
-// to relays in the background — applied to the HYDRATED value, so concurrent devices
-// are never clobbered. transform captures the intent (e.g. "toggle pin Z", "set
-// View=list") and is applied to whichever base is authoritative for each store.
+// immediately when the namespace has one (instant local reflection), and when sync is
+// on the change is mirrored to relays in the background, applied atomically to the
+// HYDRATED value so concurrent devices AND overlapping same-instance writes are never
+// clobbered. transform captures the intent (e.g. "toggle pin Z", "set View=list") and
+// is folded onto whichever base is authoritative under c.mu.
 func (c *appdataCache[T]) writeSynced(w http.ResponseWriter, r *http.Request, transform func(T) T) {
 	if c.writeCookie != nil {
 		c.writeCookie(w, transform(c.cookie(r)))
@@ -191,28 +215,30 @@ func (c *appdataCache[T]) writeSynced(w http.ResponseWriter, r *http.Request, tr
 	if sess == nil || sess.Signer == nil {
 		return
 	}
-	// Apply transform exactly once to the AUTHORITATIVE base. If the cache is warm, do
-	// it synchronously so the change shows on this render (the base is the hydrated
-	// value, so no clobber); if cold, the goroutine fetches the authoritative value
-	// first (off the request, so no navigation latency). Publish always in background.
-	var next T
-	computed := false
-	if val, ok, fresh := c.peek(sess.Pubkey); fresh {
-		base := c.def()
-		if ok {
-			base = val
-		}
-		next = transform(base)
-		c.setLocal(sess.Pubkey, next)
-		computed = true
-	}
+	// Fold the transform onto the AUTHORITATIVE base atomically. When warm, update does
+	// it synchronously (under c.mu) so the change shows on this render and chains onto
+	// any concurrent write; when cold the goroutine fetches first (off the request, so
+	// no navigation latency) then folds. gen pins the login epoch so a logout landing
+	// mid-flight can't repopulate a signed-out cache.
+	_, warm := c.update(sess.Pubkey, transform)
+	gen := c.d.appdataEpoch(sess.Pubkey)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
-		n := next
-		if !computed {
-			n = transform(c.loadCtx(ctx, sess))
-			c.setLocal(sess.Pubkey, n)
+		if !warm {
+			c.loadCtx(ctx, sess) // fetch authoritative into the cache
+			if c.d.appdataEpoch(sess.Pubkey) != gen {
+				return // logged out mid-fetch: don't persist the write or publish it
+			}
+			if _, ok := c.update(sess.Pubkey, transform); !ok {
+				return // cold fetch didn't warm the cache; a later write/read retries
+			}
+		}
+		// Publish the LATEST cumulative value, so overlapping writes converge on relays
+		// to the same final state instead of each publishing its own partial event.
+		n, ok, _ := c.peek(sess.Pubkey)
+		if !ok {
+			return
 		}
 		enc, _ := c.d.appdataCrypto(ctx, sess)
 		if ev, err := appdata.Event(c.ns, enc, c.toPayload(n)); err == nil {
@@ -230,6 +256,7 @@ func (d *Dashboard) hydrateAppDataAsync(sess *session.Session) {
 		return
 	}
 	d.appdataFetching[sess.Pubkey] = true
+	gen := d.appdataGen[sess.Pubkey] // captured under the lock, before a logout can bump it
 	d.appdataMu.Unlock()
 
 	go func() {
@@ -246,19 +273,43 @@ func (d *Dashboard) hydrateAppDataAsync(sess *session.Session) {
 		}
 		_, dec := d.appdataCrypto(ctx, sess)
 		evs := d.fetchAppData(ctx, sess.Relays, sess.Pubkey, nss...)
-		for _, c := range d.appdataCaches {
-			c.store(sess.Pubkey, evs[c.namespace()], dec)
-		}
+		d.storeHydrated(sess.Pubkey, gen, evs, dec)
 	}()
 }
 
-// forgetAppData drops every app-data cache entry for a pubkey (called on logout, so
-// no synced values, including pinned-private-file ids, linger in memory).
+// storeHydrated fills every cache from one hydrate, but only if no logout has happened
+// since gen was captured, so a fetch that lands after the user signs out can't
+// resurrect their synced values (pins, private-file ids). The epoch check and the
+// stores share appdataMu with forgetAppData, so a concurrent logout is all-or-nothing.
+func (d *Dashboard) storeHydrated(pubkey string, gen uint64, evs map[string]*nostr.Event, dec appdata.DecryptFunc) {
+	d.appdataMu.Lock()
+	defer d.appdataMu.Unlock()
+	if d.appdataGen[pubkey] != gen {
+		return
+	}
+	for _, c := range d.appdataCaches {
+		c.store(pubkey, evs[c.namespace()], dec)
+	}
+}
+
+// appdataEpoch returns a pubkey's current logout generation. A write or hydrate
+// goroutine captures it up front and re-checks before repopulating the cache, so a
+// logout landing mid-flight can't resurrect a signed-out user's synced values.
+func (d *Dashboard) appdataEpoch(pubkey string) uint64 {
+	d.appdataMu.Lock()
+	defer d.appdataMu.Unlock()
+	return d.appdataGen[pubkey]
+}
+
+// forgetAppData drops every app-data cache entry for a pubkey and bumps its logout
+// generation (called on logout, so no synced values, including pinned-private-file
+// ids, linger in memory, and no in-flight goroutine can repopulate them afterward).
 func (d *Dashboard) forgetAppData(pubkey string) {
+	d.appdataMu.Lock()
+	defer d.appdataMu.Unlock()
 	for _, c := range d.appdataCaches {
 		c.forget(pubkey)
 	}
-	d.appdataMu.Lock()
 	delete(d.appdataFetching, pubkey)
-	d.appdataMu.Unlock()
+	d.appdataGen[pubkey]++
 }

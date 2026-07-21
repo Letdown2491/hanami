@@ -149,10 +149,11 @@ type Dashboard struct {
 	pendingNodes            map[string]map[string]pendingNode // pubkey -> node id -> recent local drive write (create/edit/tombstone), overlaid on the relay fetch so writes show instantly and survive propagation lag; TTL-aged
 	driveNodes              map[string]driveNodesEntry        // pubkey -> cached decrypted drive nodes, so a mutation resolves its target and a render assembles the tree without re-fetching every node; dropped on any publish (invalidateCacheFor)
 	// NIP-78 app-data (kind:30078), one generic cache per namespace, all hydrated in
-	// one relay round-trip (hydrateAppData) and written cold-safely (see appdataCache).
+	// one relay round-trip (hydrateAppDataAsync) and written cold-safely (see appdataCache).
 	appdataCaches    []appdataHydratable
-	appdataFetching  map[string]bool // pubkey -> a single-flight all-namespace hydrate is in flight
-	appdataMu        sync.Mutex      // guards appdataFetching
+	appdataFetching  map[string]bool   // pubkey -> a single-flight all-namespace hydrate is in flight
+	appdataGen       map[string]uint64 // pubkey -> logout generation; bumped on forget so a stale in-flight goroutine can't repopulate the cache
+	appdataMu        sync.Mutex        // guards appdataFetching + appdataGen
 	prefsCache       *appdataCache[uiPrefs]
 	pinsCache        *appdataCache[[]pinRef]
 	migratedCache    *appdataCache[migratedDoc]
@@ -232,6 +233,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		pendingNodes:            map[string]map[string]pendingNode{},
 		driveNodes:              map[string]driveNodesEntry{},
 		appdataFetching:         map[string]bool{},
+		appdataGen:              map[string]uint64{},
 		repairSeen:              map[string]bool{},
 		scrubByPK:               map[string]*scrubRun{},
 		migrateBy:               map[string]migrateStatus{},
@@ -271,7 +273,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 }
 
 // initAppdataCaches registers the NIP-78 namespace caches (each appends itself to
-// d.appdataCaches so hydrateAppData covers them all in one round-trip).
+// d.appdataCaches so hydrateAppDataAsync covers them all in one round-trip).
 func (d *Dashboard) initAppdataCaches() {
 	d.prefsCache = newAppdataCache(d, appdata.NSPrefs,
 		defaultPrefs,

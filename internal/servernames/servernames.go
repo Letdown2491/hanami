@@ -1,6 +1,6 @@
 // Package servernames provides the normalization and set helper for per-user Blossom
 // server display names. The names are stored ENCRYPTED via hanami's NIP-78 app-data
-// layer (kind:30078, d="hanami/server-names", NIP-44-to-self) — this package no longer
+// layer (kind:30078, d="hanami/server-names", NIP-44-to-self). This package no longer
 // builds or parses the on-wire event (that lived in the abandoned plaintext design);
 // it only keeps the url->name map tidy. See internal/dashboard/appdata_servernames.go.
 package servernames

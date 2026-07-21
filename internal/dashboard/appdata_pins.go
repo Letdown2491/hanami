@@ -73,10 +73,17 @@ func (d *Dashboard) TogglePin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad pin", http.StatusBadRequest)
 		return
 	}
-	// Adopt-on-pin: pinning an unindexed file pulls it into the drive too (no-op if it
-	// already has a node, isn't unindexed, or is octet-stream). Only when adding a pin.
+	// Adopt-on-pin: pinning an unindexed file pulls it into the drive too. A private
+	// ciphertext (octet-stream) can't be made a public node, so skip the pin entirely
+	// rather than create a ghost pin to a blob with no drive node (invisible in the
+	// Pinned view and uncounted). Only runs when ADDING a pin to an unindexed file.
 	if kind == "file" && !isPinned(d.effectivePins(r), kind, id) {
-		d.adoptBlob(r.Context(), sess, id, "", drive.Root)
+		if it := d.unindexedItem(r.Context(), sess, id); it != nil {
+			if _, ok := d.adoptItem(r.Context(), sess, *it, "", drive.Root); !ok {
+				http.Redirect(w, r, backOf(r), http.StatusSeeOther)
+				return
+			}
+		}
 	}
 	d.pinsCache.writeSynced(w, r, func(cur []pinRef) []pinRef { return togglePin(cur, kind, id) })
 	http.Redirect(w, r, backOf(r), http.StatusSeeOther)

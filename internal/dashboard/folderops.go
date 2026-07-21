@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -120,6 +121,7 @@ func (d *Dashboard) RenameApply(w http.ResponseWriter, r *http.Request) {
 
 	// Drive-active: rename the file node (one event covers public + private).
 	if d.hasDrive(ctx, sess) {
+		remaining := 1 // default (already a node / not from Unindexed): no All-Files bounce
 		if tree, ok := d.loadDriveTree(ctx, sess); ok {
 			if id, node, found := driveNodeBySha(tree, sha); found {
 				node.Name = name
@@ -128,12 +130,18 @@ func (d *Dashboard) RenameApply(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			} else {
-				// Unindexed blob: adopt it with the given name (adopt-then-act).
-				d.adoptBlob(ctx, sess, sha, name, drive.Root)
+				// Unindexed blob: adopt it with the given name (adopt-then-act),
+				// refusing private ciphertext.
+				rem, msg := d.adoptUnindexedInto(ctx, sess, sha, name, drive.Root)
+				if msg != "" {
+					opError(w, msg)
+					return
+				}
+				remaining = rem
 			}
 		}
 		d.invalidateCacheFor(sess.Pubkey)
-		redirectHelm(w, d.afterUnindexedAction(ctx, sess, r))
+		redirectHelm(w, landAfterUnindexed(r, remaining))
 		return
 	}
 
@@ -218,17 +226,30 @@ type folderRow struct {
 }
 
 // folderTreeRows flattens the folder list into proper tree order: depth-first, each
-// parent immediately before its descendants, siblings sorted the way the sidebar sorts
-// them (folders.ChildFolders, by name). Nesting is derived from the real parent-child
-// structure via ChildFolders, NOT from the input order, so however the folders are
-// emitted (drive node-id order, legacy, a future source) the tree is always correct
-// and the pickers can't drift from the sidebar. Root (path "") is excluded — it's the
-// dedicated "All Files" row in each picker.
+// parent immediately before its descendants, siblings sorted by name the way the
+// sidebar sorts them. Nesting is derived from the real parent-child structure, NOT from
+// the input order, so however the folders are emitted (drive node-id order, legacy, a
+// future source) the tree is always correct and the pickers can't drift from the
+// sidebar. Root (path "") is excluded; it's the dedicated "All Files" row in each
+// picker. Children are bucketed by parent once (O(n log n)) rather than re-scanning the
+// whole slice per node.
 func folderTreeRows(fs []folders.Folder) []folderRow {
+	byParent := map[string][]folders.Folder{}
+	for _, f := range fs {
+		if f.Path == "" {
+			continue // root is the dedicated "All Files" row, never a tree node
+		}
+		p := parentPath(f.Path)
+		byParent[p] = append(byParent[p], f)
+	}
+	for p := range byParent {
+		kids := byParent[p]
+		sort.Slice(kids, func(i, j int) bool { return kids[i].Name < kids[j].Name })
+	}
 	var out []folderRow
 	var walk func(path string, depth int)
 	walk = func(path string, depth int) {
-		for _, c := range folders.ChildFolders(fs, path) {
+		for _, c := range byParent[path] {
 			out = append(out, folderRow{Folder: c, Depth: depth})
 			walk(c.Path, depth+1)
 		}
@@ -326,6 +347,7 @@ func (d *Dashboard) MoveApply(w http.ResponseWriter, r *http.Request) {
 	// Drive-active: set the file node's parent to the target folder node id (or
 	// Root when "to" is empty). One event; the derived path follows.
 	if d.hasDrive(ctx, sess) {
+		remaining := 1 // default (already a node / not from Unindexed): no All-Files bounce
 		if tree, ok := d.loadDriveTree(ctx, sess); ok {
 			if id, node, found := driveNodeBySha(tree, sha); found {
 				node.Parent = drive.Root
@@ -338,12 +360,17 @@ func (d *Dashboard) MoveApply(w http.ResponseWriter, r *http.Request) {
 				}
 			} else {
 				// No node yet: this is an unindexed blob. Adopt it straight into the
-				// target folder (adopt-then-act; skips octet-stream / non-unindexed).
-				d.adoptBlob(ctx, sess, sha, "", to)
+				// target folder (adopt-then-act), refusing private ciphertext.
+				rem, msg := d.adoptUnindexedInto(ctx, sess, sha, "", to)
+				if msg != "" {
+					opError(w, msg)
+					return
+				}
+				remaining = rem
 			}
 		}
 		d.invalidateCacheFor(sess.Pubkey)
-		redirectHelm(w, d.afterUnindexedAction(ctx, sess, r))
+		redirectHelm(w, landAfterUnindexed(r, remaining))
 		return
 	}
 
