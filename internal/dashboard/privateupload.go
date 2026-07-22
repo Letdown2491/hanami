@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -166,65 +164,6 @@ func (d *Dashboard) uploadPrivate(w http.ResponseWriter, r *http.Request, sess *
 	}
 	d.invalidateCacheFor(sess.Pubkey)
 	d.renderTransfer(w, "Uploaded “"+filename+"” privately", rows, uploadRefreshHref(r))
-}
-
-// publishFileEvent writes one private file as a kind:30064 addressable event
-// (docs/private-files.md): the NIP-94/encrypted-file tag vocabulary, NIP-44
-// self-encrypted, `d = x = ciphertext sha` so re-uploads replace in place. Key
-// and nonce are re-encoded base64 → hex to match the standard vocabulary.
-func (d *Dashboard) publishFileEvent(ctx context.Context, sess *session.Session, e privatelist.PrivateEntry) error {
-	tags := [][]string{{"x", e.SHA256}}
-	if e.Encryption != nil {
-		alg := e.Encryption.Algorithm
-		if alg == "" {
-			alg = "aes-gcm"
-		}
-		tags = append(tags,
-			[]string{"encryption-algorithm", alg},
-			[]string{"decryption-key", b64ToHex(e.Encryption.Key)},
-			[]string{"decryption-nonce", b64ToHex(e.Encryption.IV)},
-		)
-	}
-	if e.Type != "" {
-		tags = append(tags, []string{"m", e.Type})
-	}
-	if e.Size != nil {
-		tags = append(tags, []string{"size", strconv.FormatInt(*e.Size, 10)})
-	}
-	if e.Name != "" {
-		tags = append(tags, []string{"name", e.Name})
-	}
-	if e.PlainSHA != "" {
-		tags = append(tags, []string{"ox", e.PlainSHA})
-	}
-	if e.Dim != "" {
-		tags = append(tags, []string{"dim", e.Dim})
-	}
-	alt := e.Alt
-	if alt == "" {
-		alt = e.Name
-	}
-	if alt != "" {
-		tags = append(tags, []string{"alt", alt})
-	}
-	for _, s := range e.Servers {
-		tags = append(tags, []string{"server", s})
-	}
-	if e.FolderPath != "" {
-		tags = append(tags, []string{"folder", e.FolderPath})
-	}
-	payload, err := json.Marshal(tags)
-	if err != nil {
-		return err
-	}
-	content, err := sess.Signer.NIP44Encrypt(ctx, sess.Pubkey, string(payload))
-	if err != nil {
-		return err
-	}
-	return d.publish(ctx, sess, nostr.Event{
-		Kind: privatelist.FileKind, Content: content,
-		Tags: nostr.Tags{nostr.Tag{"d", e.SHA256}},
-	})
 }
 
 // encryptedUploadNote turns a raw upload error into a clear result-row note,

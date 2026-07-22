@@ -486,7 +486,7 @@ func FetchBlob(ctx context.Context, local LocalStore, servers []string, sha256 s
 		// token if we can sign one. Public servers never hit this path.
 		if s != nil && (status == http.StatusUnauthorized || status == http.StatusForbidden) {
 			if auth, aerr := AuthHeader(ctx, s, "get", base, sha256); aerr == nil {
-				b, status, err = attempt(auth)
+				b, _, err = attempt(auth)
 			}
 		}
 		if err != nil {

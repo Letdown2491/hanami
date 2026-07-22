@@ -26,10 +26,6 @@ const (
 	passphraseKDF = "PBKDF2-SHA256" // v2 envelope (Bloom legacy; readable, not written)
 	argon2KDF     = "Argon2id"      // v3 envelope (hanami; memory-hard, written for new lists)
 
-	// defaultPBKDF2Iter is OWASP's 2023 floor for PBKDF2-SHA256, used only if a
-	// v2 envelope is ever written; new passphrase lists use Argon2id (v3).
-	defaultPBKDF2Iter = 600_000
-
 	// Argon2id parameters for v3. 64 MiB / 3 passes / 4 lanes is comfortably above
 	// OWASP's interactive floor and memory-hard, so a leaked (public-relay) list
 	// resists GPU/ASIC brute-force far better than PBKDF2.

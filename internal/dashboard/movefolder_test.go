@@ -13,9 +13,6 @@ import (
 	"hanami/internal/session"
 )
 
-// folderID is the on-wire d-tag identifier for a folder path.
-func folderID(path string) string { return folders.FolderPrefix + folders.EncodePath(path) }
-
 // tree is the folder set used across the move-folder tests:
 //
 //	Music

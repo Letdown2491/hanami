@@ -9,7 +9,8 @@ import (
 func TestIngestLimiterCapAndCancel(t *testing.T) {
 	l := newIngestLimiter(2)
 	ctx := context.Background()
-	if !l.acquire(ctx) || !l.acquire(ctx) {
+	a1, a2 := l.acquire(ctx), l.acquire(ctx)
+	if !a1 || !a2 {
 		t.Fatal("the first two acquires should succeed")
 	}
 	// Saturated: an acquire on a canceled context gives up rather than blocking.

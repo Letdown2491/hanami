@@ -61,17 +61,6 @@ func (d *Dashboard) adoptItem(ctx context.Context, sess *session.Session, it lib
 	return id, true
 }
 
-// adoptBlob resolves an unindexed blob by sha, then mints a public node for it (see
-// adoptItem). Returns ("", false) when the blob isn't (or is no longer) unindexed, or
-// is skipped. Used by the single-item adopt-then-act paths (move / rename / pin).
-func (d *Dashboard) adoptBlob(ctx context.Context, sess *session.Session, sha, name, parent string) (string, bool) {
-	it := d.unindexedItem(ctx, sess, sha)
-	if it == nil {
-		return "", false
-	}
-	return d.adoptItem(ctx, sess, *it, name, parent)
-}
-
 // adoptUnindexedInto adopts a single unindexed blob (by sha) into parent with an
 // optional name, for the adopt-then-act move/rename paths. It reads the unindexed set
 // ONCE (warm, before the adopt publishes and invalidates it) and returns how many

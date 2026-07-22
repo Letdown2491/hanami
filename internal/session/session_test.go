@@ -104,4 +104,3 @@ func TestConnectDoesNotBlockOnSlowDiscovery(t *testing.T) {
 		t.Errorf("servers after discovery = %v, want 1", s.Servers)
 	}
 }
-

@@ -14,9 +14,20 @@ jobs:
           go-version: "1.26"
           cache: true
       - run: go build ./...
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "These files are not gofmt-clean:"; echo "$unformatted"; exit 1
+          fi
       - run: go vet ./...
+      - name: staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@2025.1 ./...
       - run: go test ./...
       # Data-race check for hanami's own code. The two go-nostr nip46 bunker
       # tests are skipped under -race (upstream library races, see
       # internal/signer/race_test.go).
       - run: go test -race ./...
+      # Scan dependencies (and the code paths that reach them) for known CVEs.
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...

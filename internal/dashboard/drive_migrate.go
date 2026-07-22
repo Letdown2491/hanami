@@ -16,11 +16,15 @@ import (
 // errLockedList blocks the import when the legacy private list is a
 // passphrase-locked envelope that hasn't been unlocked: reading it would silently
 // omit every private file, so we refuse rather than migrate a partial library.
+//
+//lint:ignore ST1005 user-facing message shown in the migration modal
 var errLockedList = errors.New("Unlock your private list first, then import (otherwise your private files would be left behind).")
 
 // errListUnavailable blocks the import when none of your Blossom servers could be
 // listed (typically the signer wasn't connected to sign the /list request), so the
 // public file set is untrustworthy. Reconnect your signer and retry.
+//
+//lint:ignore ST1005 user-facing message shown in the migration modal
 var errListUnavailable = errors.New("Couldn't list your Blossom servers (is your signer connected?). Reconnect and try importing again, so no public files are missed.")
 
 // folderPlan is a folder node to create during migration, with its assigned id so

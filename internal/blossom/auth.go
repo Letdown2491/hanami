@@ -56,7 +56,7 @@ func ParseAuth(header string) (*nostr.Event, error) {
 		return nil, fmt.Errorf("authorization signature is invalid")
 	}
 	exp := ev.Tags.Find("expiration")
-	if exp == nil || len(exp) < 2 {
+	if len(exp) < 2 {
 		return nil, fmt.Errorf("authorization is missing an expiration tag")
 	}
 	sec, _ := strconv.ParseInt(exp[1], 10, 64)

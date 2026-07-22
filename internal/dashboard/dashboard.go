@@ -2450,19 +2450,6 @@ func isWebsocket(r *http.Request) bool {
 	return strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
 }
 
-func whereLabel(local bool, servers int) string {
-	switch {
-	case local && servers > 0:
-		return fmt.Sprintf("local · %d server%s", servers, plural(servers))
-	case local:
-		return "local"
-	case servers > 0:
-		return fmt.Sprintf("%d server%s", servers, plural(servers))
-	default:
-		return "-"
-	}
-}
-
 func plural(n int) string {
 	if n == 1 {
 		return ""

@@ -25,18 +25,6 @@ func opError(w http.ResponseWriter, msg string) {
 		template.HTMLEscapeString(msg))
 }
 
-// containingFolders returns the folders that currently hold sha.
-func containingFolders(fs []folders.Folder, sha string) []folders.Folder {
-	sha = strings.ToLower(sha)
-	var out []folders.Folder
-	for _, f := range fs {
-		if f.HasFile(sha) {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
 // folderByID finds a folder by its raw d-tag identifier.
 func folderByID(fs []folders.Folder, id string) *folders.Folder {
 	for i := range fs {

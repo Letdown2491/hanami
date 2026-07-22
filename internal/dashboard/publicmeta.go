@@ -24,20 +24,6 @@ func imageDim(body []byte) string {
 	return strconv.Itoa(cfg.Width) + "x" + strconv.Itoa(cfg.Height)
 }
 
-// publishPublicMeta writes (or replaces) a file's kind:30065 public reference
-// event (docs/private-files.md), the addressable, plaintext-tagged carrier of a
-// public file's name and NIP-94 metadata. `d = x = sha`, so a rename or a
-// placement change replaces in place. No-op error when there's no signer.
-func (d *Dashboard) publishPublicMeta(ctx context.Context, sess *session.Session, m privatelist.FileMeta) error {
-	if sess.Signer == nil {
-		return fmt.Errorf("no signer")
-	}
-	return d.publish(ctx, sess, nostr.Event{
-		Kind: privatelist.PublicFileKind,
-		Tags: privatelist.PublicFileTags(m),
-	})
-}
-
 // deletePublicMeta publishes a NIP-09 deletion for a file's kind:30065 event. A
 // no-op on relays when none exists, so it is always safe to call alongside a
 // blob delete.

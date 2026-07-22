@@ -7,7 +7,7 @@ require (
 	github.com/fiatjaf/khatru v0.19.1
 	github.com/nbd-wtf/go-nostr v0.52.3
 	golang.org/x/crypto v0.36.0
-	golang.org/x/image v0.28.0
+	golang.org/x/image v0.43.0
 	modernc.org/sqlite v1.53.0
 )
 

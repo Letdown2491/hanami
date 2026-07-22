@@ -3,11 +3,9 @@ package dashboard
 import (
 	"context"
 	"net/http"
-	"strings"
 	"time"
 
 	"hanami/internal/appdata"
-	"hanami/internal/blossom"
 	"hanami/internal/drive"
 	"hanami/internal/privatelist"
 	"hanami/internal/session"
@@ -206,64 +204,6 @@ func (d *Dashboard) DriveReset(w http.ResponseWriter, r *http.Request) {
 	}
 	d.StartReset(sess)
 	d.renderMigrate(w, r, sess)
-}
-
-func (d *Dashboard) recordMigrate(pubkey, kind string) {
-	d.migrateMu.Lock()
-	defer d.migrateMu.Unlock()
-	st := d.migrateBy[pubkey]
-	st.Checked++
-	switch kind {
-	case "migrated":
-		st.Migrated++
-	case "unreachable":
-		st.Unreachable++
-	case "failed":
-		st.Failed++
-	}
-	d.migrateBy[pubkey] = st
-}
-
-// legacyToMigrate returns the private files that don't yet have a kind:30064
-// event. It reuses the already-decrypted merged list from cachedView (the same
-// one the library renders, so no fresh/flaky bunker decrypt) and subtracts the
-// shas that already have a new-format event, leaving exactly the legacy-only
-// files to republish. errMsg is set when the list can't be read (locked).
-func (d *Dashboard) legacyToMigrate(ctx context.Context, sess *session.Session) ([]privatelist.PrivateEntry, string) {
-	_, priv, _ := d.cachedView(ctx, sess)
-	if priv.Locked {
-		return nil, "Unlock your private list first, then migrate."
-	}
-	migrated := map[string]bool{}
-	for _, fe := range privatelist.FetchFileEvents(ctx, d.pool, sess.Relays, sess.Pubkey) {
-		for _, t := range fe.Tags {
-			if len(t) >= 2 && t[0] == "d" {
-				migrated[strings.ToLower(t[1])] = true
-			}
-		}
-	}
-	var out []privatelist.PrivateEntry
-	for _, e := range priv.Entries {
-		if !migrated[e.SHA256] {
-			out = append(out, e)
-		}
-	}
-	return out, ""
-}
-
-// ciphertextReachable reports whether a blob can be fetched, from the built-in
-// store or any reachable server (the entry's + the session's). Used to skip
-// legacy files whose encrypted bytes are gone before minting a dead reference.
-func (d *Dashboard) ciphertextReachable(ctx context.Context, sess *session.Session, sha string, servers []string) bool {
-	if d.store.Has(sha) {
-		return true
-	}
-	for _, srv := range dedupeServers(servers, sess.Servers) {
-		if present, _, err := blossom.HasBlob(ctx, srv, sha); err == nil && present {
-			return true
-		}
-	}
-	return false
 }
 
 type migrateData struct {
