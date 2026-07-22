@@ -2341,8 +2341,6 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/view", d.authed(d.View))
 	mux.HandleFunc("/download", d.authed(d.Download))
 	mux.HandleFunc("/app/signer-status", d.authed(d.SignerStatus))
-	mux.HandleFunc("/app/drive-dump", d.authed(d.DriveDump))   // owner diagnostic: log the decrypted drive tree
-	mux.HandleFunc("/app/drive-dedup", d.authed(d.DriveDedup)) // owner repair: dedup-repair the drive (dry-run unless ?apply=1)
 	mux.HandleFunc("/app/sign-poll", d.authed(d.SignPoll))
 	mux.HandleFunc("/app/sign-result", d.authed(d.SignResult))
 	blossom := d.blossomGuard(relay)
