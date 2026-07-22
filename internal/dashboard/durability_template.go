@@ -6,7 +6,7 @@ package dashboard
 // stops on its own when the re-render no longer carries the trigger).
 const durabilityModalHTML = `
 <a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
-<div class="modal-card modal-sm" role="dialog" aria-modal="true"{{if .Scrub.Running}} h-get="/durability{{if .Scope}}?{{.Scope}}{{end}}" h-trigger="every 2s" h-target="#modal" h-swap="inner"{{end}}>
+<div class="modal-card modal-sm{{if .Scrub.Running}} no-anim{{end}}" role="dialog" aria-modal="true"{{if .Scrub.Running}} h-get="/durability{{if .Scope}}?{{.Scope}}{{end}}" h-trigger="every 2s" h-target="#modal" h-swap="inner"{{end}}>
   <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
   <h2 class="modal-title">Durability</h2>
 

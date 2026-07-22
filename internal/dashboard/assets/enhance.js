@@ -119,17 +119,30 @@
       if (!t.id) t.id = 'mtitle-' + ++nameSeq;
       d.setAttribute('aria-labelledby', t.id);
     };
+    var active = false;
+    var focusInto = function (d) {
+      var target = d.querySelector('[autofocus]');
+      if (!target) { d.setAttribute('tabindex', '-1'); target = d; }
+      try { target.focus({ preventScroll: true }); } catch (err) {}
+    };
     new MutationObserver(function () {
       var d = dialog();
-      if (d) nameDialog(d);
-      if (d && !d.contains(document.activeElement)) {
-        if (!opener) opener = document.activeElement;
-        var target = d.querySelector('[autofocus]');
-        if (!target) { d.setAttribute('tabindex', '-1'); target = d; }
-        try { target.focus(); } catch (err) {}
-      } else if (!d && opener) {
-        try { opener.focus(); } catch (err) {}
-        opener = null;
+      if (d) {
+        nameDialog(d);
+        if (!active) {
+          // a modal just opened: remember the opener, move focus in (once).
+          active = true;
+          opener = document.activeElement;
+          focusInto(d);
+        } else if (document.activeElement === document.body) {
+          // an in-place re-render (e.g. a running modal's 2s progress poll) dropped
+          // focus to <body>; put it back on the dialog so the trap still works, but
+          // don't yank a control the user is on or scroll the sheet (preventScroll).
+          focusInto(d);
+        }
+      } else if (active) {
+        active = false;
+        if (opener) { try { opener.focus(); } catch (err) {} opener = null; }
       }
     }).observe(modal, { childList: true });
     document.addEventListener('keydown', function (e) {
