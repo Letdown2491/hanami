@@ -63,6 +63,9 @@ func main() {
 		log.Printf("WARNING: no members configured, every upload will be rejected. "+
 			"Add your npub to %s.", *configPath)
 	}
+	for _, warn := range cfg.SecurityWarnings() {
+		log.Printf("WARNING: %s", warn)
+	}
 	// Outbound SSRF policy for member-supplied server URLs. Relaxed by default
 	// (loopback/LAN/Tailscale reachable, for a self-hoster); a public instance sets
 	// restrict_servers_to_public to deny those ranges.

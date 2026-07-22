@@ -136,3 +136,30 @@ func TestNilSafeAccessors(t *testing.T) {
 		t.Error("no owner without a members store")
 	}
 }
+
+func TestSecurityWarnings(t *testing.T) {
+	cases := []struct {
+		name   string
+		listen string
+		url    string
+		procs  []string
+		want   int // number of warnings
+	}{
+		{"loopback ip", "127.0.0.1:8787", "https://x.example", nil, 0},
+		{"localhost", "localhost:8787", "http://localhost:8787", nil, 0},
+		{"ipv6 loopback", "[::1]:8787", "http://x", nil, 0},
+		{"public bind plaintext", "0.0.0.0:8787", "http://x.example", nil, 1},
+		{"public bind https no proxy", "0.0.0.0:8787", "https://x.example", nil, 1},
+		{"public bind https with proxy", "0.0.0.0:8787", "https://x.example", []string{"10.0.0.1"}, 0},
+		{"routable ip plaintext", "203.0.113.5:8787", "http://x.example", nil, 1},
+		{"all-interfaces v6", "[::]:8787", "http://x", nil, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &Config{ListenAddr: tc.listen, ServiceURL: tc.url, TrustedProxies: tc.procs}
+			if got := len(c.SecurityWarnings()); got != tc.want {
+				t.Errorf("SecurityWarnings()=%d, want %d: %v", got, tc.want, c.SecurityWarnings())
+			}
+		})
+	}
+}

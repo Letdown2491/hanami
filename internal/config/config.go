@@ -5,6 +5,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -109,6 +110,52 @@ func Load(path string) (*Config, error) {
 	}
 	cfg.instanceKey = ikey
 	return cfg, nil
+}
+
+// isLoopbackListen reports whether listen_addr binds a loopback-only interface, so
+// connections arrive through a local reverse proxy (the secure default), rather than a
+// public/LAN interface (0.0.0.0, ::, or a routable IP) that faces the network directly.
+func isLoopbackListen(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	host = strings.Trim(host, "[]")
+	switch strings.ToLower(host) {
+	case "localhost":
+		return true
+	case "", "0.0.0.0", "::":
+		return false
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback()
+	}
+	return false
+}
+
+// SecurityWarnings returns operator-facing warnings about a risky-but-not-fatal
+// configuration: serving over plaintext, or an https deployment whose proxy hanami won't
+// trust. It is empty for the recommended setup (bind 127.0.0.1 behind a local TLS reverse
+// proxy), and for any loopback bind (hanami auto-trusts a loopback proxy, so cookies and
+// X-Forwarded-Proto are handled correctly there). Advisory only; hanami still boots.
+func (c *Config) SecurityWarnings() []string {
+	if isLoopbackListen(c.ListenAddr) {
+		return nil
+	}
+	https := strings.HasPrefix(strings.ToLower(c.ServiceURL), "https://")
+	switch {
+	case !https:
+		return []string{fmt.Sprintf("listen_addr %q is a non-loopback interface and service_url is not https://: "+
+			"the dashboard is served over plaintext HTTP, so session cookies and NIP-46 signer tokens travel "+
+			"unencrypted. Terminate TLS with a reverse proxy, bind listen_addr to 127.0.0.1 and proxy to it, "+
+			"before exposing hanami to a network.", c.ListenAddr)}
+	case len(c.TrustedProxies) == 0:
+		return []string{fmt.Sprintf("listen_addr %q is a non-loopback interface with an https service_url but no "+
+			"trusted_proxies: hanami only auto-trusts a loopback proxy, so a proxy on another host won't have its "+
+			"X-Forwarded-Proto honored and session cookies won't be marked Secure. Add your reverse proxy's address "+
+			"to trusted_proxies, or bind 127.0.0.1 and proxy to it.", c.ListenAddr)}
+	}
+	return nil
 }
 
 // loadInstanceKey loads, or on first run generates and persists, hanami's own
