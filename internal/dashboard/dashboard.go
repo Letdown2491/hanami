@@ -829,6 +829,7 @@ type libraryData struct {
 	SignerReconnecting bool   // browser signer bridge is down (e.g. after a restart): show the reconnect banner instead of the degraded/passphrase view
 	ReconnectPollHref  string // the banner self-polls this until the signer is back, then reloads the view
 	Back               string // current view URL, for the passphrase-unlock redirect
+	Flash              string // a one-shot success message (set via the flash cookie by a mutation redirect), shown in the toast region
 	ListView           bool
 	IconsHref          string
 	ListHref           string
@@ -2048,6 +2049,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	data := libraryData{
 		AcctNpub:           shortNpub(npub),
 		AcctNpubFull:       npub,
+		Flash:              d.takeFlash(w, r),
 		CanUpload:          sess.CanUpload(),
 		CanWrite:           sess.CanUpload() || d.cfg.IsMember(sess.Pubkey),
 		BrowserSign:        usesBrowserSigner(sess),

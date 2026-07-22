@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -125,6 +126,17 @@ func (d *Dashboard) AdoptUnindexed(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d.invalidateCacheFor(sess.Pubkey)
+	// Confirm the result (DB4): adopt used to redirect silently, so "Add to drive" on
+	// a private-ciphertext blob (which is skipped) looked like it did nothing.
+	skipped := len(shas) - adopted
+	switch {
+	case adopted > 0 && skipped > 0:
+		d.setFlash(w, r, fmt.Sprintf("Added %d to your drive · %d skipped (import private files with their key from the Bloom Migration)", adopted, skipped))
+	case adopted > 0:
+		d.setFlash(w, r, fmt.Sprintf("Added %d to your drive", adopted))
+	case skipped > 0:
+		d.setFlash(w, r, fmt.Sprintf("%d couldn’t be added — import private files with their key from the Bloom Migration", skipped))
+	}
 	// The adopted blobs leave Unindexed for the library. If that emptied the view, land
 	// the user in All Files rather than a bare Unindexed screen.
 	back := landAfterUnindexed(r, len(index)-adopted)

@@ -181,7 +181,7 @@ func (d *Dashboard) SetFolderSharePolicy(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	d.invalidateCacheFor(sess.Pubkey)
-	redirectHelm(w, backOf(r))
+	d.redirectHelmFlash(w, r, backOf(r), "Sharing setting updated")
 }
 
 // folderDisplayName is the folder's label (its last path segment as a fallback).

@@ -88,12 +88,14 @@
     if (!host || !window.MutationObserver) return;
     var timer;
     var clear = function () { host.textContent = ''; };
-    new MutationObserver(function () {
+    var arm = function () {
       if (!host.textContent.trim()) return; // visibility is CSS-driven by :not(:empty)
       clearTimeout(timer);
       timer = setTimeout(clear, 6000);
-    }).observe(host, { childList: true, characterData: true, subtree: true });
+    };
+    new MutationObserver(arm).observe(host, { childList: true, characterData: true, subtree: true });
     host.addEventListener('click', clear);
+    arm(); // a server-rendered success flash is present on load, not via a mutation
   })();
 
   // Modal accessibility (DB3): when a dialog is swapped into #modal, move focus into
@@ -102,14 +104,24 @@
   (function () {
     var modal = document.getElementById('modal');
     if (!modal || !window.MutationObserver) return;
-    var opener = null;
+    var opener = null, nameSeq = 0;
     var SEL = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
     var dialog = function () { return modal.querySelector('[role="dialog"]'); };
     var visible = function (d) {
       return [].slice.call(d.querySelectorAll(SEL)).filter(function (el) { return el.offsetParent !== null; });
     };
+    // Give a dialog an accessible name from its title if it lacks one, so a screen
+    // reader announces the modal's title instead of a bare "dialog".
+    var nameDialog = function (d) {
+      if (d.getAttribute('aria-label') || d.getAttribute('aria-labelledby')) return;
+      var t = d.querySelector('.modal-title, h1, h2, h3');
+      if (!t) return;
+      if (!t.id) t.id = 'mtitle-' + ++nameSeq;
+      d.setAttribute('aria-labelledby', t.id);
+    };
     new MutationObserver(function () {
       var d = dialog();
+      if (d) nameDialog(d);
       if (d && !d.contains(document.activeElement)) {
         if (!opener) opener = document.activeElement;
         var target = d.querySelector('[autofocus]');

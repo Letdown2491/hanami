@@ -132,5 +132,5 @@ func (d *Dashboard) SetFolderStyle(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d.invalidateCacheFor(sess.Pubkey)
-	redirectHelm(w, backOf(r))
+	d.redirectHelmFlash(w, r, backOf(r), "Folder updated")
 }

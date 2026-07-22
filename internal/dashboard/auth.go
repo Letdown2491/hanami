@@ -154,3 +154,35 @@ func redirectHelm(w http.ResponseWriter, to string) {
 	w.Header().Set("H-Redirect", to)
 	w.WriteHeader(http.StatusOK)
 }
+
+// setFlash stashes a one-shot success message in a short-lived cookie. It is read
+// and cleared by the next full page render (takeFlash) and surfaced in the toast
+// region, so a mutation that redirects (rename/move/merge/adopt…) can confirm it
+// landed, helm's H-Redirect full-loads the target, which reads the cookie.
+func (d *Dashboard) setFlash(w http.ResponseWriter, r *http.Request, msg string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: "hanami_flash", Value: url.QueryEscape(msg), Path: "/", MaxAge: 15,
+		HttpOnly: true, Secure: d.requestIsHTTPS(r), SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// takeFlash reads and immediately clears the one-shot flash cookie.
+func (d *Dashboard) takeFlash(w http.ResponseWriter, r *http.Request) string {
+	c, err := r.Cookie("hanami_flash")
+	if err != nil || c.Value == "" {
+		return ""
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: "hanami_flash", Value: "", Path: "/", MaxAge: -1,
+		HttpOnly: true, Secure: d.requestIsHTTPS(r), SameSite: http.SameSiteLaxMode,
+	})
+	msg, _ := url.QueryUnescape(c.Value)
+	return msg
+}
+
+// redirectHelmFlash sets a success flash, then H-Redirects; helm full-loads the
+// target, where takeFlash surfaces the flash as a toast.
+func (d *Dashboard) redirectHelmFlash(w http.ResponseWriter, r *http.Request, to, msg string) {
+	d.setFlash(w, r, msg)
+	redirectHelm(w, to)
+}

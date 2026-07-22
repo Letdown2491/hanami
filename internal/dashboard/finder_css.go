@@ -523,6 +523,7 @@ label.xfer-row:hover{background:var(--panel-2)}
 .empty-mark{color:var(--accent);opacity:.55;line-height:0;margin-bottom:.5rem}
 .empty-mark svg{width:78px;height:78px}
 .empty-fold .big,.share-empty-page .big{font-family:var(--serif);font-size:1.5rem;color:var(--text);letter-spacing:-.01em}
+.empty-recover{color:var(--muted);font-size:.76rem;line-height:1.5;margin-top:1.2rem;max-width:34ch}
 .empty-sub{max-width:46ch;margin:0;font-size:.92rem;line-height:1.55;color:var(--muted);text-wrap:balance}
 .empty-cta{margin-top:1.1rem;padding:.5rem 1.05rem;font-size:.9rem}
 .empty-link{margin-top:.7rem;font-size:.9rem;color:var(--accent)}

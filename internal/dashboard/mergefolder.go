@@ -164,5 +164,5 @@ func (d *Dashboard) MergeFolderApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.invalidateCacheFor(sess.Pubkey)
-	redirectHelm(w, backOf(r))
+	d.redirectHelmFlash(w, r, backOf(r), "Folder merged")
 }
