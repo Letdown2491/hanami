@@ -14,6 +14,17 @@ import (
 // holds the nsec, the keyless path central to hanami's identity (the same
 // stance as torii: "never holds your key"). It satisfies Signer, so the rest of
 // the client is oblivious to whether it's talking to a local key or a bunker.
+//
+// KNOWN ISSUE (go-nostr v0.52.3, its latest): the underlying nip46.BunkerClient
+// has a send-on-closed-channel race in its own listener goroutine, its request
+// path does listeners.Delete(id)+close(respWaiter) in a defer while the goroutine
+// is doing a blocking `dispatcher <- resp` (nip46/client.go:150-151, 261-262). So
+// a NIP-46 response that arrives after the request gave up (a timed-out sign, or a
+// logout mid-request) can panic the process. Small timing window; not a hanami bug
+// and unfixable from here without forking go-nostr. Decision (2026-07-22): document
+// + monitor, no fork; the live e2e tests are gated behind HANAMI_BUNKER_E2E=1 so it
+// can't flake CI. Revisit if a go-nostr release fixes the listener lifecycle, or if
+// it starts biting real bunker users (then vendor-patch via a replace directive).
 type BunkerSigner struct {
 	client *nip46.BunkerClient
 	pubkey string
