@@ -45,8 +45,9 @@ func TestLibraryRendersFoldersAndPrivate(t *testing.T) {
 	d.ServeIndex(rec, authReq(d, req))
 
 	body := rec.Body.String()
-	// The private count lives in the sidebar "Private" row (not the seal line).
-	for _, want := range []string{"Folders", "Music", "🔒", "2 items", "secret.pdf", `Private</span><span class="ct">1</span>`} {
+	// The private count lives in the sidebar "Private" row (not the seal line). The
+	// grid private badge is the icoLock SVG (class="lock"), no longer an emoji.
+	for _, want := range []string{"Folders", "Music", `class="lock"`, "2 items", "secret.pdf", `Private</span><span class="ct">1</span>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("library HTML missing %q", want)
 		}

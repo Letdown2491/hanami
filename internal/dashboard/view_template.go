@@ -24,5 +24,5 @@ const viewModalHTML = `
     {{else if eq .MediaKind "text"}}<iframe class="text-frame" src="/textview?sha={{.Sha}}" title="{{.Name}}" sandbox></iframe><div class="modal-noprev pdf-fallback">· <a href="{{.MediaURL}}" target="_blank" rel="noopener">open raw</a></div>
     {{else}}<div class="modal-noprev">No inline preview · <a href="{{.MediaURL}}" target="_blank" rel="noopener">open in a new tab</a></div>{{end}}
   </div>
-  <div class="modal-actions view-close"><a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Close</a></div>
+  <div class="modal-actions"><a class="btn-go" href="{{if .Private}}{{.MediaURL}}{{else}}/download?sha={{.Sha}}{{end}}"{{if .Private}} target="_blank" rel="noopener"{{else}} download="{{.Name}}"{{end}}>Download</a><a class="btn-ghost view-close" href="/blank" h-get h-target="#modal" h-swap="inner">Close</a></div>
 </div>`

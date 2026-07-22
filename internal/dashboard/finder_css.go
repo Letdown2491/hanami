@@ -53,6 +53,7 @@ body{min-height:100%;overflow:auto;background:var(--panel-2);padding:1.6rem}
 .tb-search input{width:0;min-width:0;padding:0;border:none;background:none;outline:none;
   font:inherit;font-size:.85rem;color:var(--text);transition:width .18s ease}
 .tb-search input::placeholder{color:var(--muted)}
+.tb-search:focus-within{outline:2px solid var(--accent);outline-offset:1px;border-radius:8px}
 .tb-search:focus-within .tb-search-btn,.tb-search.open .tb-search-btn{color:var(--text);border-color:var(--muted)}
 .tb-search:focus-within input,.tb-search.open input{width:150px;padding-left:.15rem}
 .upbtn{display:inline-flex;align-items:center;gap:.34rem;font-size:.85rem;font-weight:600;cursor:pointer;

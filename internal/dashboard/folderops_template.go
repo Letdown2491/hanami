@@ -38,7 +38,7 @@ const renameModalHTML = `
     <div class="modal-note">The bytes are addressed by hash, this only changes the file's name.{{if .Private}} It's re-encrypted into your private index.{{end}}</div>
     <div class="modal-actions">
       <a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Cancel</a>
-      <button class="btn-go" type="submit">Save name</button>
+      <button class="btn-go" type="submit">Save</button>
     </div>
   </form>
 </div>`
@@ -148,7 +148,7 @@ const renameFolderModalHTML = `
     <div class="modal-note">Renames the folder and re-addresses its subfolders. Your files aren't moved or renamed.</div>
     <div class="modal-actions">
       <a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Cancel</a>
-      <button class="btn-go" type="submit">Save name</button>
+      <button class="btn-go" type="submit">Save</button>
     </div>
   </form>
 </div>`

@@ -406,7 +406,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
 {{define "peer-modal"}}<a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
 <div class="modal-card modal-sm" role="dialog" aria-modal="true">
   <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
-  <h2 class="modal-title">{{if .Edit}}Edit peer{{else}}Add a peer{{end}}</h2>
+  <h2 class="modal-title">{{if .Edit}}Edit peer{{else}}Add peer{{end}}</h2>
   {{if .Edit}}<div class="modal-note">{{if .Host}}{{.Host}}{{end}}{{if and .Host .Npub}} · {{end}}{{if .Npub}}accepts its backups{{end}}</div>{{else}}<div class="modal-note">A peer needs a URL, a node key, or both.</div>{{end}}
   <form method="post" action="/settings/peers" h-boost="false" class="peer-form">
     <input type="hidden" name="action" value="{{if .Edit}}edit{{else}}add{{end}}">
@@ -418,14 +418,14 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
     <label class="pf-label">Name<input class="sinput" name="name" placeholder="e.g. Backup box (optional)" maxlength="60" autocomplete="off"></label>
     {{end}}
     <label class="pf-label">Storage cap<span class="pf-inline"><input class="sinput sinput-num" type="number" min="0" step="0.5" name="gb" value="{{.QuotaGB}}" placeholder="unlimited" autocomplete="off"><span class="pf-unit">GB</span></span><span class="pf-hint">The most this peer may back up here. Blank = the server default.</span></label>
-    <div class="modal-actions"><a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Cancel</a><button class="sbtn" type="submit">{{if .Edit}}Save{{else}}Add peer{{end}}</button></div>
+    <div class="modal-actions"><a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Cancel</a><button class="btn-go" type="submit">{{if .Edit}}Save{{else}}Add peer{{end}}</button></div>
   </form>
 </div>{{end}}
 
 {{define "member-modal"}}<a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
 <div class="modal-card modal-sm" role="dialog" aria-modal="true">
   <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
-  <h2 class="modal-title">{{if .Edit}}Edit member{{else}}Add a member{{end}}</h2>
+  <h2 class="modal-title">{{if .Edit}}Edit member{{else}}Add member{{end}}</h2>
   {{if .Edit}}<div class="modal-note">{{.Npub}}</div>{{else}}<div class="modal-note">Whitelist an npub to give it access, its own isolated space, and an optional storage cap.</div>{{end}}
   <form method="post" action="/settings/members-{{if .Edit}}edit{{else}}add{{end}}" h-boost="false" class="peer-form">
     {{if .Edit}}<input type="hidden" name="pubkey" value="{{.Pubkey}}">
@@ -435,6 +435,6 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
     <label class="pf-label">Name<input class="sinput" name="name" placeholder="e.g. Alice (optional)" maxlength="60" autocomplete="off"></label>
     {{end}}
     <label class="pf-label">Storage cap<span class="pf-inline"><input class="sinput sinput-num" type="number" min="0" step="0.5" name="gb" value="{{.QuotaGB}}" placeholder="unlimited" autocomplete="off"><span class="pf-unit">GB</span></span><span class="pf-hint">The most this member may store here. Blank = unlimited.</span></label>
-    <div class="modal-actions"><a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Cancel</a><button class="sbtn" type="submit">{{if .Edit}}Save{{else}}Add member{{end}}</button></div>
+    <div class="modal-actions"><a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Cancel</a><button class="btn-go" type="submit">{{if .Edit}}Save{{else}}Add member{{end}}</button></div>
   </form>
 </div>{{end}}`

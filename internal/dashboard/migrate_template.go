@@ -59,7 +59,7 @@ const migrateModalHTML = `
         <a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Close</a>
       {{else if and .CanRun .Pending}}
         <a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Close</a>
-        <button class="btn-go" type="button" h-post="/app/migrate-private" h-target="#modal" h-swap="inner">Import {{.Pending}}</button>
+        <button class="btn-go" type="button" h-post="/app/migrate-private" h-target="#modal" h-swap="inner">Import {{.Pending}} item{{if ne .Pending 1}}s{{end}}</button>
       {{else if .CanMark}}
         <a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Close</a>
         <button class="btn-go" type="button" h-post="/app/migrate-mark" h-target="#modal" h-swap="inner">Mark as migrated</button>

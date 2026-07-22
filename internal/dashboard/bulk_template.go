@@ -81,6 +81,6 @@ const bulkDownloadModalHTML = `
   </div>
   {{else}}
   <div class="modal-note">Nothing to download, the selection has no public files.</div>
-  <div class="modal-actions"><a class="btn-go" href="/blank" h-get h-target="#modal" h-swap="inner">OK</a></div>
+  <div class="modal-actions"><a class="btn-go" href="/blank" h-get h-target="#modal" h-swap="inner">Close</a></div>
   {{end}}
 </div>`

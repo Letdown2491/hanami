@@ -5,7 +5,7 @@ package dashboard
 // upload-result pages inline. The library layers finderCSS on top of this.
 const styleCSS = `
 :root{
-  --bg:#e3dac4;--panel:#d9cfb5;--panel-2:#cec2a4;--text:#191714;--muted:#8b8275;
+  --bg:#e3dac4;--panel:#d9cfb5;--panel-2:#cec2a4;--text:#191714;--muted:#6b6355;
   --line:#c9bd9f;--accent:#b23a26;--good:#6f7d5e;--warn:#b07a1e;
   /* The single cinnabar wash used for selections + primary buttons (theme-agnostic:
      var(--accent) resolves per theme at use). No solid accent fill anywhere. */
@@ -27,7 +27,7 @@ const styleCSS = `
 /* Explicit light, beats the prefers-color-scheme:dark block so a user on a dark
    OS can still force the parchment theme. */
 :root[data-theme="light"]{
-  --bg:#e3dac4;--panel:#d9cfb5;--panel-2:#cec2a4;--text:#191714;--muted:#8b8275;
+  --bg:#e3dac4;--panel:#d9cfb5;--panel-2:#cec2a4;--text:#191714;--muted:#6b6355;
   --line:#c9bd9f;--accent:#b23a26;--good:#6f7d5e;--warn:#b07a1e;
 }
 *{box-sizing:border-box}
