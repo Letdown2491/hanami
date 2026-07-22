@@ -102,6 +102,7 @@ var shareFolderViewHTML = htmlHead(styleCSS+shareExtraCSS) + `
 
 // shareExtraCSS styles the standalone public share pages (on top of styleCSS).
 const shareExtraCSS = `
+html,body{overflow-x:hidden}
 .share-folder{max-width:560px}
 .sf-list{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .sf-row{display:flex;align-items:center;gap:.7rem;padding:.62rem .8rem;border-top:1px solid var(--line);color:var(--text)}
@@ -123,7 +124,12 @@ const shareExtraCSS = `
 .share-media audio{width:100%;margin:1rem}
 .share-media iframe{width:100%;height:70dvh;border:none}
 .share-noprev{color:var(--muted);padding:2rem;font-size:.9rem}
-.share-actions{display:flex;gap:.6rem}
+.share-actions{display:flex;flex-direction:column;gap:.6rem}
+/* the share pages don't load finderCSS, so the Download CTA needs its own button chrome here */
+.share-actions .btn-go{display:inline-flex;align-items:center;justify-content:center;width:100%;min-height:48px;
+  font:inherit;font-weight:600;font-size:1rem;padding:.7rem 1.1rem;border:1px solid var(--accent);border-radius:10px;
+  background:var(--accent);color:#fff;cursor:pointer;text-decoration:none}
+.share-actions .btn-go:hover{filter:brightness(1.07);text-decoration:none}
 .share-fine{color:var(--muted);font-family:var(--mono);font-size:.72rem}
 .share-gone{text-align:center;gap:.6rem}
 .share-gone h1{font-family:var(--serif);font-weight:600;font-size:1.5rem;margin:0}
@@ -168,8 +174,11 @@ var shareAuthHTML = htmlHead(styleCSS+shareExtraCSS) + `
       <button class="nip07btn" type="submit">Sign in with Nostr</button>
     </form>
     <div class="signin-status nip07-status" aria-live="polite"><span class="spin"></span>Waiting for your extension…</div>
+    <p class="share-fine">Requires a NIP-07 browser extension (Alby, nos2x, …).</p>
   </div>
-  <p class="share-fine">Requires a NIP-07 browser extension (Alby, nos2x, …).</p>
+  <div class="no-ext">
+    <p class="share-fine">To open a private share you need a Nostr signer. On desktop, use a NIP-07 extension (Alby, nos2x). On a phone, open this link in a browser that has one, or use a signer app such as Amber (NIP-55) on Android.</p>
+  </div>
   {{if .Err}}<p class="share-err">That key isn't the one this file was shared with.</p>{{end}}
 </div></div>
 <script src="/helm.js" defer></script>

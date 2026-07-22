@@ -404,6 +404,8 @@ label.xfer-row:hover{background:var(--panel-2)}
 .modal-note{font-size:.8rem;color:var(--muted);line-height:1.45;margin:.2rem 0 .1rem}
 .modal-note b{color:var(--text);font-weight:600}
 .modal-actions{display:flex;justify-content:flex-end;gap:.5rem;align-items:center;margin-top:.4rem}
+/* bottom Close for the details/preview modal; desktop uses the corner ×, mobile shows this */
+.view-close{display:none;justify-content:center;margin-top:.6rem}
 .btn-go{font:inherit;font-weight:600;font-size:.85rem;padding:.45rem 1rem;border:1px solid var(--accent-line);
   border-radius:8px;background:var(--accent-soft);color:var(--accent);cursor:pointer;text-decoration:none}
 .btn-go:hover{background:var(--accent-soft-hi);border-color:var(--accent)}
@@ -580,7 +582,42 @@ label.xfer-row:hover{background:var(--panel-2)}
     animation:sheet-up .24s ease}
   .modal-card::before{content:"";display:block;width:36px;height:4px;border-radius:2px;
     background:var(--line);margin:.55rem auto .1rem;flex:0 0 auto}
+  /* ---- 0.9.5 mobile pass ---- */
+  /* P4: keep the last action clear of the home-indicator gesture area */
+  .modal-card{padding-bottom:calc(1.2rem + env(safe-area-inset-bottom,0px))}
+  .modal-card.no-anim{animation:none}          /* P2: no re-slide on an in-place poll */
+  /* P6: stack modal actions full-width so the primary is within thumb reach */
+  .modal-actions{flex-direction:column;align-items:stretch}
+  .modal-actions .btn-go,.modal-actions .btn-ghost,.modal-actions .sbtn-copy,.modal-actions .sbtn-del{width:100%;justify-content:center}
+  /* P3: the details/preview modal has no action row — give it a bottom Close on mobile */
+  .view-close{display:flex}
+  /* T1: lift interactive controls toward the ~44px touch guideline */
+  .modal-x{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;top:.3rem;right:.4rem}
+  .btn-go,.btn-ghost,.sbtn-copy,.sbtn-del,.batch-btn{min-height:44px}
+  .ab-menu a,.ab-menu button,.sort-menu a,.acct-menu a,.acct-menu button{min-height:44px;display:flex;align-items:center}
+  .sb-item,.sb-toggle{min-height:40px}
+  .hamburger,.tb-icon,.avatar-btn,.tb-search-btn{min-height:40px}
+  .cmenu-btn{min-width:34px;min-height:34px}
+  .ra-btn{width:38px;height:38px}
+  .row-acts{gap:.35rem}                        /* space the reorder trio + destructive × */
+  .cz-chip{width:38px;height:38px}
+  .cz-emoji span{width:44px;height:44px}
+  /* P1: keep breadcrumbs to one line, ellipsize long folder names */
+  .crumbs{flex-wrap:nowrap;overflow:hidden}
+  .crumbs a,.crumbs .here{max-width:15ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  /* B2: drop low-value list columns so the Actions column can't clip off-screen */
+  .list th:nth-child(3),.list td:nth-child(3),.list .c,.list .sz{display:none}
+  /* B6: let the servers/relays row wrap instead of crushing the URL to nothing */
+  .elist li{flex-wrap:wrap}
+  .elabel{flex:1 1 100%}
+  /* P5: stack a settings row that pairs a label with a wide segmented control */
+  .srow:has(.seg){flex-direction:column;align-items:stretch;gap:.5rem}
+  .srow:has(.seg) .seg{width:100%}
+  /* T3: let long unbreakable strings (fips/urls/service_url) wrap instead of clipping */
+  .scard-foot code,.srow-label,.srow-val{overflow-wrap:anywhere}
 }
+/* B1: touch has no hover — reveal the grid selection checkbox so multi-select is reachable */
+@media(hover:none){.selbox{opacity:1;pointer-events:auto}}
 @keyframes sheet-up{from{transform:translateY(100%)}to{transform:translateY(0)}}
 /* the root crumb renders as a home icon */
 

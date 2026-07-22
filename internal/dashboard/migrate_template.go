@@ -7,7 +7,7 @@ package dashboard
 // carries it). Non-destructive: the original Bloom events are never modified.
 const migrateModalHTML = `
 <a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
-<div class="modal-card modal-sm" role="dialog" aria-modal="true"{{if .Status.Running}} h-get="/migrate-private" h-trigger="every 2s" h-target="#modal" h-swap="inner"{{end}}>
+<div class="modal-card modal-sm{{if .Status.Running}} no-anim{{end}}" role="dialog" aria-modal="true"{{if .Status.Running}} h-get="/migrate-private" h-trigger="every 2s" h-target="#modal" h-swap="inner"{{end}}>
   <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
   <h2 class="modal-title">{{if and (eq .Status.Op "reset") .Status.Running}}Reset drive{{else}}Import from Bloom{{end}}</h2>
 

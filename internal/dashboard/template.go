@@ -91,6 +91,16 @@ html[data-nostr-busy] .nip07btn{opacity:.6;pointer-events:none}
   animation:spin .7s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
+/* .no-ext is the inverse of .needs-ext: shown only when NO NIP-07 extension is present
+   (a phone browser), so a signer-less visitor gets a real message instead of a hidden control. */
+.no-ext{display:block}
+html[data-nip07] .no-ext{display:none}
+/* 0.9.5 mobile: 16px form controls stop iOS Safari from auto-zooming on focus (and never
+   zooming back); applies to every page since styleCSS is the shared base. */
+@media(max-width:640px){
+  input,select,textarea{font-size:16px}
+  .bunker input,.bunker button{min-height:44px}
+}
 `
 
 // signInHTML: minimal, torii-style, a NIP-07 "Sign in with Nostr" button and a
@@ -136,7 +146,8 @@ var signInHTML = htmlHead(styleCSS) + `
 
   <!-- Bunker: the zero-JS baseline, a plain POST, works with scripts off.
        enhance.js reveals a connecting caption on submit; without JS it just
-       navigates. -->
+       navigates. On a phone (no extension) this IS the sign-in path, so label it. -->
+  <div class="no-ext login-sub">Connect your Nostr signer (bunker) to sign in</div>
   <form class="bunker" method="post" action="/connect">
     <input name="id" placeholder="bunker://…" autocomplete="off" spellcheck="false">
     <button type="submit">Connect</button>
