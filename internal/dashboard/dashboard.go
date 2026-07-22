@@ -112,9 +112,9 @@ type Dashboard struct {
 	store                *blobstore.Store
 	sessions             *session.Manager
 	pool                 *nostr.SimplePool
-	ingest               *ingestLimiter   // caps concurrent in-flight blob ingestions (bounds memory)
-	nonces               *nonceStore      // single-use nonces for the sign-in + share-grant challenges (anti-replay)
-	connectThrottle      *connectThrottle // per-IP rate limit on /connect (bounds the bunker-relay dial as an SSRF/scan driver)
+	ingest               *ingestLimiter // caps concurrent in-flight blob ingestions (bounds memory)
+	nonces               *nonceStore    // single-use nonces for the sign-in + share-grant challenges (anti-replay)
+	signInThrottle       *ipThrottle    // per-IP rate limit on the unauthenticated sign-in endpoints (/connect, /nip07*)
 	hydrate              Hydrator
 	driveTreeFn          func(pubkey string) (*drive.Tree, bool) // test seam: overrides loadDriveTree
 	signIn               *template.Template
@@ -214,7 +214,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		sessions:             sessions,
 		pool:                 pool,
 		nonces:               newNonceStore(),
-		connectThrottle:      newConnectThrottle(10, time.Minute),
+		signInThrottle:       newIPThrottle(10, time.Minute),
 		ingest:               newIngestLimiter(cfg.MaxConcurrentUploads),
 		signIn:               template.Must(template.New("signin").Parse(signInHTML)),
 		library:              template.Must(template.New("library").Funcs(iconFuncs).Parse(libraryHTML + duraMeterDefine + sharesPaneDefine + signerBannerDefine)),
@@ -714,6 +714,8 @@ func signInErr(r *http.Request) string {
 		return "No members are set yet, add your npub to members (or owner_npub) in the config, then sign in."
 	case "auth":
 		return "Sign-in verification failed, try again."
+	case "throttled":
+		return "Too many sign-in attempts, wait a moment and try again."
 	}
 	return ""
 }
@@ -2148,7 +2150,7 @@ func (d *Dashboard) Connect(w http.ResponseWriter, r *http.Request) {
 		// Rate-limit + validate before dialing: /connect opens a websocket to the
 		// URI's relay before membership is checked, so an unauthenticated caller
 		// could otherwise use it as a blind internal port-scan / SSRF driver.
-		if !d.connectThrottle.allow(d.clientIP(r), time.Now()) {
+		if !d.signInThrottle.allow(d.clientIP(r), time.Now()) {
 			err = fmt.Errorf("too many sign-in attempts; wait a moment and try again")
 			break
 		}

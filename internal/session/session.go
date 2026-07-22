@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"sort"
 	"sync"
 	"time"
 
@@ -59,7 +60,14 @@ type entry struct {
 	sess      *Session
 	persisted *Persisted    // nil when the session isn't persistable (Adopt / local key)
 	discovery chan struct{} // closed when this session's latest background discovery finishes
+	created   time.Time     // for per-pubkey eviction (oldest-first)
 }
+
+// maxSessionsPerPubkey caps concurrent sessions for a single pubkey, so a member
+// (a whitelisted key) scripting repeated valid sign-ins can't grow the session map,
+// its background goroutines, or session.json without bound. Generous for real
+// multi-device use; a 9th... (17th) sign-in evicts that pubkey's oldest session.
+const maxSessionsPerPubkey = 16
 
 // Manager owns the set of live sessions, keyed by cookie token.
 type Manager struct {
@@ -185,8 +193,31 @@ func (m *Manager) SetRelays(token string, relays []string) {
 // install adds a session to the set. p is its persistable form, or nil.
 func (m *Manager) install(s *Session, p *Persisted) {
 	m.mu.Lock()
-	m.sessions[s.Token] = &entry{sess: s, persisted: p}
+	m.evictOldestForLocked(s.Pubkey, maxSessionsPerPubkey-1) // make room for the new one
+	m.sessions[s.Token] = &entry{sess: s, persisted: p, created: time.Now()}
 	m.mu.Unlock()
+}
+
+// evictOldestForLocked trims the sessions for pubkey down to at most keep, dropping
+// the oldest first (and cancelling any bunker response subscription so its goroutine
+// doesn't leak). Caller holds m.mu.
+func (m *Manager) evictOldestForLocked(pubkey string, keep int) {
+	var mine []*entry
+	for _, e := range m.sessions {
+		if e.sess != nil && e.sess.Pubkey == pubkey {
+			mine = append(mine, e)
+		}
+	}
+	if len(mine) <= keep {
+		return
+	}
+	sort.Slice(mine, func(i, j int) bool { return mine[i].created.Before(mine[j].created) })
+	for _, e := range mine[:len(mine)-keep] {
+		if e.sess.cancel != nil {
+			e.sess.cancel()
+		}
+		delete(m.sessions, e.sess.Token)
+	}
 }
 
 // saveAll writes every persistable session to disk (the whole set, so an add or

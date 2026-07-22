@@ -14,25 +14,26 @@ import (
 	"hanami/internal/netguard"
 )
 
-// connectThrottle bounds how often a single client IP may hit /connect. That
-// handler dials a caller-supplied bunker relay before the session is
-// established, so without a limit it can be driven as a high-rate outbound-dial
-// / port-scan engine. Best-effort, in-memory, fixed-window per IP.
-type connectThrottle struct {
+// ipThrottle bounds how often a single client IP may hit the unauthenticated
+// sign-in endpoints. /connect dials a caller-supplied bunker relay, and /nip07
+// issues a server nonce, both BEFORE a session exists, so without a limit either
+// can be driven (outbound-dial/port-scan engine, or nonce-map flood). Best-effort,
+// in-memory, fixed-window per IP; shared across all sign-in endpoints.
+type ipThrottle struct {
 	mu     sync.Mutex
 	hits   map[string][]time.Time
 	limit  int
 	window time.Duration
 }
 
-func newConnectThrottle(limit int, window time.Duration) *connectThrottle {
-	return &connectThrottle{hits: map[string][]time.Time{}, limit: limit, window: window}
+func newIPThrottle(limit int, window time.Duration) *ipThrottle {
+	return &ipThrottle{hits: map[string][]time.Time{}, limit: limit, window: window}
 }
 
 // allow records an attempt from ip and reports whether it is within the limit.
 // It prunes timestamps older than the window (and drops emptied IPs) as it goes,
 // so the map stays bounded to recently-active clients.
-func (c *connectThrottle) allow(ip string, now time.Time) bool {
+func (c *ipThrottle) allow(ip string, now time.Time) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	cutoff := now.Add(-c.window)

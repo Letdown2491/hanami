@@ -46,6 +46,12 @@ func (d *Dashboard) NIP07Challenge(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	// Unauthenticated and it mints a server nonce, so throttle per IP (shared with the
+	// other sign-in endpoints) to bound the outstanding-nonce map under a flood.
+	if !d.signInThrottle.allow(d.clientIP(r), time.Now()) {
+		http.Error(w, "too many sign-in attempts; wait a moment and try again", http.StatusTooManyRequests)
+		return
+	}
 	u := requestScheme(r) + "://" + r.Host + "/nip07/verify"
 	tmpl := map[string]any{
 		"kind":       nip98Kind,
@@ -103,6 +109,10 @@ func verifyNIP98(r *http.Request, body []byte) (pubkey, challenge string, ok boo
 func (d *Dashboard) NIP07Verify(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !d.signInThrottle.allow(d.clientIP(r), time.Now()) {
+		redirectHelm(w, "/?e=throttled")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))

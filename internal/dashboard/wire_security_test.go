@@ -87,7 +87,7 @@ func TestIsBlobPath(t *testing.T) {
 // is independent, and the window eventually frees the limit.
 func TestConnectThrottle(t *testing.T) {
 	now := time.Now()
-	c := newConnectThrottle(3, time.Minute)
+	c := newIPThrottle(3, time.Minute)
 	for i := 0; i < 3; i++ {
 		if !c.allow("1.2.3.4", now) {
 			t.Fatalf("attempt %d within limit should be allowed", i+1)
@@ -101,6 +101,23 @@ func TestConnectThrottle(t *testing.T) {
 	}
 	if !c.allow("1.2.3.4", now.Add(2*time.Minute)) {
 		t.Error("after the window elapses the IP is allowed again")
+	}
+}
+
+// The nonce store is hard-capped so an unauthenticated challenge flood (CF1) can't
+// grow it without bound; issuing past the cap evicts, never exceeds it.
+func TestNonceStoreCapped(t *testing.T) {
+	n := newNonceStore()
+	for i := 0; i < maxNonces+200; i++ {
+		if n.issue() == "" {
+			t.Fatal("issue must always return a nonce")
+		}
+	}
+	n.mu.Lock()
+	size := len(n.m)
+	n.mu.Unlock()
+	if size > maxNonces {
+		t.Errorf("nonce map size = %d, want <= %d (must stay capped under a flood)", size, maxNonces)
 	}
 }
 

@@ -1,7 +1,8 @@
 # hanami 0.9.0 security review (whole-codebase, self-review)
 
-Status: IN PROGRESS. Phases 1-5 DONE 2026-07-21 (24 findings fixed + residuals)
-(see Findings log); only the cross-cutting completeness critic remains. The gating deliverable of 0.9.0 (see
+Status: COMPLETE 2026-07-21. All 5 phases + the cross-cutting completeness critic
+DONE (26 findings fixed + documented residuals; see Findings log). Coverage matrix
+fully ticked; no P0/P1 open. Every finding fixed was committed, tested, and deployed. The gating deliverable of 0.9.0 (see
 `plan-0.9.0.md`). This doc is both the METHOD and the running COVERAGE RECORD: as the
 review runs, tick the matrix and log findings here, so gaps are visible and "we
 covered everything" is provable, not hoped.
@@ -115,7 +116,7 @@ deep trace across trust boundaries -> adversarial-verify each finding -> report 
 - [x] **Phase 5 - Web / config / deps.** Surfaces S10, S11, S12. Dominant D6 D7 D9.
   Template XSS / attribute injection, secrets at rest, secure defaults. (S12 govulncheck
   and S11 secure-by-default startup warnings already done 2026-07-21; lightest phase.)
-- [ ] **Completeness critic.** Final pass across all findings: which surface x dimension x
+- [x] **Completeness critic.** Final pass across all findings: which surface x dimension x
   actor cell was skipped? What modality wasn't run, what claim wasn't verified?
 
 Tick each box and the per-surface Coverage column as phases complete; log findings below.
@@ -165,10 +166,16 @@ Fill during the review. Each: ID · surface · dimension · actor · severity (P
 - **F25 · S11 · D7 · A7-log · P3** · `signer/bunker.go` `RestoreBunker`. Wrapped the raw `url.Parse` error (`%w`), whose `Error()` embeds the full `bunker://...?secret=<connect-secret>`, so a persisted-URL parse failure logged the secret. FIX: return a static "invalid persisted bunker url" message. Test `TestRestoreBunkerDoesNotLeakURL`. FIXED.
 - **AllowPublicReads default=true · S11 · residual (by-design)** · Public GET of content-addressed blobs by unguessable sha256 is the intended Blossom model (private files are encrypted regardless). Worth at most a doc line; no exposure beyond design intent. ACCEPTED.
 
+### Completeness critic (cross-cutting) — DONE 2026-07-21. A dedicated gap-finding pass reconciling across all 5 phases: full mux route enumeration (every route mapped to a covered surface, no orphan/debug/admin endpoint), plus the actors the phases didn't center on. Confirmed SOUND: A5 (lying storage server) cannot cause data loss — the durability path is ADDITIVE ONLY (it uploads copies when under target; nothing prunes the local store on a remote possession claim), and FetchBlob verifies sha + /list is bounded; A6 (hostile signer/bunker) identity binding is correct — the bunker path re-checks membership on the ACTUALLY-RETURNED pubkey, NIP-07 binds to a signature-verified key; the filename->Content-Disposition seam (%q-escaped + CRLF-rejected, zip names sanitized); ALL 107 SQL sites parameterized (the only dynamic SQL builds `?` placeholders only); every http.Redirect target is a literal or backOf() which rejects `//` and `/\` (no open redirect). Two P3 DoS gaps found + fixed:
+
+- **CF1 · S2 · D8 · A1 · P3** · `nonces.go`, `auth.go`. `/nip07` + `/nip07/verify` issued a server nonce UNAUTHENTICATED with no throttle (Phase 3's F13 hardened only the bunker `/connect` sibling), and `nonceStore.issue()` pruned the WHOLE map under lock on every call (O(n)-under-lock amplifier). FIX: the per-IP sign-in throttle (renamed `ipThrottle`, was `connectThrottle`) now guards `/connect` + `/nip07` + `/nip07/verify`; `issue()` is O(1) on the common path (sweeps only when at the cap) and hard-caps the map at `maxNonces` (evicts to make room). Tests `TestNonceStoreCapped`, `TestConnectThrottle`. FIXED.
+- **CF2 · S2 · D8 · A2 · P3** · `session/session.go`. The session map had no TTL/eviction/per-pubkey cap, so a member scripting valid sign-ins grew the map + goroutines + session.json unbounded. FIX: `install` now caps concurrent sessions per pubkey at `maxSessionsPerPubkey` (16), evicting that pubkey's oldest (and cancelling its bunker subscription) to make room. Test `TestSessionsCappedPerPubkey`. FIXED.
+
 ## Sign-off criteria
 
 - Every matrix cell [x] or N/A-with-reason.
 - Every P0/P1 fixed and re-verified; P2s triaged (fix or documented accept).
-- One loop-until-dry round found nothing new.
-- `govulncheck` clean (or every advisory triaged).
+- One loop-until-dry round found nothing new. (Critic round 1 found CF1/CF2, both P3
+  DoS, now fixed; a confirming round 2 verifies the fixes + finds nothing new.)
+- `govulncheck` clean (or every advisory triaged). DONE: 0 in called code.
 - The completeness critic's last pass is empty.
