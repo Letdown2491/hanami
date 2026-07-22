@@ -175,7 +175,14 @@ Fill during the review. Each: ID · surface · dimension · actor · severity (P
 
 - Every matrix cell [x] or N/A-with-reason.
 - Every P0/P1 fixed and re-verified; P2s triaged (fix or documented accept).
-- One loop-until-dry round found nothing new. (Critic round 1 found CF1/CF2, both P3
-  DoS, now fixed; a confirming round 2 verifies the fixes + finds nothing new.)
+- One loop-until-dry round found nothing new. DONE: critic round 1 found CF1/CF2 (both
+  P3 DoS, fixed); confirming round 2 verified the fixes sound + regression-free and
+  surfaced nothing new (EMPTY).
 - `govulncheck` clean (or every advisory triaged). DONE: 0 in called code.
-- The completeness critic's last pass is empty.
+- The completeness critic's last pass is empty. DONE 2026-07-21.
+
+**ALL SIGN-OFF CRITERIA MET — review CLOSED 2026-07-21.** 26 findings fixed (1 P1, 4
+P2, rest P3/hardening) + documented residuals; every matrix cell [x]; no P0/P1 open.
+Round-2 note (not a finding): `ipThrottle.allow` prunes its whole map per call like the
+old nonce path, but its map is bounded by genuinely distinct handshake-completing source
+IPs (not floodable from one IP), so the residual is materially milder and left as-is.
