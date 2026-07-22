@@ -91,6 +91,34 @@ concentrates. Coverage column: [ ] todo · [~] in progress · [x] done · N/A.
 (During Map, expand each row into its concrete routes/inputs; add rows if the map
 surfaces a surface not listed. Adding a row is expected, not a failure.)
 
+## Execution phases (run in order; fix findings before the next)
+
+The matrix is worked in 5 risk-clustered phases rather than one giant pass, so findings
+are actionable incrementally (fix before the next phase reviews the fixed code) and each
+phase keeps enough focus to trace data flows deeply. Surfaces are grouped by SHARED threat
+model; the completeness critic reconciles across all phases at the end. Each phase: map ->
+deep trace across trust boundaries -> adversarial-verify each finding -> report confirmed
+-> fix -> next.
+
+- [ ] **Phase 1 - Access control & tenancy.** Surfaces S2, S8, S6. Dominant D1 D2 D6.
+  Can an unauthenticated attacker or a malicious member (A1/A2) reach another member's
+  data or an owner-only control? Sessions, CSRF, host-guard, sign-in, every `/app/*`
+  mutation gate, share-link auth. (Where the drive-only refactor changed the most.)
+- [ ] **Phase 2 - Crypto & private data.** Surfaces S4, S5. Dominant D3 D2 D7.
+  DK lifecycle, per-file AES-GCM, NIP-44-to-self, no plaintext egress, migration crypto.
+- [ ] **Phase 3 - Untrusted input & network.** Surfaces S1, S7, S9. Dominant D4 D5 D8.
+  Blossom wire authz + input validation, upload/thumb/zip/resize pipelines, SSRF on every
+  outbound call, decompression / resource bombs.
+- [ ] **Phase 4 - Federation trust boundary.** Surface S3. Dominant D1 D2 D3 D8 D7.
+  A malicious authorized peer (A3): peer auth, inbound event vault, quotas, rollback.
+- [ ] **Phase 5 - Web / config / deps.** Surfaces S10, S11, S12. Dominant D6 D7 D9.
+  Template XSS / attribute injection, secrets at rest, secure defaults. (S12 govulncheck
+  and S11 secure-by-default startup warnings already done 2026-07-21; lightest phase.)
+- [ ] **Completeness critic.** Final pass across all findings: which surface x dimension x
+  actor cell was skipped? What modality wasn't run, what claim wasn't verified?
+
+Tick each box and the per-surface Coverage column as phases complete; log findings below.
+
 ## Findings log
 
 Fill during the review. Each: ID · surface · dimension · actor · severity (P0/P1/P2)
