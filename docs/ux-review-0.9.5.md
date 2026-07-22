@@ -1,6 +1,12 @@
 # hanami 0.9.5 UX review (whole-product, heuristic + hands-on)
 
-Status: IN PROGRESS. Round 1 mobile pass DONE + user-validated on prod 2026-07-21 (all 12 flows mobile [x]; see Findings log). Round 2 desktop+a11y audit DONE 2026-07-21 (6 blockers + polish, mostly feedback-semantics + accessibility; see Findings log). Remaining: implement round-2 fixes, a completeness critic, then tag 0.9.5. Originally scoped for 0.9.0; on 2026-07-21
+Status: CLOSED 2026-07-22. Round 1 (mobile) + Round 2 (desktop + a11y) + the completeness
+critic all DONE and user-validated on prod; all 12 flows [x] in both viewports. The critic's
+round-1 pass found 2 polish items (self-poll modals re-animating / stealing focus), both
+fixed; the confirming round-2 pass was EMPTY. Fixes shipped across mobile (B1-B6/T1-T3/P1-P7),
+desktop Batch A (DB2/P10/P11/P14 + copy/a11y), and Batch B (DB1 error toast, DB3 focus trap +
+generic aria-labelledby, success-flash → DB4/P8, P9 revoke confirm, DB6 recovery line). See the
+Findings log. Originally scoped for 0.9.0; on 2026-07-21
 the UX track was CUT from 0.9.0 so the security-hardened base could ship, and moved to
 **0.9.5** as its own release. The companion `security-review-0.9.0.md` (a different,
 adversarial mindset) is DONE and shipped in 0.9.0; this is the empathetic "where does a
@@ -72,18 +78,18 @@ Each flow is walked in DESKTOP and MOBILE. Coverage: [ ] todo · [~] wip · [x] 
 
 | # | Flow | Dominant dims | Desktop | Mobile |
 |---|------|---------------|---------|--------|
-| F1 | First run / onboarding (config -> sign in -> empty state -> first upload) | U1 U2 U4 | [~] | [x] |
-| F2 | Sign in (NIP-07 + bunker; connection indicators; error / disconnect) | U2 U4 U5 | [~] | [x] |
-| F3 | Browse & organize (folders, move, rename, merge, drill-down, view toggle, sort, search) | U3 U6 U9 | [~] | [x] |
-| F4 | Upload (single, bulk, resize-on-upload, progress) | U3 U5 U9 | [~] | [x] |
-| F5 | Private files (upload, unlock, view, share) | U3 U4 U7 | [~] | [x] |
-| F6 | Sharing (create link, bearer vs npub-gated, expiry, revoke, Shared view) | U3 U5 U6 | [~] | [x] |
-| F7 | Migration (Bloom import, unlock, progress, Reset drive) [upgrade path] | U4 U5 U7 | [~] | [x] |
-| F8 | Pins & folder customize (color / emoji) | U6 U7 | [~] | [x] |
-| F9 | Settings (appearance, uploads, storage, servers, relays, peers, members) | U3 U7 U9 | [~] | [x] |
-| F10 | Durability / storage (targets, repair, status) | U4 U5 U6 | [~] | [x] |
-| F11 | Share-link recipient (no account) | U3 U4 U9 | [~] | [x] |
-| F12 | Error / offline states (relay down, signer disconnected, server unreachable) | U4 U5 | [~] | [x] |
+| F1 | First run / onboarding (config -> sign in -> empty state -> first upload) | U1 U2 U4 | [x] | [x] |
+| F2 | Sign in (NIP-07 + bunker; connection indicators; error / disconnect) | U2 U4 U5 | [x] | [x] |
+| F3 | Browse & organize (folders, move, rename, merge, drill-down, view toggle, sort, search) | U3 U6 U9 | [x] | [x] |
+| F4 | Upload (single, bulk, resize-on-upload, progress) | U3 U5 U9 | [x] | [x] |
+| F5 | Private files (upload, unlock, view, share) | U3 U4 U7 | [x] | [x] |
+| F6 | Sharing (create link, bearer vs npub-gated, expiry, revoke, Shared view) | U3 U5 U6 | [x] | [x] |
+| F7 | Migration (Bloom import, unlock, progress, Reset drive) [upgrade path] | U4 U5 U7 | [x] | [x] |
+| F8 | Pins & folder customize (color / emoji) | U6 U7 | [x] | [x] |
+| F9 | Settings (appearance, uploads, storage, servers, relays, peers, members) | U3 U7 U9 | [x] | [x] |
+| F10 | Durability / storage (targets, repair, status) | U4 U5 U6 | [x] | [x] |
+| F11 | Share-link recipient (no account) | U3 U4 U9 | [x] | [x] |
+| F12 | Error / offline states (relay down, signer disconnected, server unreachable) | U4 U5 | [x] | [x] |
 
 (Add rows if the map surfaces a flow not listed.)
 

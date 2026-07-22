@@ -6,8 +6,44 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
-0.9.5 in progress: a whole-product UX review pass (mobile first-class), polishing the
-hardened 0.9.0 base. See docs/ux-review-0.9.5.md.
+## [0.9.5] - 2026-07-22
+
+A whole-product UX review pass (heuristic + hands-on, mobile first-class), polishing
+the security-hardened 0.9.0 base. Every flow was walked in a desktop and a phone
+viewport across onboarding, sign-in, browse/organize, upload, private files, sharing,
+migration, settings, durability, and the public share-recipient page, then closed with
+a completeness critic. The full method and findings log are in `docs/ux-review-0.9.5.md`.
+
+### Added
+- **Action feedback.** Failed actions now surface an error toast instead of silently
+  doing nothing (e.g. uploading with no destination selected, or acting on an expired
+  session), and successful folder operations (move / rename / merge / customize /
+  sharing) and drive imports now confirm with a brief message.
+
+### Changed
+- **Mobile.** Touch multi-select works in the grid; the list view no longer clips its
+  actions column; form fields no longer trigger iOS zoom-on-focus; touch targets are
+  enlarged toward the 44px guideline; long server URLs, npubs, and `.fips` addresses
+  wrap instead of overflowing; the settings server row and segmented controls reflow;
+  and the public share page's Download button is a real, full-width button.
+- **Copy + consistency.** Unified button labels ("Save", "Close", "Add peer/member",
+  "Import N items"), a single line-art lock glyph, and the accent primary button on the
+  peer/member dialogs; the "sign in with a bunker" guard messages are clearer.
+
+### Accessibility
+- Files open with the keyboard (the grid tile and list name are real links now).
+- Modals move focus in on open, trap Tab, close on Escape, restore focus to the opener
+  on close, and carry an accessible name; progress modals no longer steal focus on their
+  self-refresh.
+- Light-theme muted text was darkened to meet the WCAG AA contrast floor; the search
+  field gained a visible focus ring.
+
+### Fixed
+- A private (unimportable) blob's "Add to drive" used to appear to do nothing; it now
+  explains it was skipped and how to import it.
+- The Bloom-migration and durability progress modals no longer replay their slide-up
+  animation on every self-refresh on mobile.
+- The Revoke-share action now confirms before revoking (it sat next to Done).
 
 ## [0.9.0] - 2026-07-21
 
@@ -563,6 +599,7 @@ desktop window shrunk down.
   official reference vectors, and private-blob / envelope decryption verified
   against WebCrypto golden vectors, so on-wire formats stay byte-compatible.
 
+[0.9.5]: https://github.com/Letdown2491/hanami/releases/tag/v0.9.5
 [0.9.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.9.0
 [0.8.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.8.0
 [0.2.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.2.0
