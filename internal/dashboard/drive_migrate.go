@@ -149,7 +149,7 @@ func planMigration(folderList []folders.Folder, priv privatelist.PrivateList, pu
 	// Every public file to migrate: the UNION of /list blobs (pubItems) and public
 	// folder members (shaFolder). A foldered public file that /list didn't return, e.g.
 	// the signed /list failed mid-migration ("browser signer not connected"), still
-	// migrates from its kind:30065 metadata, so a /list hiccup can't strand a foldered
+	// migrates from its folder membership, so a /list hiccup can't strand a foldered
 	// file and leave its folder empty.
 	byList := map[string]*library.Item{}
 	for i := range pubItems {
@@ -172,7 +172,7 @@ func planMigration(folderList []folders.Folder, priv privatelist.PrivateList, pu
 	for _, sha := range shas {
 		m := pubMeta[sha]
 		// Type/size/servers/time: prefer the /list descriptor when we have it, else the
-		// kind:30065 metadata, so a file absent from /list still gets full metadata.
+		// folder-derived metadata, so a file absent from /list still gets a name.
 		mime, size, servers, uploaded := m.Type, int64(0), m.Servers, int64(0)
 		if m.Size != nil {
 			size = *m.Size
@@ -220,9 +220,9 @@ func (d *Dashboard) legacyModel(ctx context.Context, sess *session.Session) ([]f
 	lib := library.Load(ctx, d.store, d.libraryServers(sess), sess.Pubkey, sess.Signer)
 	// listOK is false when every declared Blossom server failed to list (e.g. the
 	// signed /list couldn't be signed, "browser signer not connected"). Folder-membered
-	// public files still migrate from folder events + kind:30065, but an all-servers
-	// failure means the public /list is untrustworthy, so the migration should not run
-	// on it (unfoldered public files would be missed).
+	// public files still migrate from folder events, but an all-servers failure means
+	// the public /list is untrustworthy, so the migration should not run on it
+	// (unfoldered public files would be missed).
 	listOK := true
 	remote, ok := 0, 0
 	for _, s := range lib.Servers {
@@ -234,17 +234,14 @@ func (d *Dashboard) legacyModel(ctx context.Context, sess *session.Session) ([]f
 	if remote > 0 && ok == 0 {
 		listOK = false
 	}
-	// Public metadata for the migration: kind:30065 events (name/dim/alt), overlaid
-	// with folder name hints where a file has no meta name.
+	// Public metadata for the migration. A Bloom user's public file names live on
+	// their folder events (there were never per-file public metadata events), so the
+	// name map is built straight from the folder hints.
 	pubMeta := map[string]privatelist.FileMeta{}
-	for sha, meta := range d.fetchPublicMeta(ctx, sess.Relays, sess.Pubkey) {
-		pubMeta[sha] = meta
-	}
 	for sha, name := range folders.BuildNameMap(fs) {
-		if m := pubMeta[sha]; m.Name == "" {
-			m.SHA256, m.Name = sha, name
-			pubMeta[sha] = m
-		}
+		m := pubMeta[sha]
+		m.SHA256, m.Name = sha, name
+		pubMeta[sha] = m
 	}
 	return fs, pl, lib.Items, pubMeta, listOK
 }

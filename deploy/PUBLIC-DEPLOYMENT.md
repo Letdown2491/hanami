@@ -76,5 +76,11 @@ upload-concurrency cap, and image-decode/upload size caps.
 - **Storage.** Uploads consume disk. Set per-member quotas from the owner admin
   section (Settings -> Members) to bound each member; watch `data_dir` for the
   instance total. `max_concurrent_uploads` bounds *memory* (not disk).
-- **Backups.** `data_dir/blobs` + `data_dir/index.db` (+ its `-wal`/`-shm`). Note `session.json` holds
-  a durable bunker credential (file-perm protected), treat it as key-equivalent.
+- **Backups.** Back up the **entire `data_dir`** — it is all key-equivalent.
+  Backing up only `blobs/` loses the encrypted drive index and keys. The set is:
+  `blobs/` (the bytes), `index.db` + `eventvault.db` (blob index + the drive
+  durability system-of-record, which holds the drive nodes and drive key; include
+  their `-wal`/`-shm`), `shares.db` (share decryption keys), `members.db` (the
+  whitelist), `instance_key` + `peers.json` (node/peer identity), and
+  `session.json` (a durable bunker credential, file-perm protected). Losing any of
+  these is not recoverable from the blobs alone.

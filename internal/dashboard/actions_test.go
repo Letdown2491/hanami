@@ -157,7 +157,7 @@ func TestUploadOverQuotaSkipsLocal(t *testing.T) {
 }
 
 // An explicit Name overrides the file's own name in the result (and downstream
-// in the kind:30065 metadata, though that needs a relay to publish).
+// in its drive-node metadata, though that needs a relay to publish).
 func TestUploadNameOverride(t *testing.T) {
 	memberSK := nostr.GeneratePrivateKey()
 	memberPK, _ := nostr.GetPublicKey(memberSK)

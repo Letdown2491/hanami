@@ -63,11 +63,11 @@ func TestPlanMigration(t *testing.T) {
 	}
 }
 
-// REPRO (prod 0.8.0): a public file that is a member of a folder (and has kind:30065
-// metadata) but is MISSING from /list, e.g. the signed /list failed mid-migration
-// ("browser signer not connected"), must still migrate into its folder from folder
-// membership. Otherwise the folder migrates empty and the files are stranded (the
-// top-level Logos bug).
+// REPRO (prod 0.8.0): a public file that is a member of a folder but is MISSING
+// from /list, e.g. the signed /list failed mid-migration ("browser signer not
+// connected"), must still migrate into its folder from folder membership.
+// Otherwise the folder migrates empty and the files are stranded (the top-level
+// Logos bug).
 func TestPlanMigrationFolderedPublicMissingFromList(t *testing.T) {
 	folderList := []folders.Folder{
 		{Path: "Logos", Name: "Logos", SHAs: []string{"logo1", "logo2"}},

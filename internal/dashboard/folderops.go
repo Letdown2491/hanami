@@ -44,9 +44,8 @@ type renameData struct {
 }
 
 // Rename renders the rename modal: an editable name for any file. The name lives
-// on the file's own reference event (kind:30065 public / kind:30064 private, per
-// docs/private-files.md), so renaming works whether or not the file is in a
-// folder, and is always a Nostr metadata edit, never a re-upload.
+// on the file's drive node, so renaming works whether or not the file is in a
+// folder, and is always an encrypted-index edit, never a re-upload.
 func (d *Dashboard) Rename(w http.ResponseWriter, r *http.Request) {
 	sess, ok := d.requireSigner(w, r, "rename")
 	if !ok {

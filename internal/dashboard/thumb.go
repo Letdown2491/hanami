@@ -139,7 +139,7 @@ func (d *Dashboard) Thumb(w http.ResponseWriter, r *http.Request) {
 // bytes), every poster, public or private, is cached under a per-owner path and
 // served only back to that member, so one member can't seed a misleading poster
 // into another's view of a public video they both hold. (Level 1: plaintext on the
-// daemon's own disk, consistent with the private-files decrypt-and-serve model.)
+// daemon's own disk, consistent with how private files are decrypted and served.)
 
 const maxPosterBytes = 2 << 20 // cap an uploaded poster before decode + normalize
 

@@ -98,7 +98,7 @@ type hydrateEntry struct {
 	folders      []folders.Folder
 	priv         privatelist.PrivateList
 	lib          library.Library
-	pubMeta      map[string]privatelist.FileMeta // sha -> public metadata (kind:30065, or the drive's own when drive-active)
+	pubMeta      map[string]privatelist.FileMeta // sha -> public metadata, from the drive tree
 	unindexed    []library.Item                  // /list blobs with no drive node (drive-active only); shown in the Unindexed view
 	serverCounts map[string]int                  // server URL(trimmed) -> overlay-corrected blob count
 	kindCounts   map[string]int                  // display-kind -> whole-library count (lazily memoized; nil until first render)
@@ -185,11 +185,10 @@ type Dashboard struct {
 	peerStatVer int                   // bumped on every status change, for the cheap /peers-poll change-check
 	peerWake    chan struct{}         // nudge the replication driver to run a pass now (buffered, coalescing)
 
-	fileCache   map[string]privatelist.PrivateEntry // eventID -> decoded kind:30064 entry (NIP-44 decrypt cache)
-	legacyCache map[string]legacyCacheEntry         // pubkey -> last-decrypted legacy list + event (for edits)
+	legacyCache map[string]legacyCacheEntry // pubkey -> last-decrypted legacy Bloom list + event (for edits)
 
 	migrateMu sync.Mutex               // guards migrateByPK
-	migrateBy map[string]migrateStatus // per-member legacy → kind:30064 migration progress
+	migrateBy map[string]migrateStatus // per-member Bloom → drive migration progress
 
 	redTarget atomic.Int64  // runtime redundancy target (settings-adjustable; persisted)
 	scrubMin  atomic.Int64  // runtime background-scrub interval in minutes (0 = off; persisted)
@@ -259,7 +258,6 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		profiles:             map[string]profEntry{},
 		profFetch:            map[string]bool{},
 		verified:             newVerifiedPlacement(),
-		fileCache:            map[string]privatelist.PrivateEntry{},
 		legacyCache:          map[string]legacyCacheEntry{},
 		scrubWake:            make(chan struct{}, 1),
 		peerStat:             map[string]peerBackup{},
@@ -504,22 +502,6 @@ func (d *Dashboard) signerReady(sess *session.Session) bool {
 	return d.signHub != nil && d.signHub.Polling(sess.Pubkey)
 }
 
-// fetchPublicMeta loads the pubkey's public file-metadata events (kind:30065)
-// into a sha-keyed map. Guarded so tests (nil pool) and read-only sessions get
-// an empty map rather than a fetch.
-func (d *Dashboard) fetchPublicMeta(ctx context.Context, relays []string, pubkey string) map[string]privatelist.FileMeta {
-	out := map[string]privatelist.FileMeta{}
-	if d.pool == nil || len(relays) == 0 {
-		return out
-	}
-	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
-	defer cancel()
-	for _, m := range privatelist.FetchPublicFiles(ctx, d.pool, relays, pubkey) {
-		out[m.SHA256] = m
-	}
-	return out
-}
-
 // publicMeta returns the cached public metadata map, warming the view cache
 // first so callers that only need names don't have to thread it through
 // cachedView's signature.
@@ -608,8 +590,8 @@ func serverLabel(names map[string]string, url string) string {
 	return hostOf(url)
 }
 
-// nameMap resolves display names with the precedence from docs/private-files.md:
-// a file's kind:30065 name wins over a folder-hint name (the legacy fallback).
+// nameMap resolves display names: a file's own drive-node name (from publicMeta)
+// wins over a folder-hint name.
 func (d *Dashboard) nameMap(ctx context.Context, sess *session.Session, folderList []folders.Folder) map[string]string {
 	m := folders.BuildNameMap(folderList)
 	for sha, meta := range d.publicMeta(ctx, sess) {
@@ -620,10 +602,10 @@ func (d *Dashboard) nameMap(ctx context.Context, sess *session.Session, folderLi
 	return m
 }
 
-// typeMap resolves each sha's MIME from its kind:30065 metadata (the m tag). It
-// backs a display fallback: when the cross-server listing carries no
-// content-type (a server that doesn't report one), the file's own reference
-// event still knows what it is, so it classifies correctly instead of "Other".
+// typeMap resolves each sha's MIME from its drive-node metadata. It backs a
+// display fallback: when the cross-server listing carries no content-type (a
+// server that doesn't report one), the drive still knows what the file is, so it
+// classifies correctly instead of "Other".
 func (d *Dashboard) typeMap(ctx context.Context, sess *session.Session) map[string]string {
 	m := map[string]string{}
 	for sha, meta := range d.publicMeta(ctx, sess) {
@@ -1569,7 +1551,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	signerReady := d.signerReady(sess)
 	folderList, priv, lib := d.cachedView(r.Context(), sess)
 	nameBySha := d.nameMap(r.Context(), sess, folderList)
-	typeBySha := d.typeMap(r.Context(), sess) // kind:30065 type, a fallback when /list carries none
+	typeBySha := d.typeMap(r.Context(), sess) // drive-node type, a fallback when /list carries none
 
 	// A NIP-07 browser signer's bridge is down (notably right after a service restart): the
 	// drive key can't decrypt, so the drive is unavailable and the view would otherwise fall

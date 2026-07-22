@@ -510,7 +510,6 @@ func (d *Dashboard) BulkDelete(w http.ResponseWriter, r *http.Request) {
 		for _, srv := range sess.Servers {
 			_ = blossom.Delete(ctx, srv, sha, sess.Signer)
 		}
-		_ = d.deletePublicMeta(ctx, sess, sha) // retire the public name event too
 	}
 	// Private files: one list rewrite for the whole selection.
 	d.bulkDeletePrivate(ctx, sess, shas, private)

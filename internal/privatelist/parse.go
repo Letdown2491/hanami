@@ -21,13 +21,27 @@ type PrivateEntry struct {
 	FolderPath string
 	Encryption *Encryption
 	Servers    []string
-	// NIP-94 file metadata carried on the kind:30064/30065 reference events
-	// (docs/private-files.md). PlainSHA is `ox`, the plaintext hash, distinct
-	// from SHA256 (the ciphertext hash) for private files; Dim is `WxH` for
-	// images; Alt is accessibility text. Not persisted in the legacy list.
+	// NIP-94 file metadata carried on the drive node. PlainSHA is `ox`, the
+	// plaintext hash, distinct from SHA256 (the ciphertext hash) for private
+	// files; Dim is `WxH` for images; Alt is accessibility text. Not persisted in
+	// the legacy Bloom list.
 	PlainSHA string
 	Dim      string
 	Alt      string
+}
+
+// FileMeta is decoded public metadata for a blob (name, type, size, placement,
+// and NIP-94 dim/alt), keyed by its sha256. It is the public counterpart to
+// PrivateEntry (no key material) and is produced from the drive tree; a nil/zero
+// value means "no metadata known for this blob."
+type FileMeta struct {
+	SHA256  string
+	Name    string
+	Type    string
+	Size    *int64
+	Dim     string
+	Alt     string
+	Servers []string
 }
 
 // PrivateList is the decrypted (or locked) private library.

@@ -56,7 +56,7 @@ func TestPrivateDeleteNoList(t *testing.T) {
 }
 
 // A private file's menu offers Delete (via /app/private-delete) and Rename (its
-// name lives in the encrypted kind:30064 event), but not the public-only ops
+// name lives in the encrypted drive node), but not the public-only ops
 // (mirror/copy/move don't apply to encrypted blobs held in public folders).
 func TestPrivateItemMenu(t *testing.T) {
 	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
@@ -76,7 +76,7 @@ func TestPrivateItemMenu(t *testing.T) {
 	if !strings.Contains(body, "/app/private-delete") {
 		t.Error("private item should offer /app/private-delete")
 	}
-	// Rename now applies to private files (re-encrypts the name into kind:30064):
+	// Rename now applies to private files (re-encrypts the name into its drive node):
 	// the row carries a /rename href for this sha.
 	if !strings.Contains(body, "/rename?") || !strings.Contains(body, "sha="+opSha) {
 		t.Errorf("private item should offer rename; got\n%s", body)

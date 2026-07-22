@@ -178,6 +178,12 @@ Three parallel passes (accessibility/U8, flow-clarity+feedback/U3-U5-U6, consist
 
 - Every flow [x] in BOTH desktop and mobile, or N/A-with-reason.
 - Every blocker fixed; polish items triaged (fix or backlog).
-- The sign-in / signer-state readiness fix (see `plan-0.9.0.md`) is in and validated
-  on a real phone + desktop.
+- The sign-in / signer-state readiness fix (see the [0.9.0] CHANGELOG "Signer
+  connection banner" entry) is in and validated on a real phone + desktop.
 - The completeness critic's last pass is empty.
+
+**Closed 2026-07-22.** All batches above landed, the completeness critic's final
+pass came back empty, and 0.9.5 shipped. The per-batch "REMAINING… then tag 0.9.5"
+notes are historical progress markers from an open review; every item they list was
+either completed or consciously deferred before tagging. See the CHANGELOG [0.9.5]
+entry for the shipped set.

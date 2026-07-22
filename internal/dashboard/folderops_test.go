@@ -113,7 +113,7 @@ func TestRenameApplyLooseFileProceeds(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("apply status = %d, want 200", rec.Code)
 	}
-	// A loose file is no longer rejected, renaming writes its kind:30065 event.
+	// A loose file is no longer rejected, renaming writes its drive node.
 	// (Publishing itself needs a live relay, absent in this harness.)
 	if strings.Contains(rec.Body.String(), "in a folder yet") {
 		t.Errorf("loose file should no longer be blocked from renaming, got\n%s", rec.Body.String())

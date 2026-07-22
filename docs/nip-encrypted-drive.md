@@ -30,9 +30,9 @@ conversation key to encrypt every node.
 
 The DK is stored for the owner as a [NIP-78](https://github.com/nostr-protocol/nips/blob/master/78.md)
 app-data event (`kind:30078`) with a `d` tag of `"<app>/drive-key"`, whose content
-is the base64 DK, NIP-44-encrypted to the owner's own pubkey. So the DK never
-leaves the owner's control, and a signed-in client fetches and unlocks it once per
-session.
+is a small JSON object `{"k":"<hex DK>"}`, NIP-44-encrypted to the owner's own
+pubkey. So the DK never leaves the owner's control, and a signed-in client fetches
+and unlocks it once per session.
 
 ## The node event
 

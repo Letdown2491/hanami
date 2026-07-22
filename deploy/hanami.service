@@ -1,5 +1,6 @@
 # Bare-metal systemd unit for hanami behind a reverse proxy.
 # Install:
+#   useradd --system --no-create-home --shell /usr/sbin/nologin hanami   # the User= below
 #   cp deploy/hanami.service /etc/systemd/system/
 #   install -Dm755 hanami /usr/local/bin/hanami
 #   mkdir -p /etc/hanami && cp config.example.toml /etc/hanami/config.toml   # then edit

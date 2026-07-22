@@ -1,5 +1,7 @@
 # hanami configuration for Docker (container paths).
 # Copy to config.docker.toml and add your npub.
+# This is a quickstart subset; see config.example.toml for the full field set
+# (peers/federation, quotas, SSRF hardening, redundancy).
 
 # Listen on all interfaces INSIDE the container. Do NOT change 8787 here; it
 # must match the container port docker-compose publishes. To change the HOST

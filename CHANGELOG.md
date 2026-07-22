@@ -6,6 +6,38 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-07-22
+
+Internal cleanup and a full documentation-accuracy pass ahead of the 1.0.0
+stability contract.
+
+### Removed
+- **Retired per-file reference events (kind:30064 / kind:30065).** These were a
+  short-lived pre-public interim, superseded by the encrypted drive (kind 30630);
+  nothing in the drive-only build read or wrote them, so their read/decode/delete
+  machinery has been removed. The Bloom (`kind:30000`) → drive import is unchanged,
+  so an existing Bloom library still migrates and a drive already in use is
+  unaffected. (A drive index that ever held private files *only* as kind:30064 is no
+  longer importable, that format only existed on pre-public developer instances.)
+
+### Changed
+- Documentation was brought fully in line with the shipped code. The drive spec's
+  node schema is now complete (`deleted`, `servers`, `plainSha`, `dim`, `alt`) and
+  its delete flow is documented as tombstone-first; the public-deployment backup
+  guidance now covers the whole `data_dir` (the encrypted drive index and keys live
+  in `eventvault.db`, `shares.db`, and `members.db`, not just `blobs/`); the systemd
+  instructions create the `hanami` service user; and the README/DEPLOY docs surface
+  the pre-built binary install path. Removed the implemented `plan-0.9.0.md` and the
+  superseded `private-files.md`.
+
+### Added
+- A draft NIP for the encrypted drive (kind 30630) at `docs/nip-encrypted-drive.md`.
+
+### Fixed
+- The live NIP-46 (bunker) end-to-end tests are gated behind `HANAMI_BUNKER_E2E=1`
+  so a known go-nostr listener race can't flake CI; the issue is documented in
+  `internal/signer/bunker.go`.
+
 ## [0.9.6] - 2026-07-22
 
 A release-engineering and documentation pass over the 0.9.5 base, the last polish
@@ -618,9 +650,16 @@ desktop window shrunk down.
   official reference vectors, and private-blob / envelope decryption verified
   against WebCrypto golden vectors, so on-wire formats stay byte-compatible.
 
+[Unreleased]: https://github.com/Letdown2491/hanami/compare/v0.9.7...HEAD
+[0.9.7]: https://github.com/Letdown2491/hanami/releases/tag/v0.9.7
 [0.9.6]: https://github.com/Letdown2491/hanami/releases/tag/v0.9.6
 [0.9.5]: https://github.com/Letdown2491/hanami/releases/tag/v0.9.5
 [0.9.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.9.0
 [0.8.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.8.0
+[0.7.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.7.0
+[0.6.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.6.0
+[0.5.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.5.0
+[0.4.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.4.0
+[0.3.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.1.0

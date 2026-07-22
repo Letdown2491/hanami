@@ -26,89 +26,23 @@ type legacyCacheEntry struct {
 	at    time.Time
 }
 
-// loadPrivate is the dual-read: it merges the legacy kind:30000 list with the
-// new per-file kind:30064 events (docs/private-files.md), unioned by ciphertext
-// sha, so nothing is stranded during migration. New-format entries win on
-// conflict. File events are NIP-44-decrypted through an event-ID cache, each
-// decrypt is a bunker round-trip, so unchanged files aren't re-decrypted every
-// 30s refresh.
+// loadPrivate reads the legacy Bloom private list: a single encrypted kind:30000
+// event (d="private"). It is read only by the Bloom -> drive migration; the live
+// drive view builds its private entries from the drive tree, not from here. A
+// successfully decrypted list is cached so a rewrite (delete) can skip a second,
+// flaky bunker decrypt.
 func (d *Dashboard) loadPrivate(ctx context.Context, relays []string, pubkey string, decrypt privatelist.DecryptFunc, passKey []byte) privatelist.PrivateList {
 	legacyEv := privatelist.FetchEvent(ctx, d.pool, relays, pubkey)
-	var legacy privatelist.PrivateList
-	if legacyEv != nil {
-		legacy = privatelist.Decode(legacyEv.Content, pubkey, decrypt, passKey)
+	if legacyEv == nil {
+		return privatelist.PrivateList{}
 	}
-	// Cache the successfully-decrypted legacy list + its event, so edits (delete)
-	// don't have to do a second, flaky bunker decrypt to rewrite it.
-	if legacyEv != nil && !legacy.Locked {
+	legacy := privatelist.Decode(legacyEv.Content, pubkey, decrypt, passKey)
+	if !legacy.Locked {
 		d.mu.Lock()
 		d.legacyCache[pubkey] = legacyCacheEntry{list: legacy, event: legacyEv, at: time.Now()}
 		d.mu.Unlock()
 	}
-	events := privatelist.FetchFileEvents(ctx, d.pool, relays, pubkey)
-
-	seen := make(map[string]bool)
-	merged := privatelist.PrivateList{Locked: legacy.Locked}
-	for _, ev := range events {
-		e := d.decodeFileCached(ev, pubkey, decrypt)
-		if e == nil {
-			// A per-file private event we couldn't decrypt (a transient signer failure,
-			// e.g. a dropped bunker/NIP-07 bridge). Mark the list unreadable rather than
-			// silently dropping the file, so a migration blocks instead of importing a
-			// partial library that leaves this private file (and its key) behind.
-			merged.Locked = true
-			continue
-		}
-		if seen[e.SHA256] {
-			continue
-		}
-		seen[e.SHA256] = true
-		merged.Entries = append(merged.Entries, *e)
-	}
-	for _, e := range legacy.Entries {
-		if seen[e.SHA256] {
-			continue
-		}
-		seen[e.SHA256] = true
-		merged.Entries = append(merged.Entries, e)
-	}
-
-	// Bound the decrypt cache to the events we just saw (addressable updates mint
-	// new IDs; old versions are never re-fetched, so drop them).
-	d.mu.Lock()
-	for id := range d.fileCache {
-		if !seenEvent(events, id) {
-			delete(d.fileCache, id)
-		}
-	}
-	d.mu.Unlock()
-	return merged
-}
-
-func (d *Dashboard) decodeFileCached(ev *nostr.Event, pubkey string, decrypt privatelist.DecryptFunc) *privatelist.PrivateEntry {
-	d.mu.Lock()
-	if e, ok := d.fileCache[ev.ID]; ok {
-		d.mu.Unlock()
-		cp := e
-		return &cp
-	}
-	d.mu.Unlock()
-	e := privatelist.DecodeFileEvent(ev, pubkey, decrypt)
-	if e != nil {
-		d.mu.Lock()
-		d.fileCache[ev.ID] = *e
-		d.mu.Unlock()
-	}
-	return e
-}
-
-func seenEvent(events []*nostr.Event, id string) bool {
-	for _, ev := range events {
-		if ev.ID == id {
-			return true
-		}
-	}
-	return false
+	return legacy
 }
 
 // uploadPrivate encrypts a file, stores the ciphertext as a content-addressed

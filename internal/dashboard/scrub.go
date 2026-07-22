@@ -343,7 +343,7 @@ func (d *Dashboard) repairOnRead(sess *session.Session, sha, typ string) {
 func (d *Dashboard) hashUniverse(ctx context.Context, sess *session.Session) []scrubTarget {
 	folderList, priv, lib := d.cachedView(ctx, sess)
 	lib = d.withUnindexed(ctx, sess, lib) // loose blobs are protected too
-	pubMeta := d.publicMeta(ctx, sess)    // kind:30065 type, for blobs a server lists without one
+	pubMeta := d.publicMeta(ctx, sess)    // drive-node type, for blobs a server lists without one
 	seen := make(map[string]scrubTarget, len(lib.Items))
 	for _, it := range lib.Items {
 		seen[it.SHA256] = scrubTarget{Sha: it.SHA256, Type: effType(it.Type, pubMeta[it.SHA256].Type)}

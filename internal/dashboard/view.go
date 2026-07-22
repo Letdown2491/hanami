@@ -285,7 +285,7 @@ func (d *Dashboard) View(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !private {
-		pm := d.publicMeta(r.Context(), sess)[sha] // public files carry dim + type on kind:30065
+		pm := d.publicMeta(r.Context(), sess)[sha] // public files carry dim + type on their drive node
 		dim = pm.Dim
 		if typ == "" {
 			typ = pm.Type // a server that doesn't report a content-type still classifies right

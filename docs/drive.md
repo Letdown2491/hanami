@@ -85,7 +85,8 @@ Common:
 {
   "type": "file" | "folder",
   "name": "<display name>",
-  "parent": "<parent node id>" | "root"
+  "parent": "<parent node id>" | "root",
+  "deleted": true | false          // tombstone flag; omitted/false for a live node
 }
 ```
 
@@ -97,7 +98,11 @@ A **file** adds:
   "public":    true | false,
   "blobKey":   "<base64 AES-256 key>",   // present iff public == false
   "blobNonce": "<base64 12-byte nonce>", // present iff public == false
-  "uploadedAt": <unix ms>
+  "uploadedAt": <unix ms>,
+  "servers":   ["https://blossom.example", ...], // placement hints (BUD-03)
+  "plainSha":  "<sha-256 hex of the plaintext>",  // NIP-94 `ox`; integrity, private-file dedup
+  "dim":       "<width>x<height>",       // images/video, optional
+  "alt":       "<accessibility text>"    // optional
 ```
 
 A **folder** adds (all optional):
@@ -226,8 +231,10 @@ trusted-peer model.
 - **Rename:** republish the node (same `d`) with a new `name`.
 - **Move:** republish the node (same `d`) with a new `parent`. Folders move their
   whole subtree in one event.
-- **Delete file:** NIP-09 (`kind:5`) on `30630:<pubkey>:<d>` + Blossom blob delete
-  (refcounted, as today).
+- **Delete file:** tombstone-first, republish the node (same `d`) with
+  `deleted: true` and a strictly-newer `created_at`, then a best-effort NIP-09
+  (`kind:5`) on `30630:<pubkey>:<d>` + Blossom blob delete (refcounted, as today).
+  The tombstone is primary because relays do not reliably honor `kind:5`.
 - **Delete folder:** delete the folder node; its child files become orphans (shown
   at root, not deleted), matching today's "your files are not deleted." Subfolders
   are deleted recursively.
@@ -281,13 +288,17 @@ nodes.
 
 ## Migration (one-way, pre-1.0)
 
-The drive subsumes every legacy library format:
+The migration subsumes the Bloom-era library formats:
 
-- `kind:30000` `d="bloom-folder:<path>"`: folders (cleartext today).
-- `kind:30000` `d="private"`: the original Bloom single private-list (pre-30064).
-- `kind:30064`: per-file private files (current, after the earlier migration).
-- `kind:30065`: per-file public files (current).
-- Unnamed public blobs: on Blossom `/list` with no relay event at all.
+- `kind:30000` `d="bloom-folder:<path>"`: folders (cleartext).
+- `kind:30000` `d="private"`: the Bloom single private-list (passphrase- or
+  NIP-44-encrypted; the `envelope.go` path handles a locked list).
+- Public blobs: on Blossom `/list`, with their display names carried on the
+  folder events.
+
+(An earlier per-file interim, `kind:30064` private and `kind:30065` public
+reference events, only ever existed on the developer's own pre-public instances.
+It is retired and the migration no longer reads it; see Kind reservation.)
 
 ### The main view never reads legacy; the migration tool does
 
@@ -298,8 +309,8 @@ transitional dual-read: one permanent read path (the drive), plus a self-contain
 importer.
 
 **First-run / import prompt.** On load, if the drive is empty, hanami does a cheap
-**presence check** for legacy events (any 30000/30064/30065 for this npub?). If
-found, it shows an **"Import your existing library"** banner into the migration
+**presence check** for legacy events (any 30000 folders or private-list for this
+npub?). If found, it shows an **"Import your existing library"** banner into the migration
 tool; the un-imported bytes are meanwhile visible under Unindexed, so nothing reads
 as lost. (A Bloom user pointing hanami at their npub gets the same import
 onboarding.)
@@ -307,18 +318,17 @@ onboarding.)
 ### One unified migration tool
 
 There is **one** "Migrate to the encrypted drive" action, not a per-format tool.
-It reads every legacy format directly, normalizes it into folders + files, and
-writes 30630 nodes. It **replaces** the existing private-files tool (Bloom-list ->
-30064); going via 30064 is pointless now that 30064 is itself retired, so we go
-straight to 30630.
+It reads the Bloom formats directly, normalizes them into folders + files, and
+writes 30630 nodes straight from the source, so nothing depends on the retired
+per-file interim.
 
 Steps (idempotent + resumable; opt-in "migrate now" + lazy-on-edit, no forced
 signer storm):
 
 1. **Read legacy** (the tool's own read path): folders (30000 `bloom-folder`),
-   private files (30064 and the original 30000 `d=private` Bloom list, via the
-   retained `envelope.go` path for a passphrase-locked list), public files (30065),
-   and public blobs from `/list`.
+   the private list (30000 `d=private` Bloom list, via the retained `envelope.go`
+   path for a passphrase-locked list), and public blobs from `/list` (their names
+   from the folder events).
 2. **Folders first.** Each legacy folder -> a 30630 folder node with a fresh random
    id; build a `path -> newFolderId` map. **Synthesize implicit folders:** a file
    may name a folder path with no folder event (implicit folders exist today),
@@ -340,9 +350,9 @@ failure (or a fresh instance finishing the job) is safe. This is the **only**
 remaining folder/file migration; 30630 is the final schema.
 
 Robustness: a public file is migrated from the **union** of `/list` and its folder
-membership (its 30065 metadata supplies name/type/size/servers), so a foldered
-public file whose signed `/list` momentarily failed is still imported into its
-folder rather than stranded (which would leave the folder empty). If **no** server
+membership (the folder event supplies the name), so a foldered public file whose
+signed `/list` momentarily failed is still imported into its folder rather than
+stranded (which would leave the folder empty). If **no** server
 can be listed at all, the migration refuses rather than run against a partial view.
 A **Reset drive** action tombstones every drive node (keeping the drive key,
 leaving legacy events and blobs untouched) so a bad or partial import can be redone
@@ -368,8 +378,7 @@ every node decrypts **locally** (AES-GCM / NIP-44), microseconds each, so even a
 - **Per-node signer ops on bulk operations.** Migrating, and recursively deleting a
   subtree, each publish/delete one signed event per node. On a bunker that is a
   round-trip each, so a big bulk migrate is slow and chatty. Mitigate with progress
-  UI + chunking; lazy-on-edit spreads the rest out. (Same family as the
-  private-files migration, now spanning public files too.)
+  UI + chunking; lazy-on-edit spreads the rest out.)
 - **Fetch-all load semantics.** The drive node fetch *is* library discovery now
   (Model 2), and resolving paths + a folder's children needs the full node set, so
   a session fetches all 30630 events (background, via the existing
@@ -386,12 +395,30 @@ number is a nod to NIP-94 File Metadata (kind 1063) lifted into the
 parameterized-replaceable range (30000-39999), since the drive is exactly an
 encrypted file-metadata index; it is currently unused.
 
-**30064 (private files) and 30065 (public files) are retired.** Both were
-introduced only a couple releases ago; their data migrates into 30630 (see
-Migration) and no new events of either kind are ever written again. Likewise the
-`kind:30000` folder events go away. So the 1.0 stability contract freezes a
-**single** drive kind (30630), not three, and hanami stops publishing anything
-under 30000/30064/30065.
+**30064 (private files) and 30065 (public files) are retired.** They were a
+short-lived per-file interim that only ever existed on the developer's own
+pre-public instances; no released hanami and no Bloom user published them. hanami
+neither writes nor reads them, and the migration ignores them (it imports from the
+Bloom `kind:30000` formats). The `kind:30000` folder + private-list events remain
+readable by the migration but are never written anew. So the 1.0 stability
+contract freezes a **single** drive kind (30630), and hanami stops publishing
+anything under 30000/30064/30065.
+
+### 1.0 stability contract
+
+Going public commits hanami to compatibility. 1.0.0 freezes three things so
+operators can trust upgrades:
+
+- **The config format** (the TOML field set in `config.example.toml`).
+- **The event kinds** hanami publishes: `30630` (the drive node, above) and the
+  NIP-78 app-data `kind:30078` `d`-tags (`hanami/drive-key` for the drive key,
+  plus the per-user preference/server-name/pinned entries).
+- **The data-dir layout**, including `eventvault.db` (the durability
+  system-of-record). The full backup set is listed in
+  [deploy/PUBLIC-DEPLOYMENT.md](../deploy/PUBLIC-DEPLOYMENT.md).
+
+Only `30630` is reserved via a nostr PR; the pre-drive internal kinds never
+shipped publicly.
 
 ## Divergence from NIP-FS (kind 34578)
 

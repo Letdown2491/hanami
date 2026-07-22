@@ -22,9 +22,8 @@ const newFolderModalHTML = `
 </div>`
 
 // renameModalHTML, edit a file's name. Saving posts to /app/rename, which
-// writes the name onto the file's own reference event (kind:30065 public /
-// kind:30064 private) and reloads the current view via H-Redirect. Works for any
-// file, foldered or not. Pure hypermedia; no project JS.
+// writes the name onto the file's drive node and reloads the current view via
+// H-Redirect. Works for any file, foldered or not. Pure hypermedia; no project JS.
 const renameModalHTML = `
 <a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
 <div class="modal-card modal-sm" role="dialog" aria-modal="true">

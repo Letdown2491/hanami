@@ -2,8 +2,7 @@
 
 Status: COMPLETE 2026-07-21. All 5 phases + the cross-cutting completeness critic
 DONE (26 findings fixed + documented residuals; see Findings log). Coverage matrix
-fully ticked; no P0/P1 open. Every finding fixed was committed, tested, and deployed. The gating deliverable of 0.9.0 (see
-`plan-0.9.0.md`). This doc is both the METHOD and the running COVERAGE RECORD: as the
+fully ticked; no P0/P1 open. Every finding fixed was committed, tested, and deployed. It was the gating deliverable of 0.9.0 (see the [0.9.0] CHANGELOG entry). This doc is both the METHOD and the running COVERAGE RECORD: as the
 review runs, tick the matrix and log findings here, so gaps are visible and "we
 covered everything" is provable, not hoped.
 

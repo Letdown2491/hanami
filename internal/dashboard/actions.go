@@ -153,7 +153,7 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var rows []transferRow
-	var stored []string // servers that now hold the blob (for the kind:30065 hints)
+	var stored []string // servers that now hold the blob (for the drive node's servers field)
 
 	// Store on the built-in server, in-process, when the user is a member (this
 	// respects the same allowlist the wire path enforces).
@@ -260,8 +260,6 @@ func (d *Dashboard) Delete(w http.ResponseWriter, r *http.Request) {
 				_ = d.deleteNode(ctx, sess, id) // drop the drive node
 			}
 		}
-		// Retire the public name event too, so it doesn't dangle past the blob.
-		_ = d.deletePublicMeta(ctx, sess, sha)
 	}
 	d.verified.forget(sess.Pubkey, sha) // drop stale HEAD truth so placement re-derives fresh
 	d.invalidateCacheFor(sess.Pubkey)   // counts/listings refresh on the next view

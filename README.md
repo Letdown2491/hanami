@@ -97,18 +97,20 @@ their Bloom origins.
 
 ## Run
 
-Requires Go ≥ 1.26. No build step needed for development.
+**Download a release binary** for your platform (Linux, macOS, or Windows;
+amd64/arm64) from the [Releases page](https://github.com/Letdown2491/hanami/releases),
+verify it against `SHA256SUMS`, then:
 
 ```sh
 cp config.example.toml config.toml     # then add your npub to "members"
-go run ./cmd/hanami                     # → http://127.0.0.1:8787
+./hanami -config config.toml           # → http://127.0.0.1:8787
 ```
 
-Or build a single static binary:
+Or run from source (requires Go ≥ 1.26, no separate build step):
 
 ```sh
-go build -o hanami ./cmd/hanami
-./hanami -config config.toml
+cp config.example.toml config.toml
+go run ./cmd/hanami                     # → http://127.0.0.1:8787
 ```
 
 Open <http://127.0.0.1:8787> and sign in with your NIP-07 browser extension or a
@@ -120,12 +122,12 @@ Pull the pre-built image (published to GitHub Container Registry on every releas
 multi-arch linux/amd64 + linux/arm64):
 
 ```sh
-cp config.docker.toml.example config.toml   # add your owner_npub; keep data_dir = "/data"
+cp config.docker.toml.example config.docker.toml   # add your owner_npub; keep data_dir = "/data"
 docker run -d --name hanami \
   -p 127.0.0.1:8787:8787 \
   -v hanami-data:/data \
-  -v "$PWD/config.toml:/etc/hanami/config.toml:ro" \
-  ghcr.io/letdown2491/hanami:latest         # or pin a version, e.g. :0.9.6
+  -v "$PWD/config.docker.toml:/etc/hanami/config.toml:ro" \
+  ghcr.io/letdown2491/hanami:latest         # or pin a version, e.g. :0.9.7
 ```
 
 Open <http://127.0.0.1:8787>. The image runs as a non-root user and stores blobs +

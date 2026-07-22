@@ -4,7 +4,7 @@ hanami is a single static binary (CGO-free, no runtime dependencies). This is th
 
 ## Run the binary
 
-1. Download the release for your platform (`linux/amd64` or `linux/arm64`) from the [Releases page](https://github.com/Letdown2491/hanami/releases), or build it: `go build ./cmd/hanami`.
+1. Download the release for your platform (`linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`, or `windows/amd64`) from the [Releases page](https://github.com/Letdown2491/hanami/releases) and verify it against `SHA256SUMS`, or build it: `go build ./cmd/hanami`.
 2. Copy the config template and set three fields:
    ```sh
    cp config.example.toml config.toml
@@ -23,9 +23,10 @@ That's a working instance on loopback. `members = []` keeps it owner-only; add n
 
 ## Run as a systemd service
 
-A unit file is in [deploy/hanami.service](deploy/hanami.service). Install the binary to `/usr/local/bin/hanami`, put your config at `/etc/hanami/config.toml` (with `data_dir = "/var/lib/hanami"`), then:
+A unit file is in [deploy/hanami.service](deploy/hanami.service). It runs as a dedicated `hanami` user, so create that first. Install the binary to `/usr/local/bin/hanami`, put your config at `/etc/hanami/config.toml` (with `data_dir = "/var/lib/hanami"`), then:
 
 ```sh
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin hanami
 sudo cp deploy/hanami.service /etc/systemd/system/hanami.service
 sudo systemctl daemon-reload && sudo systemctl enable --now hanami
 ```

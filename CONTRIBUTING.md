@@ -10,7 +10,7 @@ Thanks for your interest in hanami, a self-hosted Blossom + Nostr media server a
 
 ## Project shape
 
-- Pure **Go**, and it stays **CGO-free** (a static binary must cross-compile for linux/amd64 and linux/arm64). Don't introduce a dependency that requires cgo (this rules out, for example, the C SQLite driver, hanami uses the pure-Go `modernc.org/sqlite`).
+- Pure **Go**, and it stays **CGO-free** (a static binary must cross-compile for the five release targets: linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, and windows/amd64). Don't introduce a dependency that requires cgo (this rules out, for example, the C SQLite driver, hanami uses the pure-Go `modernc.org/sqlite`).
 - The UI is server-rendered hypermedia (hext.js / helm.js) with essentially no client-side JavaScript framework. Prefer a server-side solution to a client-side one.
 - Match the surrounding code: naming, error handling, and especially comment density and tone. Read the neighbouring file before adding to it.
 
