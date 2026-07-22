@@ -5,6 +5,10 @@
 # the port must not be exposed directly. See deploy/PUBLIC-DEPLOYMENT.md.
 listen_addr = "127.0.0.1:8787"
 
+# Where blobs, databases, and keys live. Treat this directory as KEY-EQUIVALENT: it
+# holds your instance node key, the session store, and (for server-mediated share links)
+# shared private files' decryption keys. It is created 0700; do not back it up to
+# untrusted storage.
 data_dir = ".data"
 
 # The public URL clients reach this instance at. Behind Caddy this is your https

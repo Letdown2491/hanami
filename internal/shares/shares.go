@@ -25,6 +25,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"os"
 	"time"
 
 	_ "modernc.org/sqlite" // registers the pure-Go "sqlite" driver
@@ -122,6 +123,13 @@ func Open(path string) (*Store, error) {
 	// table already has it (from schema), so a "duplicate column" error here is the
 	// expected no-op; any real query against `files` would fail loudly later.
 	_, _ = db.Exec(`ALTER TABLE shares ADD COLUMN files TEXT NOT NULL DEFAULT '[]'`)
+	// This DB holds shared private files' AES keys in cleartext (the deliberate cost of
+	// on-demand serving, see the package doc), so it is key-equivalent: restrict it to
+	// the owner (defense in depth beyond the 0700 data dir), and do not back the data dir
+	// up to untrusted storage.
+	if path != ":memory:" {
+		_ = os.Chmod(path, 0o600)
+	}
 	return &Store{db: db}, nil
 }
 

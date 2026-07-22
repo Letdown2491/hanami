@@ -113,6 +113,7 @@ type Dashboard struct {
 	sessions             *session.Manager
 	pool                 *nostr.SimplePool
 	ingest               *ingestLimiter // caps concurrent in-flight blob ingestions (bounds memory)
+	nonces               *nonceStore    // single-use nonces for the sign-in + share-grant challenges (anti-replay)
 	hydrate              Hydrator
 	driveTreeFn          func(pubkey string) (*drive.Tree, bool) // test seam: overrides loadDriveTree
 	signIn               *template.Template
@@ -211,6 +212,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		store:                store,
 		sessions:             sessions,
 		pool:                 pool,
+		nonces:               newNonceStore(),
 		ingest:               newIngestLimiter(cfg.MaxConcurrentUploads),
 		signIn:               template.Must(template.New("signin").Parse(signInHTML)),
 		library:              template.Must(template.New("library").Funcs(iconFuncs).Parse(libraryHTML + duraMeterDefine + sharesPaneDefine + signerBannerDefine)),

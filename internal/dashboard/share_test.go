@@ -65,7 +65,7 @@ func TestShareNpubGate(t *testing.T) {
 	// POST a signed NIP-98 event to /verify; returns the share cookie (if granted).
 	verify := func(sk string) *http.Cookie {
 		ev := nostr.Event{Kind: 27235, CreatedAt: nostr.Now(),
-			Tags: nostr.Tags{{"u", "http://example.com/s/" + sh.ID + "/verify"}, {"method", "POST"}}}
+			Tags: nostr.Tags{{"u", "http://example.com/s/" + sh.ID + "/verify"}, {"method", "POST"}, {"challenge", d.nonces.issue()}}}
 		if err := ev.Sign(sk); err != nil {
 			t.Fatal(err)
 		}

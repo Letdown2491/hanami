@@ -50,7 +50,7 @@ func (d *Dashboard) NIP07Challenge(w http.ResponseWriter, r *http.Request) {
 	tmpl := map[string]any{
 		"kind":       nip98Kind,
 		"created_at": time.Now().Unix(),
-		"tags":       [][]string{{"u", u}, {"method", http.MethodPost}},
+		"tags":       [][]string{{"u", u}, {"method", http.MethodPost}, {"challenge", d.nonces.issue()}},
 		"content":    "",
 	}
 	w.Header().Set("content-type", "application/json; charset=utf-8")
@@ -61,35 +61,40 @@ func (d *Dashboard) NIP07Challenge(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(signRequestBody(tmpl))
 }
 
-// verifyNIP98 validates the signed NIP-98 event, returning the signer's pubkey.
-// The event is bound to this exact endpoint (u-tag host+path) so it can't be
-// replayed, and must be fresh.
-func verifyNIP98(r *http.Request, body []byte) (string, bool) {
+// verifyNIP98 validates the signed NIP-98 event, returning the signer's pubkey and the
+// server-issued challenge nonce it echoes. The event is bound to this exact endpoint
+// (u-tag host+path), must be fresh, and must carry a challenge; the caller consumes that
+// nonce (single-use) so a captured event can't be replayed within the freshness window.
+func verifyNIP98(r *http.Request, body []byte) (pubkey, challenge string, ok bool) {
 	var ev nostr.Event
 	if err := json.Unmarshal(body, &ev); err != nil {
-		return "", false
+		return "", "", false
 	}
 	if ev.Kind != nip98Kind || !ev.CheckID() {
-		return "", false
+		return "", "", false
 	}
-	if ok, _ := ev.CheckSignature(); !ok {
-		return "", false
+	if valid, _ := ev.CheckSignature(); !valid {
+		return "", "", false
 	}
 	if age := time.Since(ev.CreatedAt.Time()); age > time.Minute || age < -time.Minute {
-		return "", false
+		return "", "", false
 	}
 	u := ev.Tags.Find("u")
 	if len(u) < 2 {
-		return "", false
+		return "", "", false
 	}
 	parsed, err := url.Parse(u[1])
 	if err != nil || parsed.Host != r.Host || parsed.Path != r.URL.Path {
-		return "", false
+		return "", "", false
 	}
 	if m := ev.Tags.Find("method"); len(m) < 2 || !strings.EqualFold(m[1], http.MethodPost) {
-		return "", false
+		return "", "", false
 	}
-	return ev.PubKey, true
+	ch := ev.Tags.Find("challenge")
+	if len(ch) < 2 || ch[1] == "" {
+		return "", "", false
+	}
+	return ev.PubKey, ch[1], true
 }
 
 // NIP07Verify is the continuation: it receives the signed event, verifies it,
@@ -105,8 +110,8 @@ func (d *Dashboard) NIP07Verify(w http.ResponseWriter, r *http.Request) {
 		redirectHelm(w, "/?e=auth")
 		return
 	}
-	pk, ok := verifyNIP98(r, body)
-	if !ok {
+	pk, nonce, ok := verifyNIP98(r, body)
+	if !ok || !d.nonces.consume(nonce) {
 		redirectHelm(w, "/?e=auth")
 		return
 	}

@@ -94,7 +94,7 @@ func (d *Dashboard) shareChallenge(w http.ResponseWriter, r *http.Request, id st
 	tmpl := map[string]any{
 		"kind":       nip98Kind,
 		"created_at": time.Now().Unix(),
-		"tags":       [][]string{{"u", u}, {"method", http.MethodPost}},
+		"tags":       [][]string{{"u", u}, {"method", http.MethodPost}, {"challenge", d.nonces.issue()}},
 		"content":    "",
 	}
 	w.Header().Set("content-type", "application/json; charset=utf-8")
@@ -122,8 +122,8 @@ func (d *Dashboard) shareVerify(w http.ResponseWriter, r *http.Request, id strin
 		redirectHelm(w, "/s/"+id+"?e=auth")
 		return
 	}
-	pk, ok := verifyNIP98(r, body)
-	if !ok || pk != sh.Recipient {
+	pk, nonce, ok := verifyNIP98(r, body)
+	if !ok || !d.nonces.consume(nonce) || pk != sh.Recipient {
 		redirectHelm(w, "/s/"+id+"?e=auth")
 		return
 	}

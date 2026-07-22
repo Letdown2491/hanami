@@ -58,7 +58,7 @@ func TestNIP07VerifyNonOwnerMemberSucceeds(t *testing.T) {
 
 	d, sessions := ownerMemberDash(t, ownerNpub, memberNpub)
 
-	body := signNIP98(t, memberSK, "http://host.test/nip07/verify")
+	body := signNIP98(t, d, memberSK, "http://host.test/nip07/verify")
 	req := httptest.NewRequest(http.MethodPost, "http://host.test/nip07/verify", bytes.NewReader(body))
 	rec := httptest.NewRecorder()
 	d.NIP07Verify(rec, authReq(d, req))
@@ -78,7 +78,7 @@ func TestNIP07VerifyStrangerRejected(t *testing.T) {
 	d, sessions := ownerMemberDash(t, ownerNpub) // no extra members
 
 	strangerSK := nostr.GeneratePrivateKey()
-	body := signNIP98(t, strangerSK, "http://host.test/nip07/verify")
+	body := signNIP98(t, d, strangerSK, "http://host.test/nip07/verify")
 	req := httptest.NewRequest(http.MethodPost, "http://host.test/nip07/verify", bytes.NewReader(body))
 	rec := httptest.NewRecorder()
 	d.NIP07Verify(rec, authReq(d, req))

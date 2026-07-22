@@ -89,8 +89,16 @@ func (d *Dashboard) Thumb(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A shared, server-generated image thumbnail (deterministic from the bytes, so
+	// sharing the cache slot by hash is safe).
 	cp := d.thumbPath(sha)
 	if servedFromCache(w, r, cp, sha+".jpg") {
+		return
+	}
+	// A client-captured video poster is cached per-owner (see ThumbPut), so a member
+	// only ever sees the poster they captured for a public video, never one another
+	// member seeded into a shared slot.
+	if servedFromCache(w, r, d.privateThumbPath(sess.Pubkey, sha), sha+".jpg") {
 		return
 	}
 	data, err := blossom.FetchBlob(r.Context(), d.store, sess.Servers, sha, sess.Signer)
@@ -117,10 +125,11 @@ func (d *Dashboard) Thumb(w http.ResponseWriter, r *http.Request) {
 // single static binary. The browser already decodes a video to play it, so the
 // client-side capture script grabs a frame and POSTs the JPEG to ThumbPut, which
 // caches it exactly like an image thumbnail. Posters are never uploaded to a
-// Blossom server. Public posters are shared by hash; private ones live under a
-// per-owner path and are served only back to that member (Level 1: plaintext on
-// the daemon's own disk, consistent with the private-files decrypt-and-serve
-// model, but scoped to the owner and off the network).
+// Blossom server. Because a poster is client-supplied (not deterministic from the
+// bytes), every poster, public or private, is cached under a per-owner path and
+// served only back to that member, so one member can't seed a misleading poster
+// into another's view of a public video they both hold. (Level 1: plaintext on the
+// daemon's own disk, consistent with the private-files decrypt-and-serve model.)
 
 const maxPosterBytes = 2 << 20 // cap an uploaded poster before decode + normalize
 
@@ -207,10 +216,11 @@ func (d *Dashboard) ThumbPut(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	cp := d.thumbPath(sha)
-	if private {
-		cp = d.privateThumbPath(sess.Pubkey, sha)
-	}
+	// Posters are client-captured, not server-generated, so a shared-by-hash cache slot
+	// would let one member overwrite another's poster for a public video they both hold.
+	// Cache every poster per-owner (public and private alike), so it can't be poisoned
+	// cross-member; the read path checks the caller's own poster.
+	cp := d.privateThumbPath(sess.Pubkey, sha)
 	if fileExists(cp) {
 		w.WriteHeader(http.StatusNoContent) // already captured; first one wins
 		return

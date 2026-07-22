@@ -1,6 +1,7 @@
 # hanami 0.9.0 security review (whole-codebase, self-review)
 
-Status: planned, not started (2026-07-21). The gating deliverable of 0.9.0 (see
+Status: IN PROGRESS. Phase 1 (access control & tenancy) DONE 2026-07-21, 3 findings fixed
+(see Findings log); Phases 2-5 + completeness critic remain. The gating deliverable of 0.9.0 (see
 `plan-0.9.0.md`). This doc is both the METHOD and the running COVERAGE RECORD: as the
 review runs, tick the matrix and log findings here, so gaps are visible and "we
 covered everything" is provable, not hoped.
@@ -76,13 +77,13 @@ concentrates. Coverage column: [ ] todo · [~] in progress · [x] done · N/A.
 | # | Surface | Key files | Dominant dims | Coverage |
 |---|---------|-----------|---------------|----------|
 | S1 | Public Blossom wire (GET/HEAD/upload/media/mirror/delete/list) | `blossomguard`, `mirror.go`, khatru wrap in `dashboard.Wrap` | D1 D5 D8 D4 | [ ] |
-| S2 | Sessions / auth / CSRF / host-guard / sign-in | `session/`, `csrf.go`, `authed`, host-guard, `Connect`/NIP07/bunker | D1 D6 D7 | [ ] |
+| S2 | Sessions / auth / CSRF / host-guard / sign-in | `session/`, `csrf.go`, `authed`, host-guard, `Connect`/NIP07/bunker | D1 D6 D7 | [x] |
 | S3 | Peer federation + drive-event vault | `peer_events.go`, `mirror.go` inbound, `replicate_peers.go`, `peers/`, `eventvault/` | D1 D2 D3 D8 D7 | [ ] |
 | S4 | Encrypted drive + app-data + DK | `drive.go`, `appdata_cache.go`, `appdata.go`, `vault.go`, DK lifecycle | D3 D2 D7 D8 | [ ] |
 | S5 | Bloom Migration | `drive_migrate.go` | D5 D3 D2 D7 | [ ] |
-| S6 | Share links (bearer + npub-gated) | `shares/`, `share.go`, `sharefolder.go`, `/s/<id>` | D1 D3 D7 D6 | [ ] |
+| S6 | Share links (bearer + npub-gated) | `shares/`, `share.go`, `sharefolder.go`, `/s/<id>` | D1 D3 D7 D6 | [x] |
 | S7 | File / upload / resize / thumb / zip pipelines | ingest path, `imgresize.go`, `thumb.go`, folder-zip, `blossom` client | D5 D8 D4 | [ ] |
-| S8 | Dashboard mutation handlers (`/app/*`) | delete, move, rename, adopt, pin, wallpaper, folder ops | D1 D2 D5 D6 | [ ] |
+| S8 | Dashboard mutation handlers (`/app/*`) | delete, move, rename, adopt, pin, wallpaper, folder ops | D1 D2 D5 D6 | [x] |
 | S9 | Outbound / SSRF surface | `netguard`, `blossom` client, avatar/proxy, peer client, replication | D4 D7 | [ ] |
 | S10 | Templates / rendering | all `*_template.go`, `html/template` usage, any raw HTML / attrs | D6 D7 | [ ] |
 | S11 | Config / startup / defaults / secrets at rest | `config/`, instance key, data-dir stores (SQLite, session.json) | D9 D1 D7 | [ ] |
@@ -100,7 +101,7 @@ model; the completeness critic reconciles across all phases at the end. Each pha
 deep trace across trust boundaries -> adversarial-verify each finding -> report confirmed
 -> fix -> next.
 
-- [ ] **Phase 1 - Access control & tenancy.** Surfaces S2, S8, S6. Dominant D1 D2 D6.
+- [x] **Phase 1 - Access control & tenancy.** Surfaces S2, S8, S6. Dominant D1 D2 D6.
   Can an unauthenticated attacker or a malicious member (A1/A2) reach another member's
   data or an owner-only control? Sessions, CSRF, host-guard, sign-in, every `/app/*`
   mutation gate, share-link auth. (Where the drive-only refactor changed the most.)
@@ -124,7 +125,11 @@ Tick each box and the per-surface Coverage column as phases complete; log findin
 Fill during the review. Each: ID · surface · dimension · actor · severity (P0/P1/P2)
 · file:line · scenario · fix · verify verdict (CONFIRMED/refuted).
 
-_(none yet)_
+### Phase 1 (access control & tenancy) — DONE 2026-07-21. Systemic model verified sound (global authed, csrfGuard same-origin, hostGuard, per-pubkey crypto/cache/vault isolation, blob refcount). 3 findings, all CONFIRMED + FIXED:
+
+- **F1 · S2 · D1/D6 · A7 · P1 (→P0 on cleartext)** · `auth.go`, `share_auth.go`. Sign-in / share-grant NIP-98 challenge was client-authored (created_at + endpoint binding only), no server nonce, so a captured signed event was replayable within the ±60s window to mint a session/grant for the victim's pubkey. FIX: server-issued single-use nonce (`nonces.go`), echoed in a `challenge` tag and consumed on verify; regression test `TestNIP07VerifyRejectsReplay`. FIXED.
+- **F2 · S6 · D3/D7 · (local/backup) · P1 by-design** · `shares/shares.go`. shares.db stores shared private files' AES keys in cleartext (Model P). Protected by the 0700 data dir but the file wasn't explicitly restricted or documented as key-equivalent. FIX: chmod shares.db 0600 + a key-equivalent code comment + an operator note on `data_dir` in config.example.toml. FIXED (residual at-rest keys inherent to Model P).
+- **F3 · S8 · D2 · A2 · P2 cosmetic** · `thumb.go`. Public video posters were cached by sha only (shared), so a member could seed a misleading (re-encoded, non-XSS) poster into another member's view of a public video. FIX: cache every poster per-owner (`privateThumbPath(pubkey,sha)`), read path checks the caller's own. FIXED.
 
 ## Sign-off criteria
 

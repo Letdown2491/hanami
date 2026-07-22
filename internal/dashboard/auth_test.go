@@ -16,13 +16,13 @@ import (
 	"hanami/internal/session"
 )
 
-func signNIP98(t *testing.T, sk, u string) []byte {
+func signNIP98(t *testing.T, d *Dashboard, sk, u string) []byte {
 	t.Helper()
 	ev := &nostr.Event{
 		Kind:      nip98Kind,
 		CreatedAt: nostr.Now(),
 		Content:   "",
-		Tags:      nostr.Tags{{"u", u}, {"method", "POST"}},
+		Tags:      nostr.Tags{{"u", u}, {"method", "POST"}, {"challenge", d.nonces.issue()}},
 	}
 	if err := ev.Sign(sk); err != nil {
 		t.Fatal(err)
@@ -73,7 +73,7 @@ func TestNIP07VerifyMemberSucceeds(t *testing.T) {
 	npub, _ := nip19.EncodePublicKey(pk)
 	d, sessions := nip07Dash(t, npub)
 
-	body := signNIP98(t, sk, "http://host.test/nip07/verify")
+	body := signNIP98(t, d, sk, "http://host.test/nip07/verify")
 	req := httptest.NewRequest(http.MethodPost, "http://host.test/nip07/verify", bytes.NewReader(body))
 	rec := httptest.NewRecorder()
 	d.NIP07Verify(rec, authReq(d, req))
@@ -92,7 +92,7 @@ func TestNIP07VerifyNonMemberRejected(t *testing.T) {
 	d, sessions := nip07Dash(t, memberNpub)
 
 	outsiderSK := nostr.GeneratePrivateKey()
-	body := signNIP98(t, outsiderSK, "http://host.test/nip07/verify")
+	body := signNIP98(t, d, outsiderSK, "http://host.test/nip07/verify")
 	req := httptest.NewRequest(http.MethodPost, "http://host.test/nip07/verify", bytes.NewReader(body))
 	rec := httptest.NewRecorder()
 	d.NIP07Verify(rec, authReq(d, req))
@@ -112,7 +112,7 @@ func TestNIP07VerifyWrongEndpointRejected(t *testing.T) {
 	d, sessions := nip07Dash(t, npub)
 
 	// Signed for a different host → replay protection rejects it.
-	body := signNIP98(t, sk, "http://evil.example/nip07/verify")
+	body := signNIP98(t, d, sk, "http://evil.example/nip07/verify")
 	req := httptest.NewRequest(http.MethodPost, "http://host.test/nip07/verify", bytes.NewReader(body))
 	rec := httptest.NewRecorder()
 	d.NIP07Verify(rec, authReq(d, req))
@@ -122,6 +122,30 @@ func TestNIP07VerifyWrongEndpointRejected(t *testing.T) {
 	}
 	if len(sessions.Sessions()) != 0 {
 		t.Error("wrong-endpoint event must not get a session")
+	}
+}
+
+// A captured signed challenge works at most once: the second POST of the identical
+// event is rejected (the server-issued nonce was consumed), so a leaked event can't be
+// replayed within the freshness window to mint a second session.
+func TestNIP07VerifyRejectsReplay(t *testing.T) {
+	sk := nostr.GeneratePrivateKey()
+	pk, _ := nostr.GetPublicKey(sk)
+	npub, _ := nip19.EncodePublicKey(pk)
+	d, _ := nip07Dash(t, npub)
+
+	body := signNIP98(t, d, sk, "http://host.test/nip07/verify")
+	post := func() string {
+		req := httptest.NewRequest(http.MethodPost, "http://host.test/nip07/verify", bytes.NewReader(body))
+		rec := httptest.NewRecorder()
+		d.NIP07Verify(rec, authReq(d, req))
+		return rec.Header().Get("H-Redirect")
+	}
+	if got := post(); got != "/" {
+		t.Fatalf("first sign-in should succeed, got %q", got)
+	}
+	if got := post(); got != "/?e=auth" {
+		t.Errorf("replay of the same signed challenge must be rejected, got %q", got)
 	}
 }
 
