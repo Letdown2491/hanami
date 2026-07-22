@@ -11,7 +11,7 @@ import (
 func (d *Dashboard) requireSession(w http.ResponseWriter, r *http.Request) (*session.Session, bool) {
 	sess := d.sessions.ForRequest(r)
 	if sess == nil {
-		http.Error(w, "sign in first", http.StatusForbidden)
+		http.Error(w, "Your session ended. Please sign in again.", http.StatusForbidden)
 		return nil, false
 	}
 	return sess, true
@@ -35,7 +35,7 @@ func requirePost(w http.ResponseWriter, r *http.Request) bool {
 func (d *Dashboard) requireSigner(w http.ResponseWriter, r *http.Request, verb string) (*session.Session, bool) {
 	sess := d.sessions.ForRequest(r)
 	if sess == nil || sess.Signer == nil {
-		http.Error(w, "sign in with a bunker to "+verb, http.StatusForbidden)
+		http.Error(w, "Reconnect your Nostr signer to "+verb+".", http.StatusForbidden)
 		return nil, false
 	}
 	return sess, true

@@ -4,9 +4,9 @@ package dashboard
 // The backdrop and × are hypermedia links that clear #modal (no JS).
 const viewModalHTML = `
 <a class="modal-backdrop" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close"></a>
-<div class="modal-card{{if or (eq .MediaKind "pdf") (eq .MediaKind "text")}} modal-read{{end}}" role="dialog" aria-modal="true">
+<div class="modal-card{{if or (eq .MediaKind "pdf") (eq .MediaKind "text")}} modal-read{{end}}" role="dialog" aria-modal="true" aria-labelledby="view-title">
   <a class="modal-x" href="/blank" h-get h-target="#modal" h-swap="inner" aria-label="Close" title="Close">×</a>
-  <h2 class="modal-title">{{.Name}}</h2>
+  <h2 class="modal-title" id="view-title">{{.Name}}</h2>
   <div class="modal-meta">
     <span><b>Size</b> {{.Size}}</span>
     <span><b>Type</b> {{.Type}}</span>

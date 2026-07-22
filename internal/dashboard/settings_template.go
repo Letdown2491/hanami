@@ -399,6 +399,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
   </div>
 </div>
 <div id="modal"></div>
+<div class="toast" h-error role="status" aria-live="assertive"></div>
 ` + helmFoot + `
 {{define "onoff"}}<div class="seg"><form method="post" action="{{.Action}}" h-boost="false"><input type="hidden" name="{{.Name}}" value="1"><button type="submit" class="{{if .On}}on{{end}}">On</button></form><form method="post" action="{{.Action}}" h-boost="false"><input type="hidden" name="{{.Name}}" value="0"><button type="submit" class="{{if not .On}}on{{end}}">Off</button></form></div>{{end}}
 {{define "reorder"}}<form method="post" action="{{.Action}}" h-boost="false"><input type="hidden" name="action" value="up"><input type="hidden" name="url" value="{{.URL}}"><button type="submit" class="ra-btn" title="Move up"{{if .First}} disabled{{end}}>↑</button></form><form method="post" action="{{.Action}}" h-boost="false"><input type="hidden" name="action" value="down"><input type="hidden" name="url" value="{{.URL}}"><button type="submit" class="ra-btn" title="Move down"{{if .Last}} disabled{{end}}>↓</button></form><form method="post" action="{{.Action}}" h-boost="false"><input type="hidden" name="action" value="remove"><input type="hidden" name="url" value="{{.URL}}"><button type="submit" class="ra-btn ra-del" title="Remove">×</button></form>{{end}}

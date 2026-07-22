@@ -44,7 +44,7 @@ const shareCreatedHTML = `
   </div>
   <div class="modal-note">Manage or revoke this link later from <b>Shared</b> in the sidebar.</div>
   <div class="modal-actions">
-    <form action="/app/share-revoke" method="post" h-post h-target="#modal" h-swap="inner"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="{{.Back}}"><button class="btn-ghost" type="submit">Revoke</button></form>
+    <form action="/app/share-revoke" method="post" h-post h-target="#modal" h-swap="inner" h-confirm="Revoke this link? Anyone you already sent it to will lose access."><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="{{.Back}}"><button class="btn-ghost" type="submit">Revoke</button></form>
     <a class="btn-go" href="/blank" h-get h-target="#modal" h-swap="inner">Done</a>
   </div>
 </div>`
@@ -66,7 +66,7 @@ const sharesPaneDefine = `{{define "shares-pane"}}<div class="pane pane-wide">
       <td class="share-c-created">{{.Created}}</td>
       <td class="act"><div class="share-r-acts">
         <button type="button" class="sbtn-copy" data-copy="#sl-{{.ID}}">Copy link</button>
-        <form method="post" action="/app/share-revoke" h-post><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="/shares"><button class="sbtn-del" type="submit">Revoke</button></form>
+        <form method="post" action="/app/share-revoke" h-post h-confirm="Revoke this link? Anyone you already sent it to will lose access."><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="/shares"><button class="sbtn-del" type="submit">Revoke</button></form>
         <input id="sl-{{.ID}}" class="sr-only" type="text" value="{{.Link}}" readonly tabindex="-1" aria-hidden="true">
       </div></td>
     </tr>{{end}}

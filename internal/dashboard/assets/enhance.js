@@ -80,6 +80,62 @@
       'hanami_sb=' + keys.join(',') + ';path=/;max-age=31536000;samesite=lax';
   });
 
+  // Error toast: helm swaps any >=400 response body into the [h-error] region.
+  // Reveal it, then auto-dismiss after a few seconds; click to dismiss now. Without
+  // JS the message still lands in the region (styled visible via :not(:empty)).
+  (function () {
+    var host = document.querySelector('[h-error]');
+    if (!host || !window.MutationObserver) return;
+    var timer;
+    var clear = function () { host.textContent = ''; };
+    new MutationObserver(function () {
+      if (!host.textContent.trim()) return; // visibility is CSS-driven by :not(:empty)
+      clearTimeout(timer);
+      timer = setTimeout(clear, 6000);
+    }).observe(host, { childList: true, characterData: true, subtree: true });
+    host.addEventListener('click', clear);
+  })();
+
+  // Modal accessibility (DB3): when a dialog is swapped into #modal, move focus into
+  // it, trap Tab within it, close on Escape, and restore focus to the opener on close.
+  // Progressive: without JS the modal still works by mouse, just without focus mgmt.
+  (function () {
+    var modal = document.getElementById('modal');
+    if (!modal || !window.MutationObserver) return;
+    var opener = null;
+    var SEL = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+    var dialog = function () { return modal.querySelector('[role="dialog"]'); };
+    var visible = function (d) {
+      return [].slice.call(d.querySelectorAll(SEL)).filter(function (el) { return el.offsetParent !== null; });
+    };
+    new MutationObserver(function () {
+      var d = dialog();
+      if (d && !d.contains(document.activeElement)) {
+        if (!opener) opener = document.activeElement;
+        var target = d.querySelector('[autofocus]');
+        if (!target) { d.setAttribute('tabindex', '-1'); target = d; }
+        try { target.focus(); } catch (err) {}
+      } else if (!d && opener) {
+        try { opener.focus(); } catch (err) {}
+        opener = null;
+      }
+    }).observe(modal, { childList: true });
+    document.addEventListener('keydown', function (e) {
+      var d = dialog();
+      if (!d) return;
+      if (e.key === 'Escape') {
+        var x = d.querySelector('.modal-x') || modal.querySelector('.modal-backdrop');
+        if (x) { e.preventDefault(); x.click(); }
+      } else if (e.key === 'Tab') {
+        var f = visible(d);
+        if (!f.length) return;
+        var first = f[0], last = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    });
+  })();
+
   document.addEventListener('change', function (e) {
     var t = e.target;
     if (!t || !t.matches) return;

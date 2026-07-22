@@ -404,6 +404,14 @@ label.xfer-row:hover{background:var(--panel-2)}
 .modal-opt{color:var(--muted);font-weight:400;font-size:.85em}
 .modal-note{font-size:.8rem;color:var(--muted);line-height:1.45;margin:.2rem 0 .1rem}
 .modal-note b{color:var(--text);font-weight:600}
+/* Error toast: helm swaps any >=400 response body into this [h-error] region, so a
+   failed action (a validation error, an expired session) is never silent. Visible
+   whenever it has content (works with JS off); enhance.js auto-dismisses + click-clears. */
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:200;
+  max-width:min(92vw,460px);padding:.72rem 1rem;border-radius:10px;white-space:pre-line;
+  background:var(--panel);color:var(--text);border:1px solid var(--accent-line);
+  box-shadow:0 16px 44px -12px rgba(0,0,0,.55);font-size:.9rem;line-height:1.4;cursor:pointer}
+.toast:empty{display:none}
 .modal-actions{display:flex;justify-content:flex-end;gap:.5rem;align-items:center;margin-top:.4rem}
 /* bottom Close for the details/preview modal; desktop uses the corner ×, mobile shows this */
 .view-close{display:none;justify-content:center;margin-top:.6rem}
