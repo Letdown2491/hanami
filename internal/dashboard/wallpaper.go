@@ -40,6 +40,14 @@ func (d *Dashboard) Wallpaper(w http.ResponseWriter, r *http.Request) {
 	if servedFromCache(w, r, cp, sha+".jpg") {
 		return
 	}
+	// Bound concurrent decodes (see Thumb): a full-resolution source bitmap is up
+	// to ~160 MB at the 40 MP cap, so cap how many run at once or a burst of large
+	// wallpaper requests could OOM the daemon. The output JPEG is small, so holding
+	// the slot through the cache-write + serve is cheap.
+	if !d.ingest.acquire(r.Context()) {
+		return
+	}
+	defer d.ingest.release()
 	data, err := blossom.FetchBlob(r.Context(), d.store, sess.Servers, sha, sess.Signer)
 	if err != nil {
 		http.Error(w, "not found", http.StatusNotFound)

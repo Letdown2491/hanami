@@ -425,18 +425,29 @@ func (d *Dashboard) liveShare(id string) (shares.Share, bool) {
 // private file) and serves it no-store. Shared by the single-file and per-
 // folder-file surfaces.
 func (d *Dashboard) serveShareBytes(w http.ResponseWriter, r *http.Request, servers []string, sha, key, iv, name string) {
+	// This path is reachable unauthenticated (a public share link), and it buffers
+	// the whole blob (up to 512 MiB) plus a decrypted copy. Gate the buffering
+	// fetch + decrypt through the ingest limiter so a burst of concurrent share
+	// fetches can't each hold a full blob in memory and OOM the daemon; release
+	// before the (possibly slow) client stream so a slow reader can't hold a slot.
+	if !d.ingest.acquire(r.Context()) {
+		return
+	}
 	data, err := blossom.FetchBlob(r.Context(), d.store, servers, sha)
 	if err != nil {
+		d.ingest.release()
 		http.Error(w, "file unavailable", http.StatusNotFound)
 		return
 	}
 	if key != "" {
 		data, err = privblob.DecryptB64(key, iv, data)
 		if err != nil {
+			d.ingest.release()
 			http.Error(w, "could not decrypt the file", http.StatusInternalServerError)
 			return
 		}
 	}
+	d.ingest.release()
 	w.Header().Set("cache-control", "private, no-store")
 	serveBlobSafely(w, r, name, bytes.NewReader(data))
 }

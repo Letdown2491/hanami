@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"syscall"
 	"time"
 )
@@ -100,4 +101,47 @@ func NewServerClient(timeout time.Duration, allowPrivate bool) *http.Client {
 		return client(timeout, isRoutableTarget)
 	}
 	return client(timeout, IsPublicIP)
+}
+
+// ScreenURL resolves rawurl's host and returns an error if any resolved address
+// violates the same policy the guarded HTTP clients enforce (allowPrivate true =
+// the relaxed self-hosted policy, false = public-only). It is a best-effort
+// PRE-dial guard for libraries that do NOT expose a dial-time Control hook, e.g.
+// go-nostr's websocket pool: unlike the guarded clients it cannot pin the checked
+// IP to the one actually dialed, so a hostname that rebinds between this check and
+// the dial can still slip through (a literal-IP target has no such window). Use it
+// as defense-in-depth for websocket relay URLs, not as a sole control. It fails
+// closed: an unparseable URL, a missing host, or an unresolvable name is rejected.
+func ScreenURL(rawurl string, allowPrivate bool) error {
+	u, err := url.Parse(rawurl)
+	if err != nil {
+		return fmt.Errorf("bad url: %w", err)
+	}
+	host := u.Hostname()
+	if host == "" {
+		return fmt.Errorf("url has no host")
+	}
+	allow := IsPublicIP
+	if allowPrivate {
+		allow = isRoutableTarget
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if !allow(ip) {
+			return fmt.Errorf("blocked non-routable host %s", host)
+		}
+		return nil
+	}
+	ips, err := net.LookupIP(host)
+	if err != nil {
+		return fmt.Errorf("resolve %s: %w", host, err)
+	}
+	if len(ips) == 0 {
+		return fmt.Errorf("no addresses for %s", host)
+	}
+	for _, ip := range ips {
+		if !allow(ip) {
+			return fmt.Errorf("blocked non-routable host %s (resolves to %s)", host, ip)
+		}
+	}
+	return nil
 }

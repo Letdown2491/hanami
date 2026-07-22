@@ -24,6 +24,7 @@ import (
 	"hanami/internal/config"
 	"hanami/internal/dashboard"
 	"hanami/internal/discovery"
+	"hanami/internal/netguard"
 	"hanami/internal/server"
 	"hanami/internal/session"
 )
@@ -70,6 +71,13 @@ func main() {
 	// (loopback/LAN/Tailscale reachable, for a self-hoster); a public instance sets
 	// restrict_servers_to_public to deny those ranges.
 	blossom.SetServerPolicy(!cfg.RestrictServersToPublic)
+	// go-nostr's websocket pool has no dial-time SSRF guard, so on a public instance
+	// screen user-declared (kind:10002) relay URLs the same public-only way. A
+	// self-hoster leaves this unset: local relays are legitimate and no per-lookup
+	// DNS cost is paid.
+	if cfg.RestrictServersToPublic {
+		discovery.SetRelayScreen(func(u string) bool { return netguard.ScreenURL(u, false) == nil })
+	}
 
 	store, err := blobstore.Open(cfg.DataDir)
 	if err != nil {

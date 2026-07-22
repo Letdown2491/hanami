@@ -112,8 +112,9 @@ type Dashboard struct {
 	store                *blobstore.Store
 	sessions             *session.Manager
 	pool                 *nostr.SimplePool
-	ingest               *ingestLimiter // caps concurrent in-flight blob ingestions (bounds memory)
-	nonces               *nonceStore    // single-use nonces for the sign-in + share-grant challenges (anti-replay)
+	ingest               *ingestLimiter   // caps concurrent in-flight blob ingestions (bounds memory)
+	nonces               *nonceStore      // single-use nonces for the sign-in + share-grant challenges (anti-replay)
+	connectThrottle      *connectThrottle // per-IP rate limit on /connect (bounds the bunker-relay dial as an SSRF/scan driver)
 	hydrate              Hydrator
 	driveTreeFn          func(pubkey string) (*drive.Tree, bool) // test seam: overrides loadDriveTree
 	signIn               *template.Template
@@ -213,6 +214,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		sessions:             sessions,
 		pool:                 pool,
 		nonces:               newNonceStore(),
+		connectThrottle:      newConnectThrottle(10, time.Minute),
 		ingest:               newIngestLimiter(cfg.MaxConcurrentUploads),
 		signIn:               template.Must(template.New("signin").Parse(signInHTML)),
 		library:              template.Must(template.New("library").Funcs(iconFuncs).Parse(libraryHTML + duraMeterDefine + sharesPaneDefine + signerBannerDefine)),
@@ -2143,6 +2145,16 @@ func (d *Dashboard) Connect(w http.ResponseWriter, r *http.Request) {
 	var tok string
 	switch {
 	case strings.HasPrefix(id, "bunker://") || strings.Contains(id, "@"):
+		// Rate-limit + validate before dialing: /connect opens a websocket to the
+		// URI's relay before membership is checked, so an unauthenticated caller
+		// could otherwise use it as a blind internal port-scan / SSRF driver.
+		if !d.connectThrottle.allow(d.clientIP(r), time.Now()) {
+			err = fmt.Errorf("too many sign-in attempts; wait a moment and try again")
+			break
+		}
+		if err = d.preflightBunker(id); err != nil {
+			break
+		}
 		clientSK := nostr.GeneratePrivateKey()
 		pool := nostr.NewSimplePool(context.Background())
 		tok, err = d.sessions.ConnectBunker(r.Context(), clientSK, id, pool)
@@ -2439,6 +2451,19 @@ func (d *Dashboard) blossomGuard(next http.Handler) http.Handler {
 				return
 			}
 			defer d.ingest.release()
+		}
+		// Raw blob reads (GET/HEAD /<sha>): khatru serves the stored content-type
+		// inline, so wrap the writer to force scriptable types to a download (stored
+		// XSS defense), and gate HEAD the same way GET is when public reads are off
+		// (khatru's HEAD handler ignores the RejectGet hook, leaking existence/size/
+		// type as an unauthenticated oracle otherwise).
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && isBlobPath(r.URL.Path) {
+			if r.Method == http.MethodHead && !d.cfg.AllowPublicReadsNow() && !d.wireMemberAuthed(r) {
+				h.Set("X-Reason", "authorization required")
+				http.Error(w, "authorization required", http.StatusUnauthorized)
+				return
+			}
+			w = &safeBlobWriter{ResponseWriter: w}
 		}
 		next.ServeHTTP(w, r)
 	})

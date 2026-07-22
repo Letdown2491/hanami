@@ -102,20 +102,33 @@ func serveBlobSafely(w http.ResponseWriter, r *http.Request, name string, rs io.
 // the download branch.
 func safeContentType(data []byte) (ctype string, attachment bool) {
 	sniffed := http.DetectContentType(data)
-	base := sniffed
+	if inlineSafeType(sniffed) {
+		return sniffed, false
+	}
+	return "application/octet-stream", true
+}
+
+// inlineSafeType reports whether a resolved content-type may be served inline,
+// i.e. an image/video/audio/pdf the browser can't be tricked into running as
+// script. SVG (can carry scripts) and any text/script/unknown type are not
+// inline-safe and must be forced to a download. safeContentType classifies
+// sniffed bytes through this; the raw Blossom wire serve classifies the type
+// khatru resolved (see safeBlobWriter).
+func inlineSafeType(ctype string) bool {
+	base := ctype
 	if i := strings.IndexByte(base, ';'); i >= 0 {
 		base = base[:i]
 	}
 	base = strings.ToLower(strings.TrimSpace(base))
 	switch {
 	case strings.HasPrefix(base, "image/") && base != "image/svg+xml":
-		return sniffed, false
+		return true
 	case strings.HasPrefix(base, "video/"), strings.HasPrefix(base, "audio/"):
-		return sniffed, false
+		return true
 	case base == "application/pdf":
-		return "application/pdf", false
+		return true
 	default:
-		return "application/octet-stream", true
+		return false
 	}
 }
 

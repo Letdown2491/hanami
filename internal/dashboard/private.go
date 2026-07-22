@@ -66,6 +66,14 @@ func findPrivateEntry(priv privatelist.PrivateList, sha string) *privatelist.Pri
 // entry's per-file AES-GCM key. The nsec is never involved.
 func (d *Dashboard) privatePlaintext(ctx context.Context, sess *session.Session, entry *privatelist.PrivateEntry) ([]byte, error) {
 	sources := dedupeServers(entry.Servers, sess.Servers)
+	// Gate the buffering fetch + decrypt (a whole blob, up to 512 MiB, plus its
+	// plaintext copy) through the ingest limiter, matching the write paths, so a
+	// burst of private-blob reads can't OOM the daemon. This returns before the
+	// caller serves, so the slot never spans the client stream.
+	if !d.ingest.acquire(ctx) {
+		return nil, context.Canceled
+	}
+	defer d.ingest.release()
 	ciphertext, err := blossom.FetchBlob(ctx, d.store, sources, entry.SHA256, sess.Signer)
 	if err != nil {
 		return nil, err

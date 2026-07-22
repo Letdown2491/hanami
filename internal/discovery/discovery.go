@@ -32,6 +32,35 @@ var BootstrapRelays = []string{
 	"wss://nos.lol",
 }
 
+// relayScreen, when set, filters user-declared (kind:10002) relay URLs before the
+// pool dials them. go-nostr's websocket pool has no dial-time SSRF guard (unlike
+// the guarded HTTP clients), so on a PUBLIC instance a member could list an
+// internal ws:// URL in their relay list and drive the daemon into probing the
+// host's own loopback/LAN. A public operator sets this (via SetRelayScreen) to a
+// netguard-backed public-only check; a self-hoster leaves it nil (local relays
+// are legitimate and no per-lookup DNS cost is paid). Bootstrap relays are
+// hardcoded and public, so they are never screened.
+var relayScreen func(url string) bool
+
+// SetRelayScreen installs a predicate that reports whether a user-declared relay
+// URL may be dialed. nil (the default) allows all. Set once at startup.
+func SetRelayScreen(ok func(url string) bool) { relayScreen = ok }
+
+// screenRelays drops any declared relay the screen rejects. A no-op when no
+// screen is installed (self-hosted default), so it adds no cost there.
+func screenRelays(relays []string) []string {
+	if relayScreen == nil {
+		return relays
+	}
+	out := relays[:0]
+	for _, r := range relays {
+		if relayScreen(r) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // Resolved is a user's discovered relays and Blossom servers.
 type Resolved struct {
 	Relays  []string
@@ -68,7 +97,7 @@ func ResolveServers(ctx context.Context, pool *nostr.SimplePool, pubkey string) 
 				declared = append(declared, t[1])
 			}
 		}
-		if declared = dedupe(declared); len(declared) > 0 {
+		if declared = screenRelays(dedupe(declared)); len(declared) > 0 {
 			relays = declared
 		}
 	}
@@ -118,7 +147,7 @@ func ResolveProfile(ctx context.Context, pool *nostr.SimplePool, pubkey string) 
 				declared = append(declared, t[1])
 			}
 		}
-		if declared = dedupe(declared); len(declared) > 0 {
+		if declared = screenRelays(dedupe(declared)); len(declared) > 0 {
 			relays = declared
 		}
 	}

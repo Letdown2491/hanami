@@ -1,7 +1,7 @@
 # hanami 0.9.0 security review (whole-codebase, self-review)
 
-Status: IN PROGRESS. Phases 1-2 DONE 2026-07-21 (9 findings, all fixed)
-(see Findings log); Phases 2-5 + completeness critic remain. The gating deliverable of 0.9.0 (see
+Status: IN PROGRESS. Phases 1-3 DONE 2026-07-21 (15 findings, all fixed)
+(see Findings log); Phases 4-5 + completeness critic remain. The gating deliverable of 0.9.0 (see
 `plan-0.9.0.md`). This doc is both the METHOD and the running COVERAGE RECORD: as the
 review runs, tick the matrix and log findings here, so gaps are visible and "we
 covered everything" is provable, not hoped.
@@ -76,15 +76,15 @@ concentrates. Coverage column: [ ] todo · [~] in progress · [x] done · N/A.
 
 | # | Surface | Key files | Dominant dims | Coverage |
 |---|---------|-----------|---------------|----------|
-| S1 | Public Blossom wire (GET/HEAD/upload/media/mirror/delete/list) | `blossomguard`, `mirror.go`, khatru wrap in `dashboard.Wrap` | D1 D5 D8 D4 | [ ] |
+| S1 | Public Blossom wire (GET/HEAD/upload/media/mirror/delete/list) | `blossomguard`, `mirror.go`, khatru wrap in `dashboard.Wrap` | D1 D5 D8 D4 | [x] |
 | S2 | Sessions / auth / CSRF / host-guard / sign-in | `session/`, `csrf.go`, `authed`, host-guard, `Connect`/NIP07/bunker | D1 D6 D7 | [x] |
 | S3 | Peer federation + drive-event vault | `peer_events.go`, `mirror.go` inbound, `replicate_peers.go`, `peers/`, `eventvault/` | D1 D2 D3 D8 D7 | [ ] |
 | S4 | Encrypted drive + app-data + DK | `drive.go`, `appdata_cache.go`, `appdata.go`, `vault.go`, DK lifecycle | D3 D2 D7 D8 | [x] |
 | S5 | Bloom Migration | `drive_migrate.go` | D5 D3 D2 D7 | [x] |
 | S6 | Share links (bearer + npub-gated) | `shares/`, `share.go`, `sharefolder.go`, `/s/<id>` | D1 D3 D7 D6 | [x] |
-| S7 | File / upload / resize / thumb / zip pipelines | ingest path, `imgresize.go`, `thumb.go`, folder-zip, `blossom` client | D5 D8 D4 | [ ] |
+| S7 | File / upload / resize / thumb / zip pipelines | ingest path, `imgresize.go`, `thumb.go`, folder-zip, `blossom` client | D5 D8 D4 | [x] |
 | S8 | Dashboard mutation handlers (`/app/*`) | delete, move, rename, adopt, pin, wallpaper, folder ops | D1 D2 D5 D6 | [x] |
-| S9 | Outbound / SSRF surface | `netguard`, `blossom` client, avatar/proxy, peer client, replication | D4 D7 | [ ] |
+| S9 | Outbound / SSRF surface | `netguard`, `blossom` client, avatar/proxy, peer client, replication | D4 D7 | [x] |
 | S10 | Templates / rendering | all `*_template.go`, `html/template` usage, any raw HTML / attrs | D6 D7 | [ ] |
 | S11 | Config / startup / defaults / secrets at rest | `config/`, instance key, data-dir stores (SQLite, session.json) | D9 D1 D7 | [ ] |
 | S12 | Dependencies | `go.mod`, `govulncheck` | D9 | [ ] |
@@ -107,7 +107,7 @@ deep trace across trust boundaries -> adversarial-verify each finding -> report 
   mutation gate, share-link auth. (Where the drive-only refactor changed the most.)
 - [x] **Phase 2 - Crypto & private data.** Surfaces S4, S5. Dominant D3 D2 D7.
   DK lifecycle, per-file AES-GCM, NIP-44-to-self, no plaintext egress, migration crypto.
-- [ ] **Phase 3 - Untrusted input & network.** Surfaces S1, S7, S9. Dominant D4 D5 D8.
+- [x] **Phase 3 - Untrusted input & network.** Surfaces S1, S7, S9. Dominant D4 D5 D8.
   Blossom wire authz + input validation, upload/thumb/zip/resize pipelines, SSRF on every
   outbound call, decompression / resource bombs.
 - [ ] **Phase 4 - Federation trust boundary.** Surface S3. Dominant D1 D2 D3 D8 D7.
@@ -138,6 +138,15 @@ Fill during the review. Each: ID · surface · dimension · actor · severity (P
 - **F8 · S5 · D5 · correctness · P2** · `drive_migrate.go` `drivePending`. Migration could be marked complete on a degraded `/list` (unfoldered public files absent from the plan). FIX: `drivePending` blocks (`errListUnavailable`) when `!listOK`, so `MigrateMark` can't complete. FIXED.
 - **F9 · S5 · D3 · defensive · P2** · `privatelist/envelope.go` `DecryptEnvelope`. Accepted an arbitrary GCM nonce size from the (owner-signed) envelope. FIX: pin to 12 bytes. FIXED.
 - **F5/F6 · S4 · D7 · A4 · P2 residual (documented, no code fix)** · Relays learn the drive node COUNT + per-node activity timeline (kind:30630, encrypted content + random d-tags) and that the npub runs a hanami drive (cleartext `hanami/drive-key` d-tag). Inherent to storing an encrypted index on public relays; content/names/keys never leak. ACCEPTED.
+
+### Phase 3 (untrusted input & network) — DONE 2026-07-21. Mapped by three parallel deep-trace passes (S1 wire, S7 pipelines, S9 outbound), each finding independently verified against the code. Verified sound: refcounted per-owner blob delete, sha/pubkey path-traversal validation, BUD-11 verb/resource scoping, the entire netguard HTTP surface (12 call sites, atomic post-resolution IP check + redirect re-validation + metadata IPs denied + correctly-scoped peer exemption), no zip-slip/zip-bomb (hanami only creates zips), the decompression-bomb header-check before every image decode, the EXIF stripper's bounds safety, and content-type neutralisation on the /view /download /share proxies. Six findings, all fixed:
+
+- **F10 · S1 · D6/D2 · A2->operator · P1** · `dashboard.go` `blossomGuard`, khatru `handleGetBlob`. Stored XSS: the raw wire `GET /<sha>` delegated to khatru, which serves the stored content-type INLINE (no Content-Disposition), so a member could upload a `text/html` blob referencing a sibling `text/javascript` blob and have it execute on the dashboard's own origin (appCSP is `script-src 'self'`, which allows a same-origin blob served with a JS MIME under nosniff) -> same-origin fetch to authed routes with the victim's cookie -> member->admin takeover. The dashboard's own proxies already defend this via serveBlobSafely; the wire path was the gap. FIX: `safeBlobWriter` wraps blob GET/HEAD in blossomGuard and forces any non-inline-safe type (reusing the `inlineSafeType` allowlist) to `application/octet-stream` + attachment. FIXED.
+- **F11 · S1 · D7 · A1 · P3** · khatru `handleHasBlob`. `HEAD /<sha>` calls no RejectGet hook, so it returned 200 + size + type even with public reads OFF, a metadata oracle the toggle is meant to close. FIX: `blossomGuard` gates HEAD on a blob path through `wireMemberAuthed` (a mirror of khatru's BUD-11 verification + hanami's membership gate) when public reads are off. FIXED.
+- **F12 · S7 · D8 · A2 (A1 on shares) · P2** · `thumb.go`, `wallpaper.go`, `avatar.go`, `share.go`, `private.go`. The image-decode and blob-buffering READ paths bypassed the `ingestLimiter` that bounds every write path, so a burst of distinct near-40 MP images (a flat PNG compresses to a few KB, defeating quota) each allocating ~160 MB RGBA, or many 512 MiB blob buffers, could OOM the daemon. FIX: gate Thumb/Wallpaper/Avatar decode and serveShareBytes/privatePlaintext buffering through `d.ingest` (release before the client stream on the large-serve paths, matching openBlobStream). FIXED.
+- **F13 · S9/S2 · D4 · A1 · P2** · `dashboard.go` `Connect`, go-nostr `SimplePool`. Pre-auth blind SSRF: go-nostr's pool has no dial-time guard, and `/connect` dialed the bunker URI's `?relay=` websocket BEFORE the membership check, so an unauthenticated `POST /connect` with `bunker://<hex>?relay=ws://127.0.0.1:PORT/` drove an outbound dial to any internal host:port (a blind port-scan oracle; CSRF doesn't help since a direct caller forges Origin). FIX: `preflightBunker` membership-gates the URI's declared pubkey and (on a public instance) screens each relay URL via `netguard.ScreenURL` before dialing; a per-IP `connectThrottle` bounds attempt rate. FIXED.
+- **F14 · S9 · D4 · A2 · P3** · `discovery.go`, go-nostr `SimplePool`. All Nostr `wss://` relay dials bypass netguard, so a member's own kind:10002 relay list could aim discovery at internal hosts (post-auth variant of F13). FIX: `discovery.SetRelayScreen`, installed only on a public instance (`restrict_servers_to_public`), filters user-declared relays through the public-only netguard policy before the pool dials them; self-host pays no cost and keeps local relays. FIXED.
+- **F15 · S9/S1 · D4 · A2 · P3 residual (by-design, documented)** · `/mirror` and member server URLs on the default self-hosted policy permit loopback/LAN (legitimate for a self-hoster's LAN/Tailscale Blossom servers). A public operator must set `restrict_servers_to_public` (which flips both to public-only), as the secure-by-default warnings already state. Also documented: `ScreenURL` is a resolve-time guard with a DNS-rebinding residual go-nostr's lack of a dial-time Control hook makes unavoidable without forking; the membership gate is the primary control on the pre-auth path. ACCEPTED.
 
 ## Sign-off criteria
 
