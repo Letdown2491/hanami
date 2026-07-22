@@ -61,6 +61,13 @@ func New(cfg *config.Config, store *blobstore.Store) (*khatru.Relay, *blossom.Bl
 			if store.OverQuota(auth.PubKey, "", int64(size), quota) {
 				return true, "storage quota exceeded", 413
 			}
+			// Aggregate peer-backup ceiling: across ALL authorized peers, so N peers
+			// can't each fill a per-peer quota and collectively exceed the operator's
+			// intended total. Members are bounded by their own quota, not this.
+			if !cfg.IsMember(auth.PubKey) &&
+				store.OverPeerBackupTotal(cfg.PeerPubkeys(), cfg.PeerBackupTotal, int64(size)) {
+				return true, "aggregate peer-backup storage is full", 413
+			}
 			return false, "", 0
 		})
 	bl.RejectDelete = append(bl.RejectDelete,

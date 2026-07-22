@@ -51,4 +51,19 @@ func TestAllOwnedOutside(t *testing.T) {
 	if len(s.AllOwnedOutside(nil)) != 3 {
 		t.Errorf("AllOwnedOutside(nil) should return all 3 blobs, got %d", len(s.AllOwnedOutside(nil)))
 	}
+
+	// PeerBackupUsage counts ONLY the peer-only blob (F17 aggregate cap): the
+	// member-owned and co-owned blobs cost the peer nothing.
+	if u := s.PeerBackupUsage([]string{peerKey}); u != int64(len(peerBlob)) {
+		t.Errorf("PeerBackupUsage = %d, want %d (only the peer-only blob's bytes)", u, len(peerBlob))
+	}
+	if !s.OverPeerBackupTotal([]string{peerKey}, 50, 0) {
+		t.Error("64 peer-only bytes must be over a 50-byte aggregate cap")
+	}
+	if s.OverPeerBackupTotal([]string{peerKey}, 200, 100) {
+		t.Error("64+100 must be under a 200-byte aggregate cap")
+	}
+	if s.OverPeerBackupTotal([]string{peerKey}, 0, 1_000_000) {
+		t.Error("cap 0 means no aggregate limit")
+	}
 }

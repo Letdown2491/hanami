@@ -240,6 +240,39 @@ func (s *Store) AllOwnedOutside(excluded []string) []StoredBlob {
 	return out
 }
 
+// PeerBackupUsage returns the total bytes of blobs owned SOLELY by the given peer
+// node keys (no member/owner owner) — the disk footprint that exists only because
+// of peer backups. It is the byte-sum complement of AllOwnedOutside(peerKeys):
+// a blob a member also owns costs nothing extra to a peer, so it is excluded.
+func (s *Store) PeerBackupUsage(peerKeys []string) int64 {
+	if len(peerKeys) == 0 {
+		return 0
+	}
+	ph := make([]string, len(peerKeys))
+	args := make([]any, len(peerKeys))
+	for i, pk := range peerKeys {
+		ph[i] = "?"
+		args[i] = pk
+	}
+	q := `SELECT coalesce(sum(b.size),0) FROM blobs b
+		WHERE NOT EXISTS (SELECT 1 FROM blob_owners o WHERE o.sha=b.sha AND o.pubkey NOT IN (` +
+		strings.Join(ph, ",") + `))`
+	var total int64
+	_ = s.db.QueryRow(q, args...).Scan(&total)
+	return total
+}
+
+// OverPeerBackupTotal reports whether adding addSize bytes of peer-only backup
+// would push the aggregate peer footprint past limit. limit <= 0 = no aggregate
+// cap. Enforced across ALL authorized peers, so N peers can't each fill a per-peer
+// quota and collectively blow past the operator's intended total.
+func (s *Store) OverPeerBackupTotal(peerKeys []string, limit, addSize int64) bool {
+	if limit <= 0 {
+		return false
+	}
+	return s.PeerBackupUsage(peerKeys)+addSize > limit
+}
+
 // Stats returns the blob count and total stored bytes.
 func (s *Store) Stats() (count int, totalBytes int64) {
 	_ = s.db.QueryRow(`SELECT count(*), coalesce(sum(size),0) FROM blobs`).Scan(&count, &totalBytes)

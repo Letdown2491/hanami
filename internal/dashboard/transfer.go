@@ -235,6 +235,12 @@ func (d *Dashboard) keepLocal(ctx context.Context, pubkey, sha, ext, ctype strin
 	if d.store.OverQuota(pubkey, sha, int64(len(body)), quota) {
 		return errQuotaExceeded
 	}
+	// Aggregate peer-backup ceiling for a peer storing NEW bytes (an existing blob
+	// is already counted, so re-mirroring it adds nothing). Matches the wire path.
+	if !d.cfg.IsMember(pubkey) && !d.store.Has(sha) &&
+		d.store.OverPeerBackupTotal(d.cfg.PeerPubkeys(), d.cfg.PeerBackupTotal, int64(len(body))) {
+		return errQuotaExceeded
+	}
 	// Put is the race-safe write-then-record (guards against a concurrent
 	// orphan-delete leaving a row with no bytes).
 	return d.store.Put(ctx, khatrublossom.BlobDescriptor{

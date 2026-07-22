@@ -41,11 +41,18 @@ redundancy_target = 3
 # them live in Settings -> Peers, which is where this instance's own node key is
 # shown (give it to a peer so that peer accepts your backups).
 
-# Global cap on how much an authorized peer may back up to THIS instance, in bytes
-# (0/unset = unlimited). A per-peer quota (below, or in Settings -> Peers) overrides
-# it. Peers are usually your own boxes, so unlimited is the default; set this if you
-# want a safety valve against a compromised/runaway peer filling your disk.
-# peer_quota = 10000000000          # 10 GB
+# PER-PEER default cap on how much EACH authorized peer may back up to THIS
+# instance, in bytes (0/unset = unlimited). A per-peer quota (below, or in Settings
+# -> Peers) overrides it. NOTE: this is per-peer, so the total footprint scales with
+# how many peers you authorize (N peers -> up to N x peer_quota); use
+# peer_backup_total for a hard ceiling on the sum. Peers are usually your own boxes,
+# so unlimited is the default; set this as a safety valve against a runaway peer.
+# peer_quota = 10000000000          # 10 GB per peer
+
+# AGGREGATE cap across ALL authorized peers' backups combined, in bytes (0/unset =
+# no aggregate limit). Bounds the total disk peer backups can ever consume,
+# regardless of peer count -- the answer to "how much of my disk can peers use?".
+# peer_backup_total = 50000000000   # 50 GB across all peers
 
 # [[peers]]
 # url   = "https://backup.example"  # where THIS instance backs up to (outbound). Optional.

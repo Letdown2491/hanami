@@ -72,3 +72,29 @@ func TestKeepLocalPeerQuota(t *testing.T) {
 		t.Errorf("a member with an unlimited quota should store: got %v", err)
 	}
 }
+
+// The aggregate peer-backup ceiling (F17, peer_backup_total) bounds a peer even
+// when its per-peer quota is unlimited, across distinct blobs.
+func TestKeepLocalAggregatePeerCap(t *testing.T) {
+	ownerPK, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
+	ownerNpub, _ := nip19.EncodePublicKey(ownerPK)
+	d, _ := ownerMemberDash(t, ownerNpub)
+
+	peerPK, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
+	peerNpub, _ := nip19.EncodePublicKey(peerPK)
+	if _, err := d.cfg.PeerStore().Add(peers.Peer{Npub: peerNpub, URL: "http://p.local"}); err != nil { // per-peer quota unlimited
+		t.Fatal(err)
+	}
+	d.cfg.PeerBackupTotal = 100 // aggregate ceiling across all peers
+
+	ctx := context.Background()
+	body1 := make([]byte, 60)
+	if err := d.keepLocal(ctx, peerPK, blossom.SHA256Hex(body1), "", "application/octet-stream", body1); err != nil {
+		t.Fatalf("first 60 bytes are under the 100-byte aggregate cap: got %v", err)
+	}
+	body2 := make([]byte, 60)
+	body2[0] = 1 // distinct content -> distinct sha, new bytes
+	if err := d.keepLocal(ctx, peerPK, blossom.SHA256Hex(body2), "", "application/octet-stream", body2); err != errQuotaExceeded {
+		t.Errorf("60+60 exceeds the 100-byte aggregate cap: got %v, want errQuotaExceeded", err)
+	}
+}

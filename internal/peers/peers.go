@@ -129,6 +129,25 @@ func (s *Store) List() []Peer {
 	return out
 }
 
+// Pubkeys returns the hex node keys of every authorized peer (those with a valid
+// npub), for aggregate peer-backup accounting.
+func (s *Store) Pubkeys() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.pinned)+len(s.ui))
+	for _, p := range s.pinned {
+		if p.hex != "" {
+			out = append(out, p.hex)
+		}
+	}
+	for _, p := range s.ui {
+		if p.hex != "" {
+			out = append(out, p.hex)
+		}
+	}
+	return out
+}
+
 // Add inserts or updates a UI peer (upsert by key). If the key already exists it
 // merges the provided name/npub (config-pinned peers are left untouched). Returns
 // the key, or "" if the input was empty/invalid.

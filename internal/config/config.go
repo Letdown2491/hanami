@@ -36,7 +36,8 @@ type Config struct {
 	MaxBlobSize             int64    `toml:"max_blob_size"`              // per-upload byte cap (also the per-upload memory ceiling: the server buffers the whole blob to hash it); 0 = default
 	MaxConcurrentUploads    int      `toml:"max_concurrent_uploads"`     // cap on simultaneous in-flight blob ingestions; peak memory is roughly this times max_blob_size, so tune down on small hosts; 0 = default
 	RestrictServersToPublic bool     `toml:"restrict_servers_to_public"` // public instances: reject member server URLs that point at loopback/LAN/CGNAT (SSRF hardening); false (default) suits a self-hosted LAN/Tailscale setup
-	PeerQuota               int64    `toml:"peer_quota"`                 // global default cap (bytes) on how much an authorized peer may back up here; 0 = unlimited. A per-peer quota overrides it.
+	PeerQuota               int64    `toml:"peer_quota"`                 // per-peer default cap (bytes) on how much EACH authorized peer may back up here; 0 = unlimited. A per-peer quota (in [[peers]]) overrides it. NOTE: this is per-peer, so the total footprint scales with the peer count; use peer_backup_total for an aggregate ceiling.
+	PeerBackupTotal         int64    `toml:"peer_backup_total"`          // aggregate cap (bytes) across ALL authorized peers' backups combined; 0 = no aggregate limit. Bounds the total disk peer backups can ever consume, regardless of how many peers are authorized.
 
 	Peers []peers.Peer `toml:"peers"` // federation peers ([[peers]]); config-seeded, out of kind:10063 — see internal/peers
 
@@ -139,23 +140,35 @@ func isLoopbackListen(addr string) bool {
 // proxy), and for any loopback bind (hanami auto-trusts a loopback proxy, so cookies and
 // X-Forwarded-Proto are handled correctly there). Advisory only; hanami still boots.
 func (c *Config) SecurityWarnings() []string {
-	if isLoopbackListen(c.ListenAddr) {
-		return nil
+	var warns []string
+	if !isLoopbackListen(c.ListenAddr) {
+		https := strings.HasPrefix(strings.ToLower(c.ServiceURL), "https://")
+		switch {
+		case !https:
+			warns = append(warns, fmt.Sprintf("listen_addr %q is a non-loopback interface and service_url is not https://: "+
+				"the dashboard is served over plaintext HTTP, so session cookies and NIP-46 signer tokens travel "+
+				"unencrypted. Terminate TLS with a reverse proxy, bind listen_addr to 127.0.0.1 and proxy to it, "+
+				"before exposing hanami to a network.", c.ListenAddr))
+		case len(c.TrustedProxies) == 0:
+			warns = append(warns, fmt.Sprintf("listen_addr %q is a non-loopback interface with an https service_url but no "+
+				"trusted_proxies: hanami only auto-trusts a loopback proxy, so a proxy on another host won't have its "+
+				"X-Forwarded-Proto honored and session cookies won't be marked Secure. Add your reverse proxy's address "+
+				"to trusted_proxies, or bind 127.0.0.1 and proxy to it.", c.ListenAddr))
+		}
 	}
-	https := strings.HasPrefix(strings.ToLower(c.ServiceURL), "https://")
-	switch {
-	case !https:
-		return []string{fmt.Sprintf("listen_addr %q is a non-loopback interface and service_url is not https://: "+
-			"the dashboard is served over plaintext HTTP, so session cookies and NIP-46 signer tokens travel "+
-			"unencrypted. Terminate TLS with a reverse proxy, bind listen_addr to 127.0.0.1 and proxy to it, "+
-			"before exposing hanami to a network.", c.ListenAddr)}
-	case len(c.TrustedProxies) == 0:
-		return []string{fmt.Sprintf("listen_addr %q is a non-loopback interface with an https service_url but no "+
-			"trusted_proxies: hanami only auto-trusts a loopback proxy, so a proxy on another host won't have its "+
-			"X-Forwarded-Proto honored and session cookies won't be marked Secure. Add your reverse proxy's address "+
-			"to trusted_proxies, or bind 127.0.0.1 and proxy to it.", c.ListenAddr)}
+	// An authorized peer that has neither a per-peer quota nor an aggregate ceiling
+	// can fill this host's disk. Warn only when a genuinely unbounded peer exists.
+	if c.PeerBackupTotal <= 0 && c.peerStore != nil {
+		for _, pk := range c.peerStore.Pubkeys() {
+			if c.PeerQuotaFor(pk) <= 0 {
+				warns = append(warns, "one or more authorized peers can back up here without any quota: neither "+
+					"peer_backup_total (an aggregate cap across all peers) nor a per-peer peer_quota is set, so an "+
+					"authorized peer could fill this host's disk. Set peer_backup_total and/or peer_quota.")
+				break
+			}
+		}
 	}
-	return nil
+	return warns
 }
 
 // loadInstanceKey loads, or on first run generates and persists, hanami's own
@@ -276,6 +289,15 @@ func (c *Config) PeerQuotaFor(pubkey string) int64 {
 		}
 	}
 	return c.PeerQuota
+}
+
+// PeerPubkeys returns the hex node keys of all authorized peers, for the
+// aggregate peer-backup cap (peer_backup_total).
+func (c *Config) PeerPubkeys() []string {
+	if c == nil || c.peerStore == nil {
+		return nil
+	}
+	return c.peerStore.Pubkeys()
 }
 
 // OwnerPubkey returns the owner's hex pubkey and whether one is configured.

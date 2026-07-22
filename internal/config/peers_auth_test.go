@@ -3,6 +3,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -10,6 +11,46 @@ import (
 
 	"hanami/internal/config"
 )
+
+// An authorized peer with no per-peer quota and no aggregate peer_backup_total
+// yields the unbounded-peer security warning; setting either clears it (F17).
+func TestSecurityWarningsUnboundedPeer(t *testing.T) {
+	dir := t.TempDir()
+	peerPK, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
+	peerNpub, _ := nip19.EncodePublicKey(peerPK)
+
+	load := func(extra string) *config.Config {
+		toml := "data_dir = \"" + dir + "\"\nservice_url = \"http://localhost:8787\"\n" + extra +
+			"\n[[peers]]\nnpub = \"" + peerNpub + "\"\n"
+		path := filepath.Join(dir, "config.toml")
+		if err := os.WriteFile(path, []byte(toml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := config.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	hasPeerWarn := func(cfg *config.Config) bool {
+		for _, w := range cfg.SecurityWarnings() {
+			if strings.Contains(w, "authorized peers can back up here without any quota") {
+				return true
+			}
+		}
+		return false
+	}
+
+	if !hasPeerWarn(load("")) {
+		t.Error("an authorized peer with no quota and no aggregate cap must warn")
+	}
+	if hasPeerWarn(load("peer_backup_total = 1000000000")) {
+		t.Error("an aggregate peer_backup_total must clear the warning")
+	}
+	if hasPeerWarn(load("peer_quota = 1000000000")) {
+		t.Error("a per-peer peer_quota must clear the warning")
+	}
+}
 
 // A [[peers]] npub authorizes that node key for inbound backups WITHOUT making it
 // a member — the exact distinction the Blossom upload gate (IsMember ||
