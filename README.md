@@ -116,13 +116,30 @@ Open <http://127.0.0.1:8787> and sign in with your NIP-07 browser extension or a
 
 ## Docker
 
+Pull the pre-built image (published to GitHub Container Registry on every release,
+multi-arch linux/amd64 + linux/arm64):
+
+```sh
+cp config.docker.toml.example config.toml   # add your owner_npub; keep data_dir = "/data"
+docker run -d --name hanami \
+  -p 127.0.0.1:8787:8787 \
+  -v hanami-data:/data \
+  -v "$PWD/config.toml:/etc/hanami/config.toml:ro" \
+  ghcr.io/letdown2491/hanami:latest         # or pin a version, e.g. :0.9.6
+```
+
+Open <http://127.0.0.1:8787>. The image runs as a non-root user and stores blobs +
+the index in the `hanami-data` volume.
+
+Or build from source with Compose (handy for local hacking):
+
 ```sh
 cp config.docker.toml.example config.docker.toml   # add your npub
 docker compose up -d --build                       # → http://127.0.0.1:8787
 ```
 
-Binds to loopback by default. Set `HANAMI_BIND` (e.g. a Tailscale IP) in a
-`.env`, or put it behind a TLS reverse proxy, for a public instance.
+Both bind to loopback by default. Publish it wider (a LAN or Tailscale IP) only
+behind a TLS reverse proxy — see [`DEPLOY.md`](DEPLOY.md).
 
 ## Config (`config.toml`)
 

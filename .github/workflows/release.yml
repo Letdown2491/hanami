@@ -1,9 +1,10 @@
 name: Release
 
 # Tag a release: bump appVersion in internal/dashboard/version.go, commit, then
-# `git tag vX.Y.Z && git push --tags`. This builds static linux/amd64 + linux/arm64
-# binaries (packaged with the config template + deploy files), attaches them to the
-# GitHub Release, and pushes a multi-arch image to ghcr.io.
+# `git tag vX.Y.Z && git push --tags`. This builds static linux/darwin (amd64+arm64)
+# and windows/amd64 binaries (packaged with the config template + deploy files),
+# attaches them plus a SHA256SUMS file to the GitHub Release, and pushes a multi-arch
+# linux image to ghcr.io.
 on:
   push:
     tags: ["v*"]
@@ -17,7 +18,12 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        goarch: [amd64, arm64]
+        include:
+          - { goos: linux, goarch: amd64 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: darwin, goarch: amd64 }
+          - { goos: darwin, goarch: arm64 }
+          - { goos: windows, goarch: amd64 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -33,24 +39,49 @@ jobs:
             echo "Bump appVersion to $tag, commit, and re-tag."
             exit 1
           fi
-      - name: Build static binary
+      - name: Build + package
         env:
           CGO_ENABLED: "0"
-          GOOS: linux
+          GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
-        run: go build -trimpath -ldflags="-s -w" -o hanami ./cmd/hanami
-      - name: Package
         run: |
-          d="hanami-${GITHUB_REF_NAME}-linux-${{ matrix.goarch }}"
-          mkdir -p "$d/deploy"
-          cp hanami config.example.toml DEPLOY.md README.md LICENSE "$d/"
-          cp deploy/hanami.service deploy/Caddyfile.example deploy/PUBLIC-DEPLOYMENT.md "$d/deploy/"
-          tar -czf "$d.tar.gz" "$d"
+          bin=hanami
+          [ "${{ matrix.goos }}" = "windows" ] && bin=hanami.exe
+          go build -trimpath -ldflags="-s -w" -o "$bin" ./cmd/hanami
+          d="hanami-${GITHUB_REF_NAME}-${{ matrix.goos }}-${{ matrix.goarch }}"
+          mkdir -p "$d"
+          cp "$bin" config.example.toml DEPLOY.md README.md LICENSE "$d/"
+          # systemd/Caddy deploy helpers are linux-only
+          if [ "${{ matrix.goos }}" = "linux" ]; then
+            mkdir -p "$d/deploy"
+            cp deploy/hanami.service deploy/Caddyfile.example deploy/PUBLIC-DEPLOYMENT.md "$d/deploy/"
+          fi
+          if [ "${{ matrix.goos }}" = "windows" ]; then
+            zip -r "$d.zip" "$d"; echo "asset=$d.zip" >> "$GITHUB_ENV"
+          else
+            tar -czf "$d.tar.gz" "$d"; echo "asset=$d.tar.gz" >> "$GITHUB_ENV"
+          fi
       - name: Attach to release
         uses: softprops/action-gh-release@v2
         with:
-          files: hanami-${{ github.ref_name }}-linux-${{ matrix.goarch }}.tar.gz
+          files: ${{ env.asset }}
           generate_release_notes: true
+
+  checksums:
+    needs: binaries
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checksum the release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir dist && cd dist
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern "hanami-*" --dir .
+          sha256sum * > ../SHA256SUMS
+      - name: Upload SHA256SUMS
+        uses: softprops/action-gh-release@v2
+        with:
+          files: SHA256SUMS
 
   docker:
     runs-on: ubuntu-latest

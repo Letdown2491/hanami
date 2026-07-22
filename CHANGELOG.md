@@ -6,6 +6,25 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-07-22
+
+A release-engineering and documentation pass over the 0.9.5 base, the last polish
+before the 1.0.0 stability contract. No behavior changes.
+
+### Added
+- **macOS and Windows binaries.** Releases now ship `darwin/amd64`, `darwin/arm64`,
+  and `windows/amd64` alongside the two Linux builds (all pure-Go, statically linked),
+  plus a `SHA256SUMS` file to verify downloads.
+
+### Changed
+- **Docker docs.** The README now leads with `docker pull ghcr.io/letdown2491/hanami`
+  (the pre-built multi-arch image published on every release) as the quick path, with
+  a `docker run` example, and keeps build-from-source Compose as an alternative.
+- The config format was audited for the upcoming 1.0.0 freeze and confirmed complete
+  and stable, no field changes.
+- The published security-review document now elides step-by-step exploit reproduction
+  while keeping the method and findings.
+
 ## [0.9.5] - 2026-07-22
 
 A whole-product UX review pass (heuristic + hands-on, mobile first-class), polishing
@@ -599,6 +618,7 @@ desktop window shrunk down.
   official reference vectors, and private-blob / envelope decryption verified
   against WebCrypto golden vectors, so on-wire formats stay byte-compatible.
 
+[0.9.6]: https://github.com/Letdown2491/hanami/releases/tag/v0.9.6
 [0.9.5]: https://github.com/Letdown2491/hanami/releases/tag/v0.9.5
 [0.9.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.9.0
 [0.8.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.8.0
