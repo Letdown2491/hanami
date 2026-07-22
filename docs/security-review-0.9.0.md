@@ -1,7 +1,7 @@
 # hanami 0.9.0 security review (whole-codebase, self-review)
 
-Status: IN PROGRESS. Phases 1-4 DONE 2026-07-21 (21 findings fixed + residuals)
-(see Findings log); Phase 5 + completeness critic remain. The gating deliverable of 0.9.0 (see
+Status: IN PROGRESS. Phases 1-5 DONE 2026-07-21 (24 findings fixed + residuals)
+(see Findings log); only the cross-cutting completeness critic remains. The gating deliverable of 0.9.0 (see
 `plan-0.9.0.md`). This doc is both the METHOD and the running COVERAGE RECORD: as the
 review runs, tick the matrix and log findings here, so gaps are visible and "we
 covered everything" is provable, not hoped.
@@ -85,9 +85,9 @@ concentrates. Coverage column: [ ] todo · [~] in progress · [x] done · N/A.
 | S7 | File / upload / resize / thumb / zip pipelines | ingest path, `imgresize.go`, `thumb.go`, folder-zip, `blossom` client | D5 D8 D4 | [x] |
 | S8 | Dashboard mutation handlers (`/app/*`) | delete, move, rename, adopt, pin, wallpaper, folder ops | D1 D2 D5 D6 | [x] |
 | S9 | Outbound / SSRF surface | `netguard`, `blossom` client, avatar/proxy, peer client, replication | D4 D7 | [x] |
-| S10 | Templates / rendering | all `*_template.go`, `html/template` usage, any raw HTML / attrs | D6 D7 | [ ] |
-| S11 | Config / startup / defaults / secrets at rest | `config/`, instance key, data-dir stores (SQLite, session.json) | D9 D1 D7 | [ ] |
-| S12 | Dependencies | `go.mod`, `govulncheck` | D9 | [ ] |
+| S10 | Templates / rendering | all `*_template.go`, `html/template` usage, any raw HTML / attrs | D6 D7 | [x] |
+| S11 | Config / startup / defaults / secrets at rest | `config/`, instance key, data-dir stores (SQLite, session.json) | D9 D1 D7 | [x] |
+| S12 | Dependencies | `go.mod`, `govulncheck` | D9 | [x] |
 
 (During Map, expand each row into its concrete routes/inputs; add rows if the map
 surfaces a surface not listed. Adding a row is expected, not a failure.)
@@ -112,7 +112,7 @@ deep trace across trust boundaries -> adversarial-verify each finding -> report 
   outbound call, decompression / resource bombs.
 - [x] **Phase 4 - Federation trust boundary.** Surface S3. Dominant D1 D2 D3 D8 D7.
   A malicious authorized peer (A3): peer auth, inbound event vault, quotas, rollback.
-- [ ] **Phase 5 - Web / config / deps.** Surfaces S10, S11, S12. Dominant D6 D7 D9.
+- [x] **Phase 5 - Web / config / deps.** Surfaces S10, S11, S12. Dominant D6 D7 D9.
   Template XSS / attribute injection, secrets at rest, secure defaults. (S12 govulncheck
   and S11 secure-by-default startup warnings already done 2026-07-21; lightest phase.)
 - [ ] **Completeness critic.** Final pass across all findings: which surface x dimension x
@@ -157,6 +157,13 @@ Fill during the review. Each: ID · surface · dimension · actor · severity (P
 - **F18 · S3 · D8/D2 · A3 · P3** · `replicate_peers.go`, `blobstore/index.go`. The outbound replication set was `store.All()`, so a blob whose only owner is a backup peer's node key was re-replicated outward to every OTHER peer (bandwidth amplification + misattribution under this instance's key). FIX: new `store.AllOwnedOutside(peerKeys)` returns only blobs with a non-peer (member/owner) owner; the loop passes the authorized peers' node keys. Test `TestAllOwnedOutside`. FIXED.
 - **F17 · S3 · D8 · A3 · P2** · `config.go`, `blobstore/index.go`, `server.go` `RejectUpload`, `transfer.go` `keepLocal`. `peer_quota` was only a PER-PEER cap (N peers -> up to N×cap) with a 0=unlimited default, so there was no answer to "how much disk can peers collectively use?" FIX (approach D — aggregate ceiling + docs/warning): new `peer_backup_total` aggregate cap enforced at BOTH ingest points via `store.OverPeerBackupTotal(peerKeys, limit, addSize)`, which sums bytes of blobs owned SOLELY by peer node keys (`PeerBackupUsage`, the byte-complement of `AllOwnedOutside`); the misleading `peer_quota` comment fixed to say per-peer + config.example.toml documents both; and a `SecurityWarnings` entry fires at boot when an authorized peer has neither a per-peer quota nor an aggregate cap. Tests: `TestKeepLocalAggregatePeerCap`, `TestAllOwnedOutside` (PeerBackupUsage/OverPeerBackupTotal), `TestSecurityWarningsUnboundedPeer`. FIXED.
 - **F19/N1/rollback · S3 · residuals (documented, no code fix)** · F19 (P3): a bounded quota TOCTOU (up to ~one ingest-cap-wide burst past quota) shared with the member path; MaxOpenConns=1 already serializes DB ops. N1 (P3): the sha-keyed `blobs` metadata row lets a co-owner flip another's MIME/timestamp (identical bytes; not peer-specific; scriptable types already neutralised by the Phase-3 `safeBlobWriter`). Fresh-disk peer rollback (a sole hostile peer withholding a tombstone on an empty vault) is defeated by any one honest peer + relay reconciliation and is documented at `eventvault.go`. ACCEPTED.
+
+### Phase 5 (web / config / deps) — DONE 2026-07-21. Mapped by two parallel deep-trace passes (S10 templates, S11 secrets/config) + a govulncheck run (S12). S10 and S12 CLEAN (no findings). S10 verified SOUND: every page uses `html/template` auto-escaping (zero `text/template`); the only auto-escape bypass (`template.HTML`) is constant SVG icons; no `template.URL/JS/HTMLAttr/CSS` is ever built from user data; the markdown reader disables raw-HTML passthrough, scheme-filters hrefs, and is double-contained (own `default-src 'none'` CSP + sandboxed `<iframe>`); every attacker-controlled string (names, npubs, server URLs, profile fields, error text) lands in an auto-escaped context. S12: `govulncheck ./...` = 0 vulnerabilities in called code (28 advisories exist in required modules but none on a reachable path); deps current (x/image already on patched 0.43). S11 mostly sound (instance_key/session.json/shares.db/peers.json all 0600, DK only ciphertext at rest, no secrets in logs, pprof on a separate loopback mux). 3 findings, all local-access / low severity, all fixed:
+
+- **F23 · S11 · D7 · A7-local · P2** · `cmd/hanami/main.go`. The `net/http/pprof` server on `127.0.0.1:6060` was started UNCONDITIONALLY; a co-tenant local process could pull `/debug/pprof/heap` and read in-memory secrets (NIP-46 client key, plaintext drive key, session PassKey, bunker RPC plaintext). FIX: gated behind a `-pprof` flag (default OFF) with a warning log when enabled. FIXED.
+- **F24 · S11 · D7 · A7-local · P3** · `config.go`. `members.db`/`eventvault.db`/blob-index were opened without the `os.Chmod(0600)` `shares.db` has, and `DataDir` itself was only `MkdirAll(0700)` (a no-op on a pre-existing loose dir), so on a loosely-permissioned volume mount the stores (member whitelist, blob->owner map, encrypted drive index) were world-readable. FIX: `Load` now `MkdirAll(DataDir,0700)` + `Chmod(DataDir,0700)` before opening any store, protecting every file under it incl. sqlite -wal/-shm. Test `TestLoadHardensDataDir`. FIXED.
+- **F25 · S11 · D7 · A7-log · P3** · `signer/bunker.go` `RestoreBunker`. Wrapped the raw `url.Parse` error (`%w`), whose `Error()` embeds the full `bunker://...?secret=<connect-secret>`, so a persisted-URL parse failure logged the secret. FIX: return a static "invalid persisted bunker url" message. Test `TestRestoreBunkerDoesNotLeakURL`. FIXED.
+- **AllowPublicReads default=true · S11 · residual (by-design)** · Public GET of content-addressed blobs by unguessable sha256 is the intended Blossom model (private files are encrypted regardless). Worth at most a doc line; no exposure beyond design intent. ACCEPTED.
 
 ## Sign-off criteria
 

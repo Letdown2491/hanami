@@ -51,6 +51,7 @@ func healthProbe(listenAddr string) int {
 func main() {
 	configPath := flag.String("config", "config.toml", "path to the config file")
 	health := flag.Bool("health", false, "probe the HTTP port and exit 0/1 (container healthcheck)")
+	pprofDebug := flag.Bool("pprof", false, "expose the net/http/pprof debug server on 127.0.0.1:6060 (heap/goroutine dumps can contain in-memory secrets; never enable on a shared/multi-tenant host)")
 	flag.Parse()
 
 	cfg, err := config.Load(*configPath)
@@ -142,10 +143,15 @@ func main() {
 		log.Printf("peer-backup: replicating local blobs to %d peer(s) as %s", n, cfg.InstanceNpub())
 	}
 
-	// Localhost-only debug server for goroutine/heap dumps (curl 127.0.0.1:6060/
-	// debug/pprof/goroutine?debug=2). Bound to loopback and NOT on the app mux, so
-	// it is never reachable through Caddy. Temporary diagnostic aid.
-	go func() { log.Println("pprof debug:", http.ListenAndServe("127.0.0.1:6060", nil)) }()
+	// Opt-in debug server for goroutine/heap dumps (curl 127.0.0.1:6060/debug/pprof/
+	// goroutine?debug=2). Off by default: even bound to loopback, a heap/goroutine dump
+	// can expose in-memory secrets (NIP-46 client key, the plaintext drive key, a
+	// session passphrase key, bunker RPC plaintext) to any co-tenant local process, so
+	// only start it when explicitly requested with -pprof.
+	if *pprofDebug {
+		log.Println("pprof debug server ENABLED on 127.0.0.1:6060 (do not use on a shared host)")
+		go func() { log.Println("pprof debug:", http.ListenAndServe("127.0.0.1:6060", nil)) }()
+	}
 
 	log.Printf("hanami → http://%s  (dashboard + blossom · members: %d, public reads: %v)",
 		cfg.ListenAddr, cfg.MemberCount(), cfg.AllowPublicReads)

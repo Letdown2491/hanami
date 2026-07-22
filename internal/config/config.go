@@ -86,6 +86,17 @@ func Load(path string) (*Config, error) {
 		cfg.ScrubIntervalMin = 0 // explicit opt-out
 	}
 
+	// Harden the data dir before opening any store under it: it holds the node key,
+	// the session store, and the SQLite databases (members/eventvault/blob index)
+	// plus their -wal/-shm sidecars. MkdirAll only sets the mode on dirs it creates,
+	// so chmod an already-existing (possibly loosely-permissioned volume-mounted) dir
+	// down to 0700 too, so no other local user can read the stores regardless of each
+	// file's own mode.
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("config: data dir: %w", err)
+	}
+	_ = os.Chmod(cfg.DataDir, 0o700)
+
 	// The whitelist is mutable + persisted; config seeds it on first run. Opening
 	// also validates the configured owner_npub and members npubs.
 	mstore, err := members.Open(filepath.Join(cfg.DataDir, "members.db"), cfg.OwnerNpub, cfg.Members)

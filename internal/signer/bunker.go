@@ -48,7 +48,9 @@ func ConnectBunker(ctx context.Context, clientSecretHex, bunkerURL string, pool 
 func RestoreBunker(subCtx, connectCtx context.Context, clientSecretHex, bunkerURL string, pool *nostr.SimplePool) (*BunkerSigner, error) {
 	parsed, err := url.Parse(bunkerURL)
 	if err != nil {
-		return nil, fmt.Errorf("invalid bunker url: %w", err)
+		// Don't wrap the raw URL: a url.Error embeds it, and a bunker:// URI can carry
+		// a connect `secret=`, which would then land in the server log verbatim.
+		return nil, fmt.Errorf("invalid persisted bunker url")
 	}
 	target := parsed.Host
 	if !nostr.IsValidPublicKey(target) {
