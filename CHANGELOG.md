@@ -6,8 +6,34 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
-0.9.0 in progress: hanami's first public release, focused on hardening, distribution,
-and readiness rather than new features. See docs/plan-0.9.0.md.
+0.9.5 in progress: a whole-product UX review pass (mobile first-class), polishing the
+hardened 0.9.0 base. See docs/ux-review-0.9.5.md.
+
+## [0.9.0] - 2026-07-21
+
+hanami's first publicly available release: made for other people to self-host and
+expose to the internet. This arc is about hardening, distribution, and readiness
+rather than new features. Its headline is a whole-codebase security review; alongside
+it, the encrypted drive becomes the default storage model and the project gains the
+CI, secure-by-default warnings, community docs, and release tooling a public project
+needs. The full security methodology and findings log live in
+`docs/security-review-0.9.0.md`.
+
+### Added
+- **Distribution.** A release workflow builds multi-arch static binaries and a
+  `ghcr.io` container image on a `vX.Y.Z` tag (guarded so the tag must match the
+  built-in version), and `DEPLOY.md` documents a from-scratch reverse-proxied deploy.
+- **Community + security process.** `SECURITY.md` (private vulnerability reporting),
+  `CONTRIBUTING.md`, and GitHub issue templates.
+- **Secure-by-default startup warnings.** hanami warns at boot about risky
+  configurations: serving plaintext HTTP on a non-loopback interface, an HTTPS
+  deployment whose reverse proxy is not in `trusted_proxies`, and authorized backup
+  peers left without any storage quota.
+- **`peer_backup_total`** config: an aggregate cap (bytes) across all authorized
+  peers' backups combined, so the total disk peer backups can consume is bounded
+  regardless of how many peers you authorize (`peer_quota` remains the per-peer cap).
+- **`-pprof`** flag: the diagnostic pprof server is now opt-in (off by default),
+  since a heap/goroutine dump can expose in-memory secrets to a co-tenant local user.
 
 ### Changed
 - **The encrypted drive is now the default.** The `drive_enabled` config flag and the
@@ -16,6 +42,40 @@ and readiness rather than new features. See docs/plan-0.9.0.md.
   instance with a pre-drive (Bloom-format) library stays on the legacy view until you
   run the one-time, non-destructive Bloom import, which now surfaces only when there
   is legacy data to bring in.
+- **Continuous integration** now enforces `gofmt`, `go vet`, `staticcheck`,
+  `govulncheck`, and the race detector on every change.
+
+### Security
+A whole-codebase security review (5 risk-clustered phases plus a cross-cutting
+completeness critic) covered the entire attack surface: the public Blossom wire,
+sessions/auth, the encrypted drive and its crypto, peer federation, the file
+pipelines, outbound/SSRF, templates, and secrets at rest. 26 findings were fixed
+before release (no operator was ever exposed, since this is the first public build).
+The operator- and user-relevant hardening:
+- **Blob serving cannot execute as script.** The raw Blossom wire `GET`/`HEAD` now
+  forces any non-media content-type to a download (matching the dashboard's proxy
+  paths), closing a stored-XSS vector where a member could upload HTML/JS served on
+  the dashboard's own origin.
+- **SSRF hardening.** Nostr relay URLs (bunker sign-in and discovery) are screened,
+  and `/connect` is membership-gated and rate-limited before it dials, so an
+  unauthenticated request can't drive the server into probing internal hosts. A
+  public instance (`restrict_servers_to_public`) screens member-supplied relay and
+  server URLs to public addresses only.
+- **Drive + private-file integrity.** The drive key can no longer be forked by a
+  read from unreachable relays; a private file that can't be decrypted blocks the
+  Bloom import rather than being silently dropped; the private-list envelope pins a
+  standard nonce size.
+- **Federation limits.** `/mirror` now honors the peer quota, peer backups are
+  size- and aggregate-capped, the drive-event backup endpoint is peer-only, and a
+  peer's blobs are no longer re-replicated outward to other peers.
+- **Resource bounds.** Image thumbnail/preview decoding and blob buffering are
+  concurrency-limited (a burst of large images can't exhaust memory); the sign-in
+  nonce and session stores are capped against floods.
+- **Secrets at rest.** The data directory is tightened to `0700` on startup so its
+  SQLite stores aren't world-readable on a loosely-permissioned volume, and a
+  persisted bunker URL (which can carry a connect secret) is never written to the log.
+- **Dependencies.** `govulncheck` reports no vulnerabilities in reachable code; an
+  earlier update to `golang.org/x/image` cleared two WEBP-decoder advisories.
 
 ### Fixed
 - **Signer connection banner.** When your Nostr signer (a NIP-07 browser extension)
@@ -23,6 +83,9 @@ and readiness rather than new features. See docs/plan-0.9.0.md.
   shows a "Connecting to your Nostr signer" banner and unlocks your drive
   automatically once it is ready, instead of silently falling back to a passphrase /
   legacy view that read as data loss.
+- **Drive durability on upgrade.** A pre-`source` durability vault no longer fails
+  open into a silent in-memory fallback (which lost durability on a version upgrade);
+  it migrates the table and reports loudly if the on-disk vault can't be used.
 
 ## [0.8.0] - 2026-07-20
 
@@ -500,5 +563,7 @@ desktop window shrunk down.
   official reference vectors, and private-blob / envelope decryption verified
   against WebCrypto golden vectors, so on-wire formats stay byte-compatible.
 
+[0.9.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.9.0
+[0.8.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.8.0
 [0.2.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.1.0

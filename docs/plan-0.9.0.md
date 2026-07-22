@@ -1,7 +1,11 @@
 # hanami 0.9.0: First public release (feature-freeze + hardening)
 
-Status: planned, not started. Comes AFTER 0.8.0 (shipped + tagged + deployed
-2026-07-20). Decided 2026-07-19, refreshed 2026-07-21.
+Status: SHIPPING as 0.9.0, 2026-07-21. The drive-only refactor, all hardening +
+distribution work, and the whole-codebase security review (5 phases + completeness
+critic, 26 findings fixed, see `security-review-0.9.0.md`) are DONE and deployed to
+prod. Decided 2026-07-21 to CUT the UX-review track from 0.9.0 and ship the
+security-hardened base now; the UX review moves to **0.9.5** (see `ux-review-0.9.5.md`).
+Comes AFTER 0.8.0 (shipped + tagged + deployed 2026-07-20). Decided 2026-07-19.
 
 0.9.0 is hanami's first publicly available release, made for other people to
 self-host and expose to the internet. **Feature-freeze after 0.8.0**; 0.9.0 is

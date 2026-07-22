@@ -1,8 +1,10 @@
-# hanami 0.9.0 UX review (whole-product, heuristic + hands-on)
+# hanami 0.9.5 UX review (whole-product, heuristic + hands-on)
 
-Status: planned, not started (2026-07-21). A 0.9.0 readiness track, run in PARALLEL
-to `security-review-0.9.0.md` but kept separate (different mindset: empathetic "where
-does a real user get stuck," not adversarial). Plan + running COVERAGE RECORD.
+Status: planned, not started (2026-07-21). Originally scoped for 0.9.0; on 2026-07-21
+the UX track was CUT from 0.9.0 so the security-hardened base could ship, and moved to
+**0.9.5** as its own release. The companion `security-review-0.9.0.md` (a different,
+adversarial mindset) is DONE and shipped in 0.9.0; this is the empathetic "where does a
+real user get stuck" pass. Plan + running COVERAGE RECORD.
 
 ## Goal
 
