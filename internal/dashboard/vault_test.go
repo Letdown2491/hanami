@@ -16,9 +16,23 @@ import (
 	"hanami/internal/blossom"
 	"hanami/internal/drive"
 	"hanami/internal/eventvault"
+	"hanami/internal/peers"
 	"hanami/internal/session"
 	"hanami/internal/signer"
 )
+
+// authorizePeer registers pubkey (as an npub) as an authorized federation peer of
+// d, so its node key passes the /peer/events gate (peer-only, not members).
+func authorizePeer(t *testing.T, d *Dashboard, pubkeyHex string) {
+	t.Helper()
+	npub, err := nip19.EncodePublicKey(pubkeyHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.cfg.PeerStore().Add(peers.Peer{Npub: npub, URL: "http://peer.local"}); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // When relays have lost an app-data record, the read is healed from the durable
 // vault, so a relay outage or prune can't blank the drive key / drive index.
@@ -102,6 +116,33 @@ func TestMonotonicStamp(t *testing.T) {
 	}
 }
 
+// The drive-event backup endpoint is peer-only: a whitelisted MEMBER who is not an
+// authorized peer is rejected, so a member can't fill vault rows via /peer/events.
+func TestPeerEventsRejectsPlainMember(t *testing.T) {
+	ownerPK, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
+	ownerNpub, _ := nip19.EncodePublicKey(ownerPK)
+	memberSK := nostr.GeneratePrivateKey()
+	memberPK, _ := nostr.GetPublicKey(memberSK)
+	memberNpub, _ := nip19.EncodePublicKey(memberPK)
+	d, _ := ownerMemberDash(t, ownerNpub, memberNpub) // memberPK is a member, NOT a peer
+	memberSgn, _ := signer.NewLocal(memberSK)
+
+	if !d.cfg.IsMember(memberPK) {
+		t.Fatal("precondition: memberPK should be a member")
+	}
+	hdr, err := blossom.AuthHeader(context.Background(), memberSgn, "list", "http://local", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/peer/events?owner="+ownerPK, nil)
+	req.Header.Set("Authorization", hdr)
+	rec := httptest.NewRecorder()
+	d.PeerEvents(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("a plain member = %d, want 403 (endpoint is peer-only)", rec.Code)
+	}
+}
+
 // The peer-event HTTP client (pushEventsToPeer / peerEvents) round-trips against the
 // real handler, and reports a dead peer as unreachable so a restore doesn't latch on a
 // transient outage. Uses one dashboard as the peer (the owner is a member, so auth
@@ -111,6 +152,7 @@ func TestPeerEventsClientRoundTrip(t *testing.T) {
 	ownerPK, _ := nostr.GetPublicKey(ownerSK)
 	ownerNpub, _ := nip19.EncodePublicKey(ownerPK)
 	d, _ := ownerMemberDash(t, ownerNpub)
+	authorizePeer(t, d, ownerPK) // the backup endpoint is peer-authed, not member-authed
 	ownerSgn, _ := signer.NewLocal(ownerSK)
 	srv := httptest.NewServer(http.HandlerFunc(d.PeerEvents))
 	defer srv.Close()
@@ -144,7 +186,8 @@ func TestPeerEventsRoundTrip(t *testing.T) {
 	ownerSK := nostr.GeneratePrivateKey()
 	ownerPK, _ := nostr.GetPublicKey(ownerSK)
 	ownerNpub, _ := nip19.EncodePublicKey(ownerPK)
-	d, _ := ownerMemberDash(t, ownerNpub) // owner counts as a member -> peerAuthed
+	d, _ := ownerMemberDash(t, ownerNpub)
+	authorizePeer(t, d, ownerPK) // the backup endpoint is peer-authed; authorize the node key
 	ownerSgn, _ := signer.NewLocal(ownerSK)
 
 	authHdr := func(sgn signer.Signer, verb string) string {
@@ -165,7 +208,7 @@ func TestPeerEventsRoundTrip(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("no auth = %d, want 401", rec.Code)
 	}
-	// Authed but not a member/peer -> 403.
+	// Authed but not an authorized peer -> 403.
 	stranger, _ := signer.NewLocal(nostr.GeneratePrivateKey())
 	req := httptest.NewRequest(http.MethodGet, "/peer/events?owner="+ownerPK, nil)
 	req.Header.Set("Authorization", authHdr(stranger, "list"))

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/fiatjaf/khatru/blossom"
 	"github.com/nbd-wtf/go-nostr"
@@ -189,6 +190,41 @@ func (s *Store) List(ctx context.Context, pubkey string) (chan blossom.BlobDescr
 // the extra full blob_owners scan would be dead work on every hydrate.
 func (s *Store) All() []StoredBlob {
 	rows, err := s.db.Query(`SELECT sha,size,type,uploaded,url FROM blobs ORDER BY uploaded DESC`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []StoredBlob
+	for rows.Next() {
+		var b StoredBlob
+		if err := rows.Scan(&b.SHA256, &b.Size, &b.Type, &b.Uploaded, &b.URL); err != nil {
+			return nil
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
+// AllOwnedOutside returns every stored blob that has at least one owner NOT in
+// the excluded pubkey set, newest first. Peer replication passes the authorized
+// peers' node keys so it backs up only blobs a member/owner holds, never blobs
+// whose sole owners are backup-peer node keys (re-replicating those would fan
+// another peer's data outward under this instance's key, amplifying it and
+// misattributing it). An empty exclusion set is identical to All().
+func (s *Store) AllOwnedOutside(excluded []string) []StoredBlob {
+	if len(excluded) == 0 {
+		return s.All()
+	}
+	ph := make([]string, len(excluded))
+	args := make([]any, len(excluded))
+	for i, pk := range excluded {
+		ph[i] = "?"
+		args[i] = pk
+	}
+	q := `SELECT b.sha,b.size,b.type,b.uploaded,b.url FROM blobs b
+		WHERE EXISTS (SELECT 1 FROM blob_owners o WHERE o.sha=b.sha AND o.pubkey NOT IN (` +
+		strings.Join(ph, ",") + `)) ORDER BY b.uploaded DESC`
+	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		return nil
 	}

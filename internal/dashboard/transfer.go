@@ -223,7 +223,16 @@ var errQuotaExceeded = errors.New("storage quota exceeded")
 // copy, mirror, bulk copy), so quota + ownership stay in lockstep. Callers gate on
 // membership + destination selection before calling.
 func (d *Dashboard) keepLocal(ctx context.Context, pubkey, sha, ext, ctype string, body []byte) error {
-	if d.store.OverQuota(pubkey, sha, int64(len(body)), d.cfg.MemberQuota(pubkey)) {
+	// Select the right quota for the principal. Most callers pass a member's key
+	// (their own upload/copy), but /mirror also funnels an authorized PEER's node
+	// key through here, and MemberQuota returns 0 (unlimited) for a non-member, so
+	// a peer would otherwise bypass its backup quota entirely. Mirror the wire
+	// /upload path: members use MemberQuota, peers use PeerQuotaFor.
+	quota := d.cfg.MemberQuota(pubkey)
+	if !d.cfg.IsMember(pubkey) {
+		quota = d.cfg.PeerQuotaFor(pubkey)
+	}
+	if d.store.OverQuota(pubkey, sha, int64(len(body)), quota) {
 		return errQuotaExceeded
 	}
 	// Put is the race-safe write-then-record (guards against a concurrent

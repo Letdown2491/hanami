@@ -182,7 +182,16 @@ func (d *Dashboard) replicateToPeersOnce(ctx context.Context, s signer.Signer) {
 	if len(peers) == 0 {
 		return
 	}
-	blobs := d.store.All()
+	// Back up only blobs a member/owner holds. Excluding blobs whose sole owners are
+	// backup-peer node keys stops us re-replicating one peer's deposits outward to
+	// every other peer (bandwidth amplification + misattribution under our key).
+	peerKeys := make([]string, 0, len(peers))
+	for _, p := range peers {
+		if pk := p.Pubkey(); pk != "" {
+			peerKeys = append(peerKeys, pk)
+		}
+	}
+	blobs := d.store.AllOwnedOutside(peerKeys)
 	node := s.PublicKey()
 	moreWork := false
 	for _, p := range peers {

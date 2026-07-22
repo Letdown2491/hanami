@@ -1,7 +1,7 @@
 # hanami 0.9.0 security review (whole-codebase, self-review)
 
-Status: IN PROGRESS. Phases 1-3 DONE 2026-07-21 (15 findings, all fixed)
-(see Findings log); Phases 4-5 + completeness critic remain. The gating deliverable of 0.9.0 (see
+Status: IN PROGRESS. Phases 1-4 DONE 2026-07-21 (20 findings fixed + residuals)
+(see Findings log); Phase 5 + completeness critic remain. The gating deliverable of 0.9.0 (see
 `plan-0.9.0.md`). This doc is both the METHOD and the running COVERAGE RECORD: as the
 review runs, tick the matrix and log findings here, so gaps are visible and "we
 covered everything" is provable, not hoped.
@@ -78,7 +78,7 @@ concentrates. Coverage column: [ ] todo · [~] in progress · [x] done · N/A.
 |---|---------|-----------|---------------|----------|
 | S1 | Public Blossom wire (GET/HEAD/upload/media/mirror/delete/list) | `blossomguard`, `mirror.go`, khatru wrap in `dashboard.Wrap` | D1 D5 D8 D4 | [x] |
 | S2 | Sessions / auth / CSRF / host-guard / sign-in | `session/`, `csrf.go`, `authed`, host-guard, `Connect`/NIP07/bunker | D1 D6 D7 | [x] |
-| S3 | Peer federation + drive-event vault | `peer_events.go`, `mirror.go` inbound, `replicate_peers.go`, `peers/`, `eventvault/` | D1 D2 D3 D8 D7 | [ ] |
+| S3 | Peer federation + drive-event vault | `peer_events.go`, `mirror.go` inbound, `replicate_peers.go`, `peers/`, `eventvault/` | D1 D2 D3 D8 D7 | [x] |
 | S4 | Encrypted drive + app-data + DK | `drive.go`, `appdata_cache.go`, `appdata.go`, `vault.go`, DK lifecycle | D3 D2 D7 D8 | [x] |
 | S5 | Bloom Migration | `drive_migrate.go` | D5 D3 D2 D7 | [x] |
 | S6 | Share links (bearer + npub-gated) | `shares/`, `share.go`, `sharefolder.go`, `/s/<id>` | D1 D3 D7 D6 | [x] |
@@ -110,7 +110,7 @@ deep trace across trust boundaries -> adversarial-verify each finding -> report 
 - [x] **Phase 3 - Untrusted input & network.** Surfaces S1, S7, S9. Dominant D4 D5 D8.
   Blossom wire authz + input validation, upload/thumb/zip/resize pipelines, SSRF on every
   outbound call, decompression / resource bombs.
-- [ ] **Phase 4 - Federation trust boundary.** Surface S3. Dominant D1 D2 D3 D8 D7.
+- [x] **Phase 4 - Federation trust boundary.** Surface S3. Dominant D1 D2 D3 D8 D7.
   A malicious authorized peer (A3): peer auth, inbound event vault, quotas, rollback.
 - [ ] **Phase 5 - Web / config / deps.** Surfaces S10, S11, S12. Dominant D6 D7 D9.
   Template XSS / attribute injection, secrets at rest, secure defaults. (S12 govulncheck
@@ -147,6 +147,15 @@ Fill during the review. Each: ID · surface · dimension · actor · severity (P
 - **F13 · S9/S2 · D4 · A1 · P2** · `dashboard.go` `Connect`, go-nostr `SimplePool`. Pre-auth blind SSRF: go-nostr's pool has no dial-time guard, and `/connect` dialed the bunker URI's `?relay=` websocket BEFORE the membership check, so an unauthenticated `POST /connect` with `bunker://<hex>?relay=ws://127.0.0.1:PORT/` drove an outbound dial to any internal host:port (a blind port-scan oracle; CSRF doesn't help since a direct caller forges Origin). FIX: `preflightBunker` membership-gates the URI's declared pubkey and (on a public instance) screens each relay URL via `netguard.ScreenURL` before dialing; a per-IP `connectThrottle` bounds attempt rate. FIXED.
 - **F14 · S9 · D4 · A2 · P3** · `discovery.go`, go-nostr `SimplePool`. All Nostr `wss://` relay dials bypass netguard, so a member's own kind:10002 relay list could aim discovery at internal hosts (post-auth variant of F13). FIX: `discovery.SetRelayScreen`, installed only on a public instance (`restrict_servers_to_public`), filters user-declared relays through the public-only netguard policy before the pool dials them; self-host pays no cost and keeps local relays. FIXED.
 - **F15 · S9/S1 · D4 · A2 · P3 residual (by-design, documented)** · `/mirror` and member server URLs on the default self-hosted policy permit loopback/LAN (legitimate for a self-hoster's LAN/Tailscale Blossom servers). A public operator must set `restrict_servers_to_public` (which flips both to public-only), as the secure-by-default warnings already state. Also documented: `ScreenURL` is a resolve-time guard with a DNS-rebinding residual go-nostr's lack of a dial-time Control hook makes unavoidable without forking; the membership gate is the primary control on the pre-auth path. ACCEPTED.
+
+### Phase 4 (federation trust boundary) — DONE 2026-07-21. Mapped by three parallel deep-trace passes (peer auth boundary, event-vault integrity/rollback, replication/quotas/DoS), each finding verified against code. Actor is A3 (an OWNER-AUTHORIZED peer) or A4 (a lying relay), so every item is blast-radius limiting for a trusted-but-hostile node on an optional/advanced tier — NO P0/P1. Verified SOUND (the core model holds): the authorized-peer set is owner-only (A1 can't self-authorize, EditPeers is IsOwner-gated); a peer can't delete (per-owner refcount), enumerate (RejectList identity check), or read (source-scoped vault) a member's data; every foreign event is signature-verified with author-pubkey==owner binding; the kind allowlist holds; relay rollback is defeated by the newest-CreatedAt-wins vault (a forged FUTURE timestamp is impossible without the owner's signature); replication streams one blob at a time (no N×blob memory); MirrorFetch uses the guarded (not peer-exempt) client so a peer can't steer it internally. Five findings fixed + residuals:
+
+- **F16 · S3 · D8/D2 · A3 · P2** · `transfer.go` `keepLocal`. `/mirror` funnels an authorized peer's node key through `keepLocal`, which enforced `MemberQuota` — 0 (unlimited) for a non-member — so a peer's `/mirror` uploads bypassed the peer backup quota and could fill the host disk (the wire `/upload` path correctly used `PeerQuotaFor`). FIX: `keepLocal` now selects `MemberQuota` for members, `PeerQuotaFor` for non-members, matching the wire path. Test `TestKeepLocalPeerQuota`. FIXED.
+- **F20 · S3 · D8 · A3 · P3** · `peer_events.go` `restoreFromPeers`. The restore-pull stored peer-returned events as `Local` on `vaultedKind + CheckSignature` only, with no `PubKey==owner` check and no quota, so a hostile peer answering our pull could flood the `Local` table with events validly signed by attacker-controlled keys (never surfaced in the owner's drive — integrity intact — but unbounded disk junk). FIX: skip any restored event where `ev.PubKey != owner`. FIXED.
+- **F21 · S3 · D8 · A3 · P3** · `peer_events.go`. No per-event size cap: `peerVaultRowCap`/`peerEventBatchCap` bound row COUNT but a single event could be ~32 MB, so a peer could burn disk with a handful of huge events under the row cap. FIX: `acceptableVaultEvent` (shared by the POST and restore ingest paths) rejects events whose content exceeds `maxVaultedEventContent` (512 KiB; a drive node is a few KB). Test `TestAcceptableVaultEvent`. FIXED.
+- **F22 · S3 · D8 · A2 · P3** · `peer_events.go` `peerAuthed`. The `/peer/events` backup endpoint accepted `IsMember` too, letting a whitelisted member fill vault rows under their own source (a per-member storage-DoS). The backup protocol is node-to-node; a member has no legitimate reason to push/pull. FIX: gate on `IsAuthorizedPeer` alone. Test `TestPeerEventsRejectsPlainMember`. FIXED.
+- **F18 · S3 · D8/D2 · A3 · P3** · `replicate_peers.go`, `blobstore/index.go`. The outbound replication set was `store.All()`, so a blob whose only owner is a backup peer's node key was re-replicated outward to every OTHER peer (bandwidth amplification + misattribution under this instance's key). FIX: new `store.AllOwnedOutside(peerKeys)` returns only blobs with a non-peer (member/owner) owner; the loop passes the authorized peers' node keys. Test `TestAllOwnedOutside`. FIXED.
+- **F17/F19/N1/rollback · S3 · residuals (documented, no code fix)** · F17 (P2*): `peer_quota` is a PER-PEER cap (N peers -> N×cap) with a 0=unlimited default; adding a true aggregate ceiling / non-zero default is a DESIGN decision deferred to the operator (peers are explicitly trusted). F19 (P3): a bounded quota TOCTOU (up to ~one ingest-cap-wide burst past quota) shared with the member path; MaxOpenConns=1 already serializes DB ops. N1 (P3): the sha-keyed `blobs` metadata row lets a co-owner flip another's MIME/timestamp (identical bytes; not peer-specific; scriptable types already neutralised by the Phase-3 `safeBlobWriter`). Fresh-disk peer rollback (a sole hostile peer withholding a tombstone on an empty vault) is defeated by any one honest peer + relay reconciliation and is documented at `eventvault.go`. ACCEPTED.
 
 ## Sign-off criteria
 

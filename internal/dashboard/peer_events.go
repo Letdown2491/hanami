@@ -30,6 +30,23 @@ const peerVaultRowCap = 200000
 // a burst of tens of thousands of signature verifications.
 const peerEventBatchCap = 5000
 
+// maxVaultedEventContent caps the encrypted-content size of a single vaulted event.
+// A drive node is a few KB; an app-data event (prefs/pins) is at most tens of KB.
+// This rejects an absurdly large event before it's durably stored, so an authorized
+// peer can't burn disk with a handful of multi-MB events under the row cap.
+const maxVaultedEventContent = 512 << 10 // 512 KiB
+
+// acceptableVaultEvent reports whether ev may be durably vaulted: a non-nil event
+// of a vaulted kind, within the per-event size cap, with a verifying signature.
+// Shared by the peer-POST and restore-pull ingest paths.
+func acceptableVaultEvent(ev *nostr.Event) bool {
+	if ev == nil || !vaultedKind(ev.Kind) || len(ev.Content) > maxVaultedEventContent {
+		return false
+	}
+	ok, _ := ev.CheckSignature()
+	return ok
+}
+
 // vaultedKind reports whether an event kind is durably vaulted: NIP-78 app-data (the
 // drive key AND the rest, prefs/pins/server-names, which get free durability) and
 // drive nodes. Bounds what a peer may deposit and what this instance captures.
@@ -48,8 +65,13 @@ func (d *Dashboard) peerAuthed(w http.ResponseWriter, r *http.Request) (string, 
 		http.Error(w, "authorization required: sign a Blossom (kind 24242) event", http.StatusUnauthorized)
 		return "", false
 	}
-	if !d.cfg.IsMember(auth.PubKey) && !d.cfg.IsAuthorizedPeer(auth.PubKey) {
-		http.Error(w, "not a member or authorized peer of this server", http.StatusForbidden)
+	// Authorized PEERS only, not members. The drive-event backup protocol is
+	// node-to-node (each instance signs with its own node key, which the other has
+	// authorized as a peer); a member never has a legitimate reason to push/pull a
+	// backup batch, and admitting them let a whitelisted member fill vault rows
+	// under their own source (a per-member storage-DoS).
+	if !d.cfg.IsAuthorizedPeer(auth.PubKey) {
+		http.Error(w, "not an authorized peer of this server", http.StatusForbidden)
 		return "", false
 	}
 	return auth.PubKey, true
@@ -103,11 +125,8 @@ func (d *Dashboard) PeerEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		stored := 0
 		for _, ev := range evs {
-			if ev == nil || !vaultedKind(ev.Kind) {
+			if !acceptableVaultEvent(ev) { // vaulted kind, size-capped, signature verifies
 				continue
-			}
-			if ok, _ := ev.CheckSignature(); !ok {
-				continue // never store an event whose owner signature doesn't verify
 			}
 			if err := d.vault.Put(ev, peer); err == nil { // stored under the peer's source
 				stored++
@@ -251,10 +270,14 @@ func (d *Dashboard) restoreFromPeers(ctx context.Context, owner string) (restore
 			reachable++
 		}
 		for _, ev := range evs {
-			if ev == nil || !vaultedKind(ev.Kind) {
+			if !acceptableVaultEvent(ev) {
 				continue
 			}
-			if ok, _ := ev.CheckSignature(); !ok {
+			// We are restoring THIS owner's drive: only events the owner themselves
+			// signed belong. A hostile peer answering our pull could otherwise return
+			// events validly signed by attacker-controlled keys, which we'd store as
+			// Local rows (never surfaced in the owner's drive, but unbounded disk junk).
+			if ev.PubKey != owner {
 				continue
 			}
 			if err := d.vault.Put(ev, eventvault.Local); err != nil {
