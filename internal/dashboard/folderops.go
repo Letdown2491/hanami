@@ -124,7 +124,7 @@ func (d *Dashboard) RenameApply(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d.invalidateCacheFor(sess.Pubkey)
-	redirectHelm(w, landAfterUnindexed(r, remaining))
+	d.redirectHelmFlash(w, r, landAfterUnindexed(r, remaining), "Renamed")
 }
 
 type moveData struct {
@@ -294,7 +294,7 @@ func (d *Dashboard) MoveApply(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d.invalidateCacheFor(sess.Pubkey)
-	redirectHelm(w, landAfterUnindexed(r, remaining))
+	d.redirectHelmFlash(w, r, landAfterUnindexed(r, remaining), "Moved")
 }
 
 func folderByPath(fs []folders.Folder, path string) *folders.Folder {
