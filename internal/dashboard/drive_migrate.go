@@ -18,7 +18,7 @@ import (
 // omit every private file, so we refuse rather than migrate a partial library.
 //
 //lint:ignore ST1005 user-facing message shown in the migration modal
-var errLockedList = errors.New("Unlock your private list first, then import (otherwise your private files would be left behind).")
+var errLockedList = errors.New("Some of your private files couldn't be read (unlock your private list, or reconnect your signer if it dropped), so import is paused, otherwise those files would be left behind. Fix that and try importing again.")
 
 // errListUnavailable blocks the import when none of your Blossom servers could be
 // listed (typically the signer wasn't connected to sign the /list request), so the
@@ -270,9 +270,15 @@ func (d *Dashboard) migrateVisible(ctx context.Context, sess *session.Session) b
 }
 
 func (d *Dashboard) drivePending(ctx context.Context, sess *session.Session) (int, string) {
-	fs, pl, pubItems, pubMeta, _ := d.legacyModel(ctx, sess)
+	fs, pl, pubItems, pubMeta, listOK := d.legacyModel(ctx, sess)
 	if pl.Locked {
 		return 0, errLockedList.Error() // block: private files would be silently dropped
+	}
+	if !listOK {
+		// /list failed on every server, so unfoldered public files are absent from the
+		// plan; pending could read 0 and mark the migration "complete" though those files
+		// were never imported. Block until a listing succeeds.
+		return 0, errListUnavailable.Error()
 	}
 	existingByPath := map[string]bool{}
 	existingHashes := map[string]bool{}

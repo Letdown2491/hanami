@@ -182,11 +182,17 @@ func DecryptEnvelope(content string, key []byte) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("privatelist: bad data base64: %w", err)
 	}
+	// Pin the standard 12-byte GCM nonce (writes always use 12); rejecting an off-size
+	// nonce from the envelope keeps decrypt from honoring a shorter, weaker nonce chosen
+	// by whoever produced the (owner-signed) list.
+	if len(iv) != 12 {
+		return "", fmt.Errorf("privatelist: nonce must be 12 bytes, got %d", len(iv))
+	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return "", err
 	}
-	gcm, err := cipher.NewGCMWithNonceSize(block, len(iv))
+	gcm, err := cipher.NewGCM(block)
 	if err != nil {
 		return "", err
 	}

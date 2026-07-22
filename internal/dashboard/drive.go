@@ -88,6 +88,14 @@ func (d *Dashboard) ensureDriveKey(ctx context.Context, sess *session.Session) (
 	if d.hasBackupPeers() && !d.restoreConfirmed(sess.Pubkey) {
 		return zero, errors.New("couldn't reach your backup peers to check for an existing drive; check peer connectivity and try again")
 	}
+	// Same hazard for relays: an empty drive-key read from UNREACHABLE relays is
+	// indistinguishable from "no drive exists", and minting then would fork the key and
+	// orphan any existing drive (its nodes stay encrypted under the old key). Only mint
+	// once at least one relay is reachable (and still returned no key), so a transient
+	// outage on a fresh disk can't trigger a divergent key.
+	if !d.relaysReachable(ctx, sess.Relays) {
+		return zero, errors.New("couldn't reach your relays to check for an existing drive; check your connection and try again")
+	}
 	enc, _ := d.appdataCrypto(ctx, sess)
 	if enc == nil {
 		return zero, errors.New("sign in with a signer to create your drive")
@@ -107,6 +115,36 @@ func (d *Dashboard) ensureDriveKey(ctx context.Context, sess *session.Session) (
 	d.driveKeys[sess.Pubkey] = k
 	d.mu.Unlock()
 	return k, nil
+}
+
+// relaysReachable reports whether at least one of the given relays can be connected to
+// right now. It lets the mint decision tell "relays are up and this npub genuinely has no
+// drive key" from "relays are unreachable" (an inconclusive read that must NOT mint a
+// fresh, divergent key). Probes in parallel, bounded, so one dead relay can't stall it.
+func (d *Dashboard) relaysReachable(ctx context.Context, relays []string) bool {
+	if d.pool == nil || len(relays) == 0 {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	ok := make(chan bool, len(relays))
+	for _, url := range relays {
+		go func(u string) {
+			r, err := d.pool.EnsureRelay(u)
+			ok <- (err == nil && r != nil)
+		}(url)
+	}
+	for range relays {
+		select {
+		case good := <-ok:
+			if good {
+				return true
+			}
+		case <-ctx.Done():
+			return false
+		}
+	}
+	return false
 }
 
 // forgetDriveKey drops a cached drive key (on logout), so the unlocked key does not

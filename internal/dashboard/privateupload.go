@@ -51,7 +51,15 @@ func (d *Dashboard) loadPrivate(ctx context.Context, relays []string, pubkey str
 	merged := privatelist.PrivateList{Locked: legacy.Locked}
 	for _, ev := range events {
 		e := d.decodeFileCached(ev, pubkey, decrypt)
-		if e == nil || seen[e.SHA256] {
+		if e == nil {
+			// A per-file private event we couldn't decrypt (a transient signer failure,
+			// e.g. a dropped bunker/NIP-07 bridge). Mark the list unreadable rather than
+			// silently dropping the file, so a migration blocks instead of importing a
+			// partial library that leaves this private file (and its key) behind.
+			merged.Locked = true
+			continue
+		}
+		if seen[e.SHA256] {
 			continue
 		}
 		seen[e.SHA256] = true

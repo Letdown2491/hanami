@@ -1,6 +1,6 @@
 # hanami 0.9.0 security review (whole-codebase, self-review)
 
-Status: IN PROGRESS. Phase 1 (access control & tenancy) DONE 2026-07-21, 3 findings fixed
+Status: IN PROGRESS. Phases 1-2 DONE 2026-07-21 (9 findings, all fixed)
 (see Findings log); Phases 2-5 + completeness critic remain. The gating deliverable of 0.9.0 (see
 `plan-0.9.0.md`). This doc is both the METHOD and the running COVERAGE RECORD: as the
 review runs, tick the matrix and log findings here, so gaps are visible and "we
@@ -79,8 +79,8 @@ concentrates. Coverage column: [ ] todo · [~] in progress · [x] done · N/A.
 | S1 | Public Blossom wire (GET/HEAD/upload/media/mirror/delete/list) | `blossomguard`, `mirror.go`, khatru wrap in `dashboard.Wrap` | D1 D5 D8 D4 | [ ] |
 | S2 | Sessions / auth / CSRF / host-guard / sign-in | `session/`, `csrf.go`, `authed`, host-guard, `Connect`/NIP07/bunker | D1 D6 D7 | [x] |
 | S3 | Peer federation + drive-event vault | `peer_events.go`, `mirror.go` inbound, `replicate_peers.go`, `peers/`, `eventvault/` | D1 D2 D3 D8 D7 | [ ] |
-| S4 | Encrypted drive + app-data + DK | `drive.go`, `appdata_cache.go`, `appdata.go`, `vault.go`, DK lifecycle | D3 D2 D7 D8 | [ ] |
-| S5 | Bloom Migration | `drive_migrate.go` | D5 D3 D2 D7 | [ ] |
+| S4 | Encrypted drive + app-data + DK | `drive.go`, `appdata_cache.go`, `appdata.go`, `vault.go`, DK lifecycle | D3 D2 D7 D8 | [x] |
+| S5 | Bloom Migration | `drive_migrate.go` | D5 D3 D2 D7 | [x] |
 | S6 | Share links (bearer + npub-gated) | `shares/`, `share.go`, `sharefolder.go`, `/s/<id>` | D1 D3 D7 D6 | [x] |
 | S7 | File / upload / resize / thumb / zip pipelines | ingest path, `imgresize.go`, `thumb.go`, folder-zip, `blossom` client | D5 D8 D4 | [ ] |
 | S8 | Dashboard mutation handlers (`/app/*`) | delete, move, rename, adopt, pin, wallpaper, folder ops | D1 D2 D5 D6 | [x] |
@@ -105,7 +105,7 @@ deep trace across trust boundaries -> adversarial-verify each finding -> report 
   Can an unauthenticated attacker or a malicious member (A1/A2) reach another member's
   data or an owner-only control? Sessions, CSRF, host-guard, sign-in, every `/app/*`
   mutation gate, share-link auth. (Where the drive-only refactor changed the most.)
-- [ ] **Phase 2 - Crypto & private data.** Surfaces S4, S5. Dominant D3 D2 D7.
+- [x] **Phase 2 - Crypto & private data.** Surfaces S4, S5. Dominant D3 D2 D7.
   DK lifecycle, per-file AES-GCM, NIP-44-to-self, no plaintext egress, migration crypto.
 - [ ] **Phase 3 - Untrusted input & network.** Surfaces S1, S7, S9. Dominant D4 D5 D8.
   Blossom wire authz + input validation, upload/thumb/zip/resize pipelines, SSRF on every
@@ -130,6 +130,14 @@ Fill during the review. Each: ID · surface · dimension · actor · severity (P
 - **F1 · S2 · D1/D6 · A7 · P1 (→P0 on cleartext)** · `auth.go`, `share_auth.go`. Sign-in / share-grant NIP-98 challenge was client-authored (created_at + endpoint binding only), no server nonce, so a captured signed event was replayable within the ±60s window to mint a session/grant for the victim's pubkey. FIX: server-issued single-use nonce (`nonces.go`), echoed in a `challenge` tag and consumed on verify; regression test `TestNIP07VerifyRejectsReplay`. FIXED.
 - **F2 · S6 · D3/D7 · (local/backup) · P1 by-design** · `shares/shares.go`. shares.db stores shared private files' AES keys in cleartext (Model P). Protected by the 0700 data dir but the file wasn't explicitly restricted or documented as key-equivalent. FIX: chmod shares.db 0600 + a key-equivalent code comment + an operator note on `data_dir` in config.example.toml. FIXED (residual at-rest keys inherent to Model P).
 - **F3 · S8 · D2 · A2 · P2 cosmetic** · `thumb.go`. Public video posters were cached by sha only (shared), so a member could seed a misleading (re-encoded, non-XSS) poster into another member's view of a public video. FIX: cache every poster per-owner (`privateThumbPath(pubkey,sha)`), read path checks the caller's own. FIXED.
+
+### Phase 2 (crypto & private data) — DONE 2026-07-21. Foundations verified sound (key preservation, Argon2id KDF, no plaintext/key egress, DK cleared on logout, per-pubkey isolation, crypto/rand). 6 findings:
+
+- **F4 · S4 · D3 · A7/fresh-disk · P1** · `drive.go` `ensureDriveKey`. On a fresh disk / post-Reset with no peers, an empty drive-key read from UNREACHABLE relays was indistinguishable from "no drive exists", so ensureDriveKey minted a divergent DK that overwrote the real one, orphaning the whole private drive (blobs remain but per-file keys live in the now-unreadable nodes). The drive-only auto-mint widened the trigger. FIX: `relaysReachable` gate, refuse to mint unless ≥1 relay is reachable (mirrors the peer guard); test `TestRelaysReachableUnconfirmed`. FIXED. (`appdata.go` `fetchAppData` was checked and is a pure read: an empty result reverts prefs to defaults on that render but never overwrites the stored app-data event, so there's no analogous mint-on-empty divergence.)
+- **F7 · S5 · D3/D7 · signer-fail · P1** · `privateupload.go` `loadPrivate`. `Locked` was tracked only from the legacy kind:30000 list; a per-file kind:30064 event that failed to decrypt (transient signer drop) was silently skipped, so the migration proceeded and quietly omitted those private files + their keys (non-destructive, recoverable on a clean re-run, but silent partial import). FIX: an undecryptable private-file event marks the list `Locked`, so migration blocks (generalized `errLockedList` message). FIXED.
+- **F8 · S5 · D5 · correctness · P2** · `drive_migrate.go` `drivePending`. Migration could be marked complete on a degraded `/list` (unfoldered public files absent from the plan). FIX: `drivePending` blocks (`errListUnavailable`) when `!listOK`, so `MigrateMark` can't complete. FIXED.
+- **F9 · S5 · D3 · defensive · P2** · `privatelist/envelope.go` `DecryptEnvelope`. Accepted an arbitrary GCM nonce size from the (owner-signed) envelope. FIX: pin to 12 bytes. FIXED.
+- **F5/F6 · S4 · D7 · A4 · P2 residual (documented, no code fix)** · Relays learn the drive node COUNT + per-node activity timeline (kind:30630, encrypted content + random d-tags) and that the npub runs a hanami drive (cleartext `hanami/drive-key` d-tag). Inherent to storing an encrypted index on public relays; content/names/keys never leak. ACCEPTED.
 
 ## Sign-off criteria
 

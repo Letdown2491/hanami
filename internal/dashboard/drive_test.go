@@ -230,3 +230,16 @@ func TestLoadDriveTreeWithCachedKey(t *testing.T) {
 		t.Error("no nodes fetched (nil pool) -> empty root")
 	}
 }
+
+// relaysReachable must report FALSE when reachability can't be confirmed (no pool, no
+// relays), so ensureDriveKey refuses to mint a divergent drive key on an inconclusive
+// read rather than orphaning an existing drive (F4).
+func TestRelaysReachableUnconfirmed(t *testing.T) {
+	d, _ := testDash(t, session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil }))
+	if d.relaysReachable(context.Background(), nil) {
+		t.Error("no relays: must report unreachable")
+	}
+	if d.pool == nil && d.relaysReachable(context.Background(), []string{"wss://x.example"}) {
+		t.Error("no pool: reachability is unconfirmed, must report false")
+	}
+}
