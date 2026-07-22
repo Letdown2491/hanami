@@ -231,6 +231,10 @@ existing data.
 
 See [CHANGELOG.md](CHANGELOG.md) for notable changes.
 
+## Contributing & security
+
+Contributions and bug reports are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Please report security vulnerabilities privately, see [SECURITY.md](SECURITY.md), not as a public issue.
+
 ## License
 
 [MIT](LICENSE) © 2026 Letdown2491
