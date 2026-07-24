@@ -31,6 +31,19 @@ plus operator-facing hardening. No breaking changes: the config format, event ki
   use `synchronous=FULL`, and blob writes fsync before the atomic rename.
 - **Reads no longer starve uploads**: thumbnails, views, private reads, copy, and mirror
   use a separate concurrency limiter, so a slow remote fetch can't block uploads.
+- **The interface no longer stalls on a slow signer.** Renders used to re-sign a `/list`
+  token per server through your bunker on every refresh and unlock the drive key on the
+  request path, so a slow bunker made pages take tens of seconds. Now list tokens are
+  cached, the drive check never triggers a signer round-trip on the render path, and a
+  page paints from the last-good view and refreshes behind it, so it never blanks to an
+  empty folder while a refresh runs.
+- **Durability "at risk" now makes sense.** The redundancy target is capped at what you
+  can actually reach (built-in store + your servers + backup peers), so a file on every
+  place you have reads as safe instead of "at risk" against an impossible number, and a
+  synced backup peer counts as a real off-instance copy.
+- The **settings page loads immediately**: its durability counts load lazily instead of
+  blocking the whole page on a full library scan.
+- The **sidebar shows how many active share links you have**, next to "Shared".
 
 ### Fixed
 - **Drive-key fork guard.** hanami no longer risks minting a second drive key (which
@@ -42,11 +55,10 @@ plus operator-facing hardening. No breaking changes: the config format, event ki
 - A member purge no longer briefly freezes the whole instance; signing out no longer
   leaves your decrypted file list in memory; a per-render full-table scan was removed;
   and a backup peer that under-reports its list no longer shows as "perpetually behind".
-- **SVG images now show thumbnails and previews.** They were routed through the raster
-  thumbnailer (which can't decode SVG) and showed a broken image; they now render inline
-  as images under a strict `Content-Security-Policy` that renders the vector art but
-  neuters any embedded script or external reference. (Public SVGs; private-file SVGs are
-  a follow-up.)
+- **SVG images now show thumbnails and previews** (public and private files). They were
+  routed through the raster thumbnailer (which can't decode SVG) and showed a broken
+  image; they now render inline as images under a strict `Content-Security-Policy` that
+  renders the vector art but neuters any embedded script or external reference.
 
 ### Security
 - Closed a cross-tenant upload-starvation denial-of-service and hardened a NIP-46 bunker
