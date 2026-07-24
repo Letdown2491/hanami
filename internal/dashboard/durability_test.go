@@ -69,8 +69,15 @@ func TestLibraryHealthBuckets(t *testing.T) {
 	npub, _ := nip19.EncodePublicKey(pk)
 	readonlySession(t, sessions, npub)
 	sess := sessions.Sessions()[0]
+	// The member has these two servers (their blobs live there), so the achievable target
+	// is 1 (built-in) + 2 = 3, matching RedundancyTarget 3: the buckets below are measured
+	// against a target that is actually reachable.
+	sess.Servers = []string{"https://s1", "https://s2"}
 
 	sum := d.libraryHealth(context.Background(), sess)
+	if sum.Target != 3 {
+		t.Fatalf("effective target = %d, want 3 (built-in + 2 servers)", sum.Target)
+	}
 	if sum.Healthy != 1 || sum.AtRisk != 1 || sum.Critical != 2 {
 		t.Fatalf("libraryHealth = %+v; want healthy 1, atrisk 1, critical 2", sum)
 	}
@@ -202,8 +209,10 @@ func TestDurabilityPanel(t *testing.T) {
 		[]folders.Folder{{Path: "", SHAs: []string{solo}}},
 		privatelist.PrivateList{},
 	))
-	npub, _ := nip19.EncodePublicKey(pk)
-	readonlySession(t, sessions, npub)
+	// Two servers → achievable target 3, so a single local copy genuinely reads as
+	// critical (a second/third destination exists for it). Servers set at adopt time,
+	// since the HTTP path reads a session snapshot (mutating it afterward wouldn't stick).
+	sessions.Adopt(&session.Session{Pubkey: pk, Servers: []string{"https://s1", "https://s2"}})
 
 	rec := httptest.NewRecorder()
 	d.Durability(rec, authReq(d, httptest.NewRequest(http.MethodGet, "/durability", nil)))

@@ -109,7 +109,7 @@ func scopeQuery(r *http.Request) string {
 // search + kind applied), then counts copies via correctedServers, exactly like
 // the library view.
 func (d *Dashboard) scopedHealth(ctx context.Context, sess *session.Session, r *http.Request) durabilitySummary {
-	sum := durabilitySummary{Target: d.redundancyTarget()}
+	var sum durabilitySummary // Target set below, once the server count is known
 	server := r.URL.Query().Get("server")
 	path := ""
 	if server == "" {
@@ -124,6 +124,7 @@ func (d *Dashboard) scopedHealth(ctx context.Context, sess *session.Session, r *
 
 	folderList, priv, lib := d.cachedView(ctx, sess)
 	lib = d.withUnindexed(ctx, sess, lib) // loose blobs are protected too
+	sum.Target = d.effectiveTarget(sess)
 	nameBySha := d.nameMap(ctx, sess, folderList)
 	typeBySha := d.typeMap(ctx, sess)
 	privateShas := make(map[string]bool, len(priv.Entries))
@@ -275,9 +276,9 @@ func sniffType(data []byte) string {
 // settings overview. Like scopedHealth it trusts HEAD-verified placement, so after
 // a scrub it reflects the true copy counts, not the /list estimate.
 func (d *Dashboard) libraryHealth(ctx context.Context, sess *session.Session) durabilitySummary {
-	sum := durabilitySummary{Target: d.redundancyTarget()}
 	_, priv, lib := d.cachedView(ctx, sess)
 	lib = d.withUnindexed(ctx, sess, lib) // loose blobs count toward durability too
+	sum := durabilitySummary{Target: d.effectiveTarget(sess)}
 	live := make(map[string]bool, len(lib.Items))
 	for i := range lib.Items {
 		it := &lib.Items[i]

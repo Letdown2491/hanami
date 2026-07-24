@@ -1306,12 +1306,50 @@ func copiesFrom(servers []string, local bool) int {
 	return n
 }
 
-// copyCount resolves HEAD-corrected placement for (pubkey, sha) and counts copies.
-// Used where the caller doesn't already hold the corrected slice (the health
-// summaries); the render loop, which needs the slice for the direct URL, calls
-// correctedServers + copiesFrom directly.
+// copyCount resolves HEAD-corrected placement for (pubkey, sha) and counts copies,
+// including any synced backup peers (a peer copy is a real off-instance copy). Used
+// where the caller doesn't already hold the corrected slice (the health summaries); the
+// render loop, which needs the slice for the direct URL, calls correctedServers +
+// copiesFrom directly and adds syncedPeerCopies itself.
 func (d *Dashboard) copyCount(pubkey, sha string, listServers []string, local bool) int {
-	return copiesFrom(d.verified.correctedServers(pubkey, sha, listServers), local)
+	return copiesFrom(d.verified.correctedServers(pubkey, sha, listServers), local) + d.syncedPeerCopies()
+}
+
+// syncedPeerCopies is how many backup peers currently hold a full copy of the member's
+// blobs. Peer backup is additive and all-or-nothing per pass, so a synced peer holds
+// every blob the member owns; each therefore counts as one durable off-instance copy of
+// every blob. (An unsynced peer, still catching up, is not counted, since it may not
+// hold a given blob yet.)
+func (d *Dashboard) syncedPeerCopies() int {
+	n := 0
+	for _, p := range d.peerList() {
+		if p.URL == "" {
+			continue
+		}
+		if st, ok := d.getPeerStatus(p.URL); ok && st.synced() {
+			n++
+		}
+	}
+	return n
+}
+
+// effectiveTarget clamps the configured redundancy target to what's actually
+// ACHIEVABLE for this member: the built-in store (+1), plus their declared remote Blossom
+// servers, plus synced backup peers. Without this, a target of 3 on a 2-server setup
+// marks every file "at risk" forever, since a third copy is impossible. So "at risk" now
+// means "below what you could have," not "below an arbitrary number." Derived from the
+// session's configured servers (not the hydrated listing), so it's stable regardless of
+// which servers happened to answer this render.
+func (d *Dashboard) effectiveTarget(sess *session.Session) int {
+	dest := 1 + len(d.remoteServers(sess.Servers)) + d.syncedPeerCopies()
+	t := d.redundancyTarget()
+	if t > dest {
+		t = dest
+	}
+	if t < 1 {
+		t = 1
+	}
+	return t
 }
 
 // classifyPub decides whether a public library item belongs in the current view
@@ -1826,7 +1864,12 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	// second pass. A scoped view's total IS what the loop renders; true "All Files"
 	// (atRoot) instead reports the whole library (libraryHealth), since the root
 	// grid deliberately shows only loose files.
-	target := d.redundancyTarget()
+	// The target is clamped to what's ACHIEVABLE (built-in + servers + synced peers), so
+	// a file that's on every place it can be reads as safe, not "at risk" against an
+	// impossible number. peerCopies is added to every blob's count (a synced peer holds
+	// them all); the private loop gets it via copyCount.
+	target := d.effectiveTarget(sess)
+	peerCopies := d.syncedPeerCopies()
 	viewSummary := durabilitySummary{Target: target}
 	atRoot := server == "" && path == "" && query == "" && kind == ""
 	// A private file's ciphertext is content-addressed like any blob, so it can
@@ -1882,7 +1925,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		// Append a canonical extension so the copied link previews in Nostr clients
 		// (they decide by URL extension; the server ignores it and serves by hash).
 		direct := base + "/" + it.SHA256 + blobExt(effType(it.Type, typeBySha[it.SHA256]), name)
-		copies := copiesFrom(servers, it.Local)
+		copies := copiesFrom(servers, it.Local) + peerCopies
 		hs := healthState(copies, target)
 		bump(&viewSummary, hs)
 		// Thumb/Capture and the Move/Rename hrefs are deferred to the page window

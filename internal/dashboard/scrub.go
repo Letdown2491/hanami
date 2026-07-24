@@ -182,7 +182,9 @@ func (d *Dashboard) runScrub(ctx context.Context, sess *session.Session, full bo
 	}()
 
 	universe := d.hashUniverse(ctx, sess)
-	target := d.redundancyTarget()
+	// Clamp to what's achievable (servers + peers), so a target above the server count
+	// doesn't drive endless futile repair attempts for a copy that can never be placed.
+	target := d.effectiveTarget(sess)
 	d.scrubMu.Lock()
 	if run := d.scrubByPK[sess.Pubkey]; run != nil {
 		run.status.Total = len(universe)
@@ -342,7 +344,7 @@ func (d *Dashboard) repairOnRead(sess *session.Session, sha, typ string) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	target := d.redundancyTarget()
+	target := d.effectiveTarget(sess) // achievable target; see scrubOne
 	have, durable, reachable, _ := probePlacement(ctx, sess, sha)
 	d.verified.recordProbe(sess.Pubkey, sha, have, reachable)
 	local := d.store.Has(sha)
