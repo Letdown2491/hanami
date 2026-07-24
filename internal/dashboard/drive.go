@@ -499,6 +499,15 @@ func (d *Dashboard) deleteNode(ctx context.Context, sess *session.Session, id st
 // It matches driveActive's condition (a drive exists iff its key does) but is
 // lighter, no full node fetch, so mutation handlers can cheaply choose the drive vs
 // legacy write path and stay consistent with the rendered view.
+// driveKeyCached reports whether the drive key is already unlocked (decrypted) in memory
+// for this session, so a caller can use the drive without risking a signer round-trip.
+func (d *Dashboard) driveKeyCached(pubkey string) bool {
+	d.mu.Lock()
+	_, ok := d.driveKeys[pubkey]
+	d.mu.Unlock()
+	return ok
+}
+
 func (d *Dashboard) hasDrive(ctx context.Context, sess *session.Session) bool {
 	// Non-blocking: true if the drive key is already unlocked this session (cached) or its
 	// event is in the durable vault (a local lookup, driveKeyKnownLocally). NEVER trigger a

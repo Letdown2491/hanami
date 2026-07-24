@@ -260,7 +260,14 @@ func (d *Dashboard) migrateVisible(ctx context.Context, sess *session.Session) b
 		return false
 	}
 	if !d.hasDrive(ctx, sess) {
-		return true
+		return true // no drive yet → offer the import
+	}
+	// Don't block the settings render decrypting/fetching the drive tree just to count
+	// nodes (that's a bunker round-trip on a cold session). Only inspect the tree when the
+	// drive key is already unlocked this session; otherwise assume a populated drive and
+	// hide the import pane until the drive is warm.
+	if !d.driveKeyCached(sess.Pubkey) {
+		return false
 	}
 	tree, ok := d.loadDriveTree(ctx, sess)
 	return ok && len(tree.Nodes()) > 0
