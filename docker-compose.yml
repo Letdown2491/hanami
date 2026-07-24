@@ -23,7 +23,7 @@ services:
       # Blob store + persisted session live on a named volume.
       - hanami-data:/data
       # Your config (members, service_url, …).
-      - ./config.docker.toml:/etc/hanami/config.toml
+      - ./config.docker.toml:/etc/hanami/config.toml:ro
     networks: [hanami-net]
 
 volumes:

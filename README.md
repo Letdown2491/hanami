@@ -104,19 +104,25 @@ amd64/arm64) from the [Releases page](https://github.com/Letdown2491/hanami/rele
 verify it against `SHA256SUMS`, then:
 
 ```sh
-cp config.example.toml config.toml     # then add your npub to "members"
+cp config.example.toml config.toml     # then set owner_npub to your npub (you become the admin)
 ./hanami -config config.toml           # → http://127.0.0.1:8787
 ```
 
 Or run from source (requires Go ≥ 1.26, no separate build step):
 
 ```sh
-cp config.example.toml config.toml
+cp config.example.toml config.toml     # then set owner_npub to your npub
 go run ./cmd/hanami                     # → http://127.0.0.1:8787
 ```
 
 Open <http://127.0.0.1:8787> and sign in with your NIP-07 browser extension or a
-`bunker://…` URI. Any whitelisted npub can sign in; the `owner_npub` is the admin.
+`bunker://…` URI. The `owner_npub` is the admin and is always a member; add more
+npubs to `members` to let others in.
+
+**New to Nostr?** You need a key and a signer that holds it. Create one with a browser
+extension ([Alby](https://getalby.com), nos2x) or a bunker app
+([nsec.app](https://nsec.app) in a browser, Amber on Android), copy your `npub1…` into
+`owner_npub`, and sign in with that same signer. hanami never sees your secret key.
 
 ## Docker
 
@@ -144,6 +150,11 @@ docker compose up -d --build                       # → http://127.0.0.1:8787
 
 Both bind to loopback by default. Publish it wider (a LAN or Tailscale IP) only
 behind a TLS reverse proxy — see [`DEPLOY.md`](DEPLOY.md).
+
+On first boot the log may warn that the dashboard is served over plaintext HTTP. With the
+loopback-published port above that is expected and safe — hanami can't see the host-side
+`-p 127.0.0.1:…` mapping, only its own `0.0.0.0` bind inside the container. It matters only
+if you publish the container to a non-loopback address without a TLS proxy.
 
 ## Config (`config.toml`)
 

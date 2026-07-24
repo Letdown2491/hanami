@@ -16,10 +16,12 @@ data_dir = ".data"
 # it makes the session cookie Secure.
 service_url = "http://127.0.0.1:8787"
 
-# The instance admin. Set this to YOUR npub. The owner is always a member, and is
-# the only key that can manage the whitelist and per-member quotas (Settings ->
-# Members). Other members sign in too, each into their own isolated space.
-# owner_npub = "npub1youyour..."
+# The instance admin (REQUIRED). Set this to YOUR npub. The owner is always a member and
+# is the only key that can manage the whitelist and per-member quotas (Settings ->
+# Members). Left as the placeholder, hanami refuses to start, so you can't accidentally
+# run an instance you can't administer. Other members sign in too, each into their own
+# isolated space.
+owner_npub = "npub1replace_this_with_your_own_npub"
 
 # Whitelisted members. Each listed npub can sign into the dashboard (with its own
 # isolated space) and upload/delete/list on the built-in Blossom server over the
@@ -83,7 +85,8 @@ redundancy_target = 3
 # --- reverse-proxy / public deployment ---
 
 # Extra Host header values to accept (anti-DNS-rebinding). The service_url host,
-# localhost, and any IP-literal Host are always allowed; add your public domain(s).
+# localhost, and any IP-literal Host are always allowed, so you only need this for
+# ADDITIONAL hostnames beyond your service_url host.
 # allowed_hosts = ["hanami.example.com"]
 
 # IPs/CIDRs whose X-Forwarded-Proto is trusted (so the Secure cookie flag is set
