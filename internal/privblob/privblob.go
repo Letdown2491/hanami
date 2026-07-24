@@ -188,6 +188,12 @@ func PlainSizeFromCiphertext(ctSize int64) int64 {
 	seg := int64(SegmentSize + tagSize)
 	full := ctSize / seg
 	if rem := ctSize % seg; rem > 0 {
+		if rem <= tagSize {
+			// Invalid ciphertext length: a real non-empty last segment is at least one
+			// plaintext byte plus a full 16-byte tag. Never happens for a content-
+			// addressed valid blob; refuse to compute a negative tail.
+			return 0
+		}
 		return full*SegmentSize + (rem - tagSize)
 	}
 	return full * SegmentSize

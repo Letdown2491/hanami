@@ -65,7 +65,7 @@ func (c countWriter) Write(p []byte) (int, error) { *c.n += int64(len(p)); retur
 // chosen remote server. Nothing larger than a couple of segments is ever held in
 // memory, so a multi-GB private file uploads without OOM. dim, when known (the
 // handler computes it for buffered images), is recorded on the node.
-func (d *Dashboard) uploadPrivate(w http.ResponseWriter, r *http.Request, sess *session.Session, src io.Reader, filename, ctype, dim string, wants func(string) bool, destFolder *folders.Folder) {
+func (d *Dashboard) uploadPrivate(w http.ResponseWriter, r *http.Request, sess *session.Session, src io.Reader, filename, ctype, dim string, wants func(string) bool, destFolder *folders.Folder, releaseIngest func()) {
 	ctx := r.Context()
 	key, err := privblob.GenerateKey()
 	if err != nil {
@@ -87,6 +87,13 @@ func (d *Dashboard) uploadPrivate(w http.ResponseWriter, r *http.Request, sess *
 		return
 	}
 	ox := hex.EncodeToString(oxHash.Sum(nil))
+
+	// The ciphertext is spooled to disk now (the memory-bounded work is done), so
+	// release the ingest slot before the network-bound remote-upload phase: a slow
+	// remote must not pin a scarce slot and starve other ingestions (audit F-B1/#6).
+	if releaseIngest != nil {
+		releaseIngest()
+	}
 
 	var stored []string
 	var rows []transferRow

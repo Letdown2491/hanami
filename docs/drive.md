@@ -100,7 +100,7 @@ A **file** adds:
   "blobNonce": "<base64 12-byte nonce>", // present iff public == false
   "uploadedAt": <unix ms>,
   "servers":   ["https://blossom.example", ...], // placement hints (BUD-03)
-  "plainSha":  "<sha-256 hex of the plaintext>",  // NIP-94 `ox`; integrity, private-file dedup
+  "ox":        "<sha-256 hex of the plaintext>",  // NIP-94 ox; integrity, private-file dedup
   "dim":       "<width>x<height>",       // images/video, optional
   "alt":       "<accessibility text>"    // optional
 ```

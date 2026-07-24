@@ -8,6 +8,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 
 	"hanami/internal/blossom"
 	"hanami/internal/drive"
@@ -69,7 +70,14 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 	if !d.ingest.acquire(r.Context()) {
 		return
 	}
-	defer d.ingest.release()
+	// Release exactly once. The private streaming path releases early (right after the
+	// local spool, the only memory-bounded part) so it never holds a scarce ingest slot
+	// across the network-bound remote-upload phase, which could otherwise let a few slow
+	// uploads starve ingestion instance-wide (Phase-1 audit F-B1/#6). This defer covers
+	// every other path (public/buffered, image, and all error exits).
+	var ingestOnce sync.Once
+	releaseIngest := func() { ingestOnce.Do(d.ingest.release) }
+	defer releaseIngest()
 	// Bound the whole request body so a large multipart upload can't spill
 	// unboundedly to temp files / memory. maxUpload is the per-file ceiling; the
 	// slack covers the multipart envelope + other form fields.
@@ -132,7 +140,7 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 			opError(w, "That file is empty or couldn't be read.")
 			return
 		}
-		d.uploadPrivate(w, r, sess, io.LimitReader(file, maxUpload), filename, ctype, "", wants, destFolder)
+		d.uploadPrivate(w, r, sess, io.LimitReader(file, maxUpload), filename, ctype, "", wants, destFolder, releaseIngest)
 		return
 	}
 
@@ -159,7 +167,7 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if private {
-		d.uploadPrivate(w, r, sess, bytes.NewReader(body), filename, ctype, imageDim(body), wants, destFolder)
+		d.uploadPrivate(w, r, sess, bytes.NewReader(body), filename, ctype, imageDim(body), wants, destFolder, releaseIngest)
 		return
 	}
 

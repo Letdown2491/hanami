@@ -1,7 +1,9 @@
 # hanami 0.11.0 audit (whole-codebase: security + performance + durability)
 
-Status: PLANNED 2026-07-24. Scaffold + coverage matrix only; the review has NOT run
-yet. This doc is both the METHOD and the running COVERAGE RECORD: as the audit runs,
+Status: IN PROGRESS. **Phase 1 (security of the new blob path — S4/S5/S6/S7) DONE
+2026-07-24**: 1 P2 (the escalated #6 ingest-slot cross-tenant DoS) + 4 P3 fixed, 2 P3
+accepted; systemic crypto/isolation model verified sound (see Findings log). Phases
+2-6 + the completeness critic pending. This doc is both the METHOD and the running COVERAGE RECORD: as the audit runs,
 tick the matrix, check off phases, and log findings here, so gaps stay visible and
 "we covered everything" is provable, not hoped.
 
@@ -112,10 +114,10 @@ risk/cost concentrates. Add rows if the map surfaces something not listed (expec
 | S1 | Public Blossom wire (GET/HEAD/upload/media/mirror/delete/list) | blossomguard, `mirror.go`, khatru wrap | D1 D5 D8 D4 | [ ] |
 | S2 | Sessions / auth / CSRF / host-guard / sign-in / nonces | `session/`, `csrf.go`, `auth.go`, `nonces.go` | D1 D6 D7 | [ ] |
 | S3 | Peer federation + event vault | `peer_events.go`, `replicate_peers.go`, `peers/`, `eventvault/` | D1 D2 D3 D8 D7 | [ ] |
-| S4 | Encrypted drive + app-data + DK | `drive.go`, `drive_adapt.go`, `appdata*.go`, DK lifecycle | D3 D2 D7 D10 | [ ] |
-| S5 | **Streaming private blobs (NEW since 0.9.0)** | `privblob.go`, `privateupload.go`, `private.go`, `blobstore.StoreBlobStream`, `blossom.UploadStream` | D3 D8 D10 D2 | [ ] |
-| S6 | Bloom migration | `drive_migrate.go` | D5 D3 D2 D7 D10 | [ ] |
-| S7 | Share links (bearer + npub-gated, incl. new streamed serve) | `shares/`, `share.go`, `sharefolder.go` | D1 D3 D7 D6 | [ ] |
+| S4 | Encrypted drive + app-data + DK | `drive.go`, `drive_adapt.go`, `appdata*.go`, DK lifecycle | D3 D2 D7 D10 | [x] |
+| S5 | **Streaming private blobs (NEW since 0.9.0)** | `privblob.go`, `privateupload.go`, `private.go`, `blobstore.StoreBlobStream`, `blossom.UploadStream` | D3 D8 D10 D2 | [x] |
+| S6 | Bloom migration | `drive_migrate.go` | D5 D3 D2 D7 D10 | [x] |
+| S7 | Share links (bearer + npub-gated, incl. new streamed serve) | `shares/`, `share.go`, `sharefolder.go` | D1 D3 D7 D6 | [x] |
 | S8 | Upload / resize / thumb / zip pipelines | ingest path, `imgresize.go`, `thumb.go`, folder-zip | D5 D8 D4 | [ ] |
 | S9 | Dashboard mutation handlers (`/app/*`) | delete, move, rename, adopt, pin, folder ops | D1 D2 D5 D6 D10 | [ ] |
 | S10 | Outbound / SSRF surface | `netguard`, `blossom` client, avatar/proxy, peer client, replication | D4 D7 | [ ] |
@@ -152,9 +154,9 @@ Worked in risk/cost-clustered phases so findings are actionable incrementally. E
 phase: map → deep pass → adversarial-verify (or measure) each finding → report → fix →
 next. The completeness critic reconciles across all phases + tracks at the end.
 
-- [ ] **Phase 1 — Security of the new blob path.** S5, S7, S4, S6. The code the 0.9.0
+- [x] **Phase 1 — Security of the new blob path.** S5, S7, S4, S6. The code the 0.9.0
   review never saw: streaming segmented AEAD, spool-to-store, share serve, DK, migration.
-  Re-confirm the 0.10.0 four-lens findings stayed fixed. Dominant D3 D10 D2 D8.
+  Re-confirm the 0.10.0 four-lens findings stayed fixed. Dominant D3 D10 D2 D8. DONE 2026-07-24.
 - [ ] **Phase 2 — Security regression sweep of the rest.** S1, S2, S3, S8-S13. Re-run
   the 0.9.0 phases over anything that changed since; govulncheck (S13). Dominant D1 D2 D4 D6 D9.
 - [ ] **Phase 3 — Performance hot paths & caches.** P-A, P-B, P-C, P-E. Per-request cost
@@ -174,7 +176,17 @@ next. The completeness critic reconciles across all phases + tracks at the end.
 Fill during the audit. Each: ID · track · surface · dimension · (actor/scale/failure) ·
 severity (P0/P1/P2/P3) · file:line · scenario · fix · verify verdict.
 
-_(empty — audit not started)_
+### Phase 1 (security of the new blob path — S4/S5/S6/S7) — DONE 2026-07-24. Three whole-surface lenses (crypto/data-integrity, isolation/DoS, migration/regression). Systemic model verified SOUND: segmented AEAD cryptographically correct (nonce/counter/last-flag, truncation/reorder/tamper all error not garbage, SegmentReader trusts plainSize only to error); dual-format discriminator (nonce-presence) unconfusable and owner-authenticated; encv>1 gate has no bypass (single driveEncryption construction site); per-member isolation holds (cross-tenant reads fail closed via random per-file keys + GCM; share params from the record; refcount-safe delete); 0.9.0 F4/F7/F8 all still hold; every 0.10.0 four-lens fix present. 1 P2 + 4 P3 fixed, 2 P3 accepted:
+
+- **P1·F-B1 (=deferred #6) · S5 · D8/D2 · A2 · P2 · CONFIRMED + FIXED** · `actions.go`, `privateupload.go`. The single shared 8-slot `ingest` limiter was held across the streaming remote-upload phase (up to `uploadTimeout` 120s × N-servers), so a malicious member pointing uploads at a black-hole server could pin all slots and starve ingestion INSTANCE-WIDE (a cross-tenant DoS, not just perf — escalated from the plan's "defer to Phase 4"). FIX: release the ingest slot right after the local spool (once-guarded `releaseIngest`), before the network-bound remote loop; the public/buffered path still holds it (memory bound). Whole-request ReadTimeout left to the required reverse proxy. FIXED.
+- **P1·F-A1 · S5 · D10 · P3 · CONFIRMED + FIXED** · `privblob.go` `PlainSizeFromCiphertext`. An adversarial ciphertext length with last-segment remainder in (0, tagSize] produced a negative tail. Contained (source is content-addressed; GCM tags a mismatch → error), fixed anyway: guard `rem <= tagSize` → return 0. FIXED.
+- **P1·C10-2 · S7 · D10 · P3 · CONFIRMED + FIXED** · `share.go` `serveShareBytes`. The `Seek(0, SeekEnd)` error was discarded when sizing a segmented share (unreachable — `*os.File` seeks fail together). FIX: check it. FIXED.
+- **P1·C10-1 · S4 · D10 · P3 (doc) · CONFIRMED + FIXED** · `docs/drive.md:103`. Wire-key drift: the doc still said `plainSha` while the code emits `ox` (renamed in 0.10.0), and this schema freezes at 1.0.0. The field is inert (read by nothing) so no functional impact; no dual-read added (ox is re-derivable on decrypt if ever used). FIX: doc → `ox`. FIXED.
+- **P1·F-A2 · S5 · D10 · P3 · ACCEPTED (benign)** · `view.go:84`. `serveBlobSafely` swallows the sniff-read error; `http.ServeContent` re-reads via `SegmentReader` and surfaces the tag failure mid-copy, so a tampered blob yields a truncated/errored response, never wrong plaintext. No silent wrong-data path.
+- **P1·F-B2 · S7 · D8 · A1 · P3 residual (proxy-mitigated)** · `share.go` fast-path. The UNAUTH streaming share serve skips the ingest limiter (bounded per-stream memory), so aggregate fd/goroutine count scales with concurrency on a public surface; mitigated by the required reverse-proxy per-IP limits. Extends the by-design "unbounded serves" note to the unauth share surface + the fd dimension. ACCEPTED.
+- **P1·F-B3 · S5 · D8 · A2 · P3 residual (inherent)** · `privateupload.go`. The full ciphertext spools to disk before the quota check (inherent to content-addressed streaming); transient, bounded by the ingest cap, and quota is DEFERRED not bypassed (over-quota → no owner row → spool DeleteBlob'd). ACCEPTED.
+
+### Phases 2-6 + completeness critic — NOT STARTED.
 
 ## Deferred items already known (fold into the relevant phase)
 

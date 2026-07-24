@@ -441,8 +441,11 @@ func (d *Dashboard) serveShareBytes(w http.ResponseWriter, r *http.Request, serv
 			k, kerr := base64.StdEncoding.DecodeString(key)
 			var sr *privblob.SegmentReader
 			if kerr == nil {
-				ctSize, _ := rs.Seek(0, io.SeekEnd)
-				if _, serr := rs.Seek(0, io.SeekStart); serr == nil {
+				ctSize, serr := rs.Seek(0, io.SeekEnd)
+				if serr == nil {
+					_, serr = rs.Seek(0, io.SeekStart)
+				}
+				if serr == nil {
 					sr, kerr = privblob.NewSegmentReader(rs, k, privblob.PlainSizeFromCiphertext(ctSize))
 				} else {
 					kerr = serr
