@@ -500,8 +500,16 @@ func (d *Dashboard) deleteNode(ctx context.Context, sess *session.Session, id st
 // lighter, no full node fetch, so mutation handlers can cheaply choose the drive vs
 // legacy write path and stay consistent with the rendered view.
 func (d *Dashboard) hasDrive(ctx context.Context, sess *session.Session) bool {
-	_, ok := d.loadDriveKey(ctx, sess)
-	return ok
+	// Non-blocking: true if the drive key is already unlocked this session (cached) or its
+	// event is in the durable vault (a local lookup, driveKeyKnownLocally). NEVER trigger a
+	// signer/bunker decrypt here, this runs on the render's request goroutine, and a slow
+	// bunker must not stall the paint. The actual unlock happens on demand (ensureDriveKey)
+	// when a write needs it. ctx is unused now but kept for a stable signature.
+	_ = ctx
+	d.mu.Lock()
+	_, cached := d.driveKeys[sess.Pubkey]
+	d.mu.Unlock()
+	return cached || d.driveKeyKnownLocally(sess.Pubkey)
 }
 
 // driveKeyKnownLocally reports whether this instance holds the session's drive-key
