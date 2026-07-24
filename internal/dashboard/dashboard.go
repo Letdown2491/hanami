@@ -161,6 +161,8 @@ type Dashboard struct {
 	restoreInflight   map[string]bool         // pubkey -> a restore attempt is running (single-flight)
 	restoreAt         map[string]time.Time    // pubkey -> last restore attempt, to throttle retries while peers are down
 	reconcileInflight map[string]bool         // "<pubkey>|nodes" / "<pubkey>|appdata" -> a background relay reconcile is running (single-flight), so vault-first renders don't each spawn a relay sweep
+	quotaMu           sync.Mutex              // guards reservedBytes
+	reservedBytes     map[string]int64        // pubkey -> bytes reserved by in-flight uploads, so concurrent uploads see each other's usage and can't each pass a stale committed-only quota check (bounded TOCTOU)
 	reseedMu          sync.Mutex              // guards reseededAt
 	reseededAt        map[string]time.Time    // "pubkey|kind:dtag" -> last relay reseed, throttles perpetual re-broadcast of a lost event
 	driveKeyGen       sync.Mutex              // serializes drive-key create-on-first-use so two writers can't mint divergent keys
@@ -259,6 +261,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		restoreDone:          map[string]bool{},
 		restoreInflight:      map[string]bool{},
 		reconcileInflight:    map[string]bool{},
+		reservedBytes:        map[string]int64{},
 		restoreAt:            map[string]time.Time{},
 		reseededAt:           map[string]time.Time{},
 		hydrateInflight:      map[string]*hydrateCall{},

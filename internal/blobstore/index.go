@@ -326,6 +326,24 @@ func (s *Store) OverQuota(pubkey, sha string, addBytes, quota int64) bool {
 	return used+addBytes > quota
 }
 
+// IsOwner reports whether pubkey already owns sha, so re-storing that blob adds no bytes
+// to their quota. Used by the reservation-based quota gate to avoid charging a re-upload.
+func (s *Store) IsOwner(sha, pubkey string) bool {
+	var one int
+	return s.db.QueryRow(`SELECT 1 FROM blob_owners WHERE sha=? AND pubkey=?`, sha, pubkey).Scan(&one) == nil
+}
+
+// UsedBytes is the committed total size of the blobs pubkey owns. The caller adds any
+// in-flight reserved bytes to close the check-then-write race a bare read leaves open.
+func (s *Store) UsedBytes(pubkey string) (int64, error) {
+	var used int64
+	err := s.db.QueryRow(`
+		SELECT coalesce(sum(b.size),0)
+		FROM blob_owners o JOIN blobs b ON b.sha=o.sha
+		WHERE o.pubkey=?`, pubkey).Scan(&used)
+	return used, err
+}
+
 // Delete drops pubkey's ownership; when the last owner is gone the index row is
 // removed. (The byte deletion is handled separately via DeleteBlob.)
 func (s *Store) Delete(ctx context.Context, sha256 string, pubkey string) error {

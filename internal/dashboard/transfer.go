@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 
 	khatrublossom "github.com/fiatjaf/khatru/blossom"
 	"github.com/nbd-wtf/go-nostr"
@@ -222,6 +223,56 @@ var errNotStored = errors.New("server accepted the copy but the blob isn't retri
 // past their quota. Its message is user-facing (surfaced via okNote).
 var errQuotaExceeded = errors.New("storage quota exceeded")
 
+// quotaFor resolves the byte quota for a principal: a member's own quota, or an
+// authorized peer's backup quota (0 = unlimited). /mirror funnels a peer's node key
+// through the same store paths, and MemberQuota returns 0 for a non-member, so a peer
+// must be charged its PeerQuotaFor instead of bypassing quota entirely.
+func (d *Dashboard) quotaFor(pubkey string) int64 {
+	if d.cfg.IsMember(pubkey) {
+		return d.cfg.MemberQuota(pubkey)
+	}
+	return d.cfg.PeerQuotaFor(pubkey)
+}
+
+// reserveQuota atomically checks pubkey's quota against committed usage PLUS the bytes
+// other in-flight uploads have already reserved, and, if there's room, reserves addBytes
+// and returns a release to call once the write commits or fails. Holding quotaMu across
+// the check-and-reserve closes the check-then-write race a bare OverQuota read left open
+// (two concurrent uploads each reading the same pre-burst usage and both passing). The
+// dashboard upload funnels use this; the wire /upload path keeps its bounded pre-check.
+// release is idempotent.
+func (d *Dashboard) reserveQuota(pubkey, sha string, addBytes int64) (bool, func()) {
+	noop := func() {}
+	quota := d.quotaFor(pubkey)
+	if quota <= 0 { // unlimited
+		return true, noop
+	}
+	d.quotaMu.Lock()
+	defer d.quotaMu.Unlock()
+	if d.store.IsOwner(sha, pubkey) { // re-storing an already-owned blob adds nothing
+		return true, noop
+	}
+	used, err := d.store.UsedBytes(pubkey)
+	if err != nil {
+		return false, nil // fail closed: can't confirm usage, don't grant more
+	}
+	if used+d.reservedBytes[pubkey]+addBytes > quota {
+		return false, nil
+	}
+	d.reservedBytes[pubkey] += addBytes
+	var once sync.Once
+	return true, func() {
+		once.Do(func() {
+			d.quotaMu.Lock()
+			d.reservedBytes[pubkey] -= addBytes
+			if d.reservedBytes[pubkey] <= 0 {
+				delete(d.reservedBytes, pubkey)
+			}
+			d.quotaMu.Unlock()
+		})
+	}
+}
+
 // keepLocal stores body on the built-in server under sha and records pubkey as an
 // owner, enforcing the member's quota first. It is the single funnel every
 // dashboard path that writes to the built-in store uses (upload, private upload,
@@ -233,13 +284,14 @@ func (d *Dashboard) keepLocal(ctx context.Context, pubkey, sha, ext, ctype strin
 	// key through here, and MemberQuota returns 0 (unlimited) for a non-member, so
 	// a peer would otherwise bypass its backup quota entirely. Mirror the wire
 	// /upload path: members use MemberQuota, peers use PeerQuotaFor.
-	quota := d.cfg.MemberQuota(pubkey)
-	if !d.cfg.IsMember(pubkey) {
-		quota = d.cfg.PeerQuotaFor(pubkey)
-	}
-	if d.store.OverQuota(pubkey, sha, int64(len(body)), quota) {
+	// Reserve the member's quota atomically against in-flight uploads (closes the
+	// check-then-write race); the reservation is released once Put has committed the row
+	// (which then counts in committed usage) or failed.
+	ok, release := d.reserveQuota(pubkey, sha, int64(len(body)))
+	if !ok {
 		return errQuotaExceeded
 	}
+	defer release()
 	// Aggregate peer-backup ceiling for a peer storing NEW bytes (an existing blob
 	// is already counted, so re-mirroring it adds nothing). Matches the wire path.
 	if !d.cfg.IsMember(pubkey) && !d.store.Has(sha) &&

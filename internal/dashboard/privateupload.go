@@ -178,13 +178,11 @@ func (d *Dashboard) uploadPrivate(w http.ResponseWriter, r *http.Request, sess *
 // the peer-backup aggregate ceiling, the !IsMember branch here is currently dead;
 // add OverPeerBackupTotal here if a peer/non-member private path is introduced.
 func (d *Dashboard) keepStreamed(ctx context.Context, pubkey, sha string, size int64, ctype string) error {
-	quota := d.cfg.MemberQuota(pubkey)
-	if !d.cfg.IsMember(pubkey) {
-		quota = d.cfg.PeerQuotaFor(pubkey)
-	}
-	if d.store.OverQuota(pubkey, sha, size, quota) {
+	ok, release := d.reserveQuota(pubkey, sha, size)
+	if !ok {
 		return errQuotaExceeded
 	}
+	defer release()
 	return d.store.Keep(ctx, khatrublossom.BlobDescriptor{
 		URL:      d.cfg.ServiceURL + "/" + sha,
 		SHA256:   sha,

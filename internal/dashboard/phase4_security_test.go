@@ -3,6 +3,7 @@ package dashboard
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -96,5 +97,52 @@ func TestKeepLocalAggregatePeerCap(t *testing.T) {
 	body2[0] = 1 // distinct content -> distinct sha, new bytes
 	if err := d.keepLocal(ctx, peerPK, blossom.SHA256Hex(body2), "", "application/octet-stream", body2); err != errQuotaExceeded {
 		t.Errorf("60+60 exceeds the 100-byte aggregate cap: got %v, want errQuotaExceeded", err)
+	}
+}
+
+// Concurrent uploads must not each pass a committed-only quota check and collectively
+// overshoot (the bounded TOCTOU). With a 100-byte quota and six simultaneous 60-byte
+// uploads of distinct bytes, the in-flight reservation must let exactly one through.
+func TestReserveQuotaClosesConcurrentOvershoot(t *testing.T) {
+	ownerPK, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
+	ownerNpub, _ := nip19.EncodePublicKey(ownerPK)
+	d, _ := ownerMemberDash(t, ownerNpub)
+
+	peerPK, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
+	peerNpub, _ := nip19.EncodePublicKey(peerPK)
+	if _, err := d.cfg.PeerStore().Add(peers.Peer{Npub: peerNpub, URL: "http://p.local", Quota: 100}); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := context.Background()
+	const n = 6
+	results := make([]error, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		body := make([]byte, 60)
+		body[0] = byte(i) // distinct content -> distinct sha -> each is new bytes
+		wg.Add(1)
+		go func(i int, body []byte) {
+			defer wg.Done()
+			results[i] = d.keepLocal(ctx, peerPK, blossom.SHA256Hex(body), "", "application/octet-stream", body)
+		}(i, body)
+	}
+	wg.Wait()
+
+	success := 0
+	for _, e := range results {
+		switch e {
+		case nil:
+			success++
+		case errQuotaExceeded:
+		default:
+			t.Fatalf("unexpected error: %v", e)
+		}
+	}
+	if success != 1 {
+		t.Fatalf("concurrent uploads overshot the quota: %d succeeded, want exactly 1", success)
+	}
+	if used, _ := d.store.UsedBytes(peerPK); used > 100 {
+		t.Fatalf("committed usage %d exceeds the 100-byte quota", used)
 	}
 }
