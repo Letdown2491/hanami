@@ -272,6 +272,26 @@ func (d *Dashboard) ManageShares(w http.ResponseWriter, r *http.Request) {
 	d.serveLibrary(w, r, sess)
 }
 
+// ManageSharesPoll re-renders ONLY the shares pane, out of band, for the "a recipient
+// profile is still resolving" poller. Returning a fragment (not the whole page) via an OOB
+// swap of a fixed container avoids the self-referential swap that nested/duplicated the
+// shell; it mirrors the Peers OOB poll. The fresh fragment carries a fresh poller only
+// while recipients are still resolving, so it self-terminates.
+func (d *Dashboard) ManageSharesPoll(w http.ResponseWriter, r *http.Request) {
+	sess, ok := d.requireSession(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("content-type", "text/html; charset=utf-8")
+	_ = d.library.ExecuteTemplate(w, "shares-pane-oob", struct {
+		Shares        []shareRow
+		SharesPending bool
+	}{
+		Shares:        d.activeShareRows(sess.Pubkey),
+		SharesPending: d.recipientsPending(sess.Pubkey),
+	})
+}
+
 // RevokeShare revokes one of the caller's shares and returns to where the revoke
 // came from (the shares page, or the library when revoked from the created modal).
 func (d *Dashboard) RevokeShare(w http.ResponseWriter, r *http.Request) {

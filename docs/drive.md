@@ -198,11 +198,15 @@ separates this instance's own events from backups a peer pushed here.
 - **Capture.** Every drive-critical event is written to the vault the moment it is
   signed, before it is sent to relays, so a total relay-publish failure still leaves
   a durable copy.
-- **Read heal + re-seed.** The relay reads for the drive key and the node set are
-  reconciled with the vault (newest-wins). An event the relays lost or lag on is
-  served from the vault and re-broadcast (unchanged signature) to relays in the
-  background, with a per-event cooldown. So a relay that dropped part or all of the
-  index is transparently backfilled on the next load.
+- **Vault-first reads + reconcile.** Reads for the drive key and the node set are served
+  from the vault first, so a render paints from local SQLite instantly and never blocks on
+  a slow (or again-down) relay, even right after a restart when the in-memory cache is cold.
+  The relays are reconciled behind the paint (single-flighted per session): an event they
+  hold newer (a change from another device) is captured into the vault and the view
+  refreshed on a later render; an event they lost or lag on is re-broadcast (unchanged
+  signature) with a per-event cooldown, so a relay that dropped part or all of the index is
+  transparently backfilled. A fresh disk with an empty vault does one blocking relay read on
+  the first load, then captures it so every later load is served locally.
 - **Peer replication + restore.** The peer-backup pass pushes the index to each peer
   (node-key authed `POST /peer/events`, quota'd, signature-verified) before blobs,
   since the index is tiny and its loss is unrecoverable. On a fresh disk the drive is

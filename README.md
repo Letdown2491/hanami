@@ -47,9 +47,11 @@ their Bloom origins.
   reassembled from separate events; a one-way, non-destructive **Bloom Migration**
   imports a legacy library, and an **Unindexed** view surfaces blobs not yet in the
   drive so nothing looks lost. The drive key and nodes, which otherwise live only on
-  relays, are kept in a durable local store (and backed up to peers), healed on read,
-  and re-seeded to any relay that dropped them, so a relay prune or loss can't take
-  the index or your private-file keys with it. The drive is the default storage model:
+  relays, are kept in a durable local store (and backed up to peers): reads are served
+  from that local store first, so the library paints instantly even right after a restart,
+  and the relays are reconciled in the background, with any relay that dropped an event
+  re-seeded from the local copy, so a relay prune or loss can't take the index or your
+  private-file keys with it. The drive is the default storage model:
   a fresh instance starts on an empty drive, and a pre-drive library is brought in via
   a one-time, non-destructive Bloom import. **Private files** additionally encrypt the blob with a per-file key
   before upload (Blossom only ever stores ciphertext); decrypt-and-serve with Range

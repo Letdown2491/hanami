@@ -37,6 +37,12 @@ plus operator-facing hardening. No breaking changes: the config format, event ki
   cached, the drive check never triggers a signer round-trip on the render path, and a
   page paints from the last-good view and refreshes behind it, so it never blanks to an
   empty folder while a refresh runs.
+- **The library paints instantly after a restart.** The drive index and key are now read
+  from the durable local vault first and the relays reconciled behind the paint, so a cold
+  start (empty in-memory cache) renders your files from local storage in milliseconds
+  instead of waiting on a NIP-65 relay read, which could leave the library looking empty
+  for several seconds. A change made on another device still lands, captured from the
+  relays on the next background reconcile.
 - **Durability "at risk" now makes sense.** The redundancy target is capped at what you
   can actually reach (built-in store + your servers + backup peers), so a file on every
   place you have reads as safe instead of "at risk" against an impossible number, and a
@@ -55,6 +61,10 @@ plus operator-facing hardening. No breaking changes: the config format, event ki
 - A member purge no longer briefly freezes the whole instance; signing out no longer
   leaves your decrypted file list in memory; a per-render full-table scan was removed;
   and a backup peer that under-reports its list no longer shows as "perpetually behind".
+- **The Shared links page no longer stacks duplicate copies of itself.** Its "a recipient
+  profile is still resolving" poller re-rendered through a self-referential swap that
+  appended a fresh copy of the pane on every tick; it now refreshes the pane in place via
+  an out-of-band swap (the same pattern the Peers poller uses).
 - **SVG images now show thumbnails and previews** (public and private files). They were
   routed through the raster thumbnailer (which can't decode SVG) and showed a broken
   image; they now render inline as images under a strict `Content-Security-Policy` that

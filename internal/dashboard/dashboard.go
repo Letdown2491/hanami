@@ -154,15 +154,16 @@ type Dashboard struct {
 	shareGone            *template.Template
 	shareAuth            *template.Template
 
-	mu              sync.Mutex
-	cache           map[string]hydrateEntry // pubkey -> folders/private
-	driveKeys       map[string][32]byte     // pubkey -> unlocked drive key (in-memory only; one signer decrypt per session)
-	restoreDone     map[string]bool         // pubkey -> a peer vault-restore reached a definitive outcome (restored, or all backup peers confirmed empty)
-	restoreInflight map[string]bool         // pubkey -> a restore attempt is running (single-flight)
-	restoreAt       map[string]time.Time    // pubkey -> last restore attempt, to throttle retries while peers are down
-	reseedMu        sync.Mutex              // guards reseededAt
-	reseededAt      map[string]time.Time    // "pubkey|kind:dtag" -> last relay reseed, throttles perpetual re-broadcast of a lost event
-	driveKeyGen     sync.Mutex              // serializes drive-key create-on-first-use so two writers can't mint divergent keys
+	mu                sync.Mutex
+	cache             map[string]hydrateEntry // pubkey -> folders/private
+	driveKeys         map[string][32]byte     // pubkey -> unlocked drive key (in-memory only; one signer decrypt per session)
+	restoreDone       map[string]bool         // pubkey -> a peer vault-restore reached a definitive outcome (restored, or all backup peers confirmed empty)
+	restoreInflight   map[string]bool         // pubkey -> a restore attempt is running (single-flight)
+	restoreAt         map[string]time.Time    // pubkey -> last restore attempt, to throttle retries while peers are down
+	reconcileInflight map[string]bool         // "<pubkey>|nodes" / "<pubkey>|appdata" -> a background relay reconcile is running (single-flight), so vault-first renders don't each spawn a relay sweep
+	reseedMu          sync.Mutex              // guards reseededAt
+	reseededAt        map[string]time.Time    // "pubkey|kind:dtag" -> last relay reseed, throttles perpetual re-broadcast of a lost event
+	driveKeyGen       sync.Mutex              // serializes drive-key create-on-first-use so two writers can't mint divergent keys
 
 	hydrateMu       sync.Mutex                        // guards hydrateInflight
 	hydrateInflight map[string]*hydrateCall           // pubkey -> in-flight background hydrate (single-flight)
@@ -257,6 +258,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		driveKeys:            map[string][32]byte{},
 		restoreDone:          map[string]bool{},
 		restoreInflight:      map[string]bool{},
+		reconcileInflight:    map[string]bool{},
 		restoreAt:            map[string]time.Time{},
 		reseededAt:           map[string]time.Time{},
 		hydrateInflight:      map[string]*hydrateCall{},
@@ -2517,6 +2519,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/app/share", d.authed(d.CreateShare))
 	mux.HandleFunc("/app/share-revoke", d.authed(d.RevokeShare))
 	mux.HandleFunc("/shares", d.authed(d.ManageShares))
+	mux.HandleFunc("/shares/poll", d.authed(d.ManageSharesPoll))
 	mux.HandleFunc("/help", d.authed(d.ServeHelp))
 	// Public: the recipient of a share link has no session; the id is the capability.
 	mux.HandleFunc("/s/", d.ShareRoute)

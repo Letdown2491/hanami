@@ -19,62 +19,174 @@ import (
 // every cold load forever.
 const reseedCooldown = 10 * time.Minute
 
-// fetchAppDataVaulted loads app-data namespaces from relays, then reconciles the
-// result with the durable vault (newest-wins). A namespace the relays lost or lag on
-// is served from the vault and re-broadcast to relays in the background; a namespace
-// the relays have fresher (e.g. another device just wrote it) refreshes the vault.
-// Read heal and re-seed both work off already-signed events, so neither needs the
-// signer; a signer-less session still sees and re-seeds its vaulted drive.
+// fetchAppDataVaulted returns app-data namespaces vault-first: the durable local copy is
+// authoritative for the paint (instant, offline-capable, and signer-free), and the relays
+// are reconciled behind it. So a restart, or a slow/again-down relay, never blocks reading
+// the drive key (or prefs/pins): they come straight from hanami's own SQLite, and a change
+// another device made lands on a later render once the background reconcile captures it. A
+// namespace the vault doesn't hold yet (a fresh instance) falls back to a blocking relay
+// read for that namespace, captured (signature-checked) so every later load is instant.
 func (d *Dashboard) fetchAppDataVaulted(ctx context.Context, sess *session.Session, namespaces ...string) map[string]*nostr.Event {
-	evs := d.fetchAppData(ctx, sess.Relays, sess.Pubkey, namespaces...)
 	if d.vault == nil {
-		return evs
+		return d.fetchAppData(ctx, sess.Relays, sess.Pubkey, namespaces...)
 	}
+	out := make(map[string]*nostr.Event, len(namespaces))
+	var missing []string
+	for _, ns := range namespaces {
+		stored, err := d.vault.Get(sess.Pubkey, appdata.Kind, ns)
+		if err != nil {
+			log.Printf("eventvault: read %s: %v", ns, err)
+		}
+		if stored != nil {
+			out[ns] = stored
+			continue
+		}
+		missing = append(missing, ns)
+	}
+	if len(missing) > 0 {
+		// Nothing durable for these yet (fresh disk): one blocking relay read so a first
+		// load still resolves them, capturing each (signature-checked) so later loads serve
+		// from the vault.
+		relayEvs := d.fetchAppData(ctx, sess.Relays, sess.Pubkey, missing...)
+		for _, ns := range missing {
+			ev := relayEvs[ns]
+			if ev == nil {
+				continue
+			}
+			out[ns] = ev
+			if acceptableVaultEvent(ev) {
+				if e := d.vault.Put(ev, eventvault.Local); e != nil {
+					log.Printf("eventvault: capture %s: %v", ns, e)
+				}
+			}
+		}
+	}
+	d.reconcileAppDataAsync(sess, namespaces)
+	return out
+}
+
+// reconcileAppDataAsync syncs the vault's app-data namespaces with the relays behind the
+// paint (single-flight per session): a namespace the relays have fresher (another device
+// wrote it) freshens the vault and refreshes the view; one the relays lost or lag on is
+// re-seeded from the durable copy.
+func (d *Dashboard) reconcileAppDataAsync(sess *session.Session, namespaces []string) {
+	key := sess.Pubkey + "|appdata"
+	if !d.beginReconcile(key) {
+		return
+	}
+	go func() {
+		defer d.endReconcile(key)
+		ctx, cancel := context.WithTimeout(context.Background(), hydrateTimeout)
+		defer cancel()
+		if d.reconcileAppData(ctx, sess, namespaces) {
+			d.refreshFromVault(sess.Pubkey)
+		}
+	}()
+}
+
+// reconcileAppData does the relay round-trip for reconcileAppDataAsync and returns true if
+// the vault gained a newer event (so the caller can refresh the now-stale view). Read heal
+// and re-seed both work off already-signed events, so neither needs the signer.
+func (d *Dashboard) reconcileAppData(ctx context.Context, sess *session.Session, namespaces []string) bool {
+	relayEvs := d.fetchAppData(ctx, sess.Relays, sess.Pubkey, namespaces...)
+	freshened := false
 	var reseed []nostr.Event
 	for _, ns := range namespaces {
-		relayEv := evs[ns]
+		relayEv := relayEvs[ns]
 		stored, err := d.vault.Get(sess.Pubkey, appdata.Kind, ns)
 		if err != nil {
 			log.Printf("eventvault: read %s: %v", ns, err)
 			continue
 		}
-		if stored == nil {
+		switch {
+		case stored == nil:
 			// Verify the relay event's signature before it enters the durable vault, so a
 			// lying relay can't poison the system-of-record even if the pool's own
 			// verification were ever disabled (defense in depth, matching the peer paths).
 			if relayEv != nil && acceptableVaultEvent(relayEv) {
 				if e := d.vault.Put(relayEv, eventvault.Local); e != nil {
 					log.Printf("eventvault: capture %s: %v", ns, e)
+				} else {
+					freshened = true
 				}
 			}
-			continue
-		}
-		switch {
 		case relayEv == nil || stored.CreatedAt > relayEv.CreatedAt:
-			evs[ns] = stored // heal the read from the durable copy
-			reseed = append(reseed, *stored)
+			reseed = append(reseed, *stored) // relays lost/lag: re-seed the durable copy
 		case relayEv.CreatedAt > stored.CreatedAt:
 			if acceptableVaultEvent(relayEv) { // relays ahead: freshen (signature-checked)
 				if e := d.vault.Put(relayEv, eventvault.Local); e != nil {
 					log.Printf("eventvault: freshen %s: %v", ns, e)
+				} else {
+					freshened = true
 				}
 			}
 		}
 	}
 	d.reseedRelays(sess, reseed)
-	return evs
+	return freshened
 }
 
-// fetchDriveNodesVaulted loads the drive's nodes from relays, captures only the ones
-// new or newer than the vault (the delta, in one transaction, off the render's hot
-// path), then heals the set with any node the vault holds that the relays lost or lag
-// on, re-seeding those to relays. So a relay that dropped part (or all) of the drive
-// index is transparently backfilled from hanami's own durable copy on the next load.
+// fetchDriveNodesVaulted returns the drive's nodes vault-first: the durable local copy is
+// authoritative for the paint (instant, offline-capable), and the relays are reconciled
+// behind it. So a restart, or a slow/again-down relay, never blanks the drive: it renders
+// from hanami's own SQLite immediately (every node the user writes is captured there before
+// it ever reaches a relay, see publish), and a change made on another device (or a node a
+// relay ran ahead on) lands on a later render once the background reconcile captures it. An
+// empty vault (a fresh instance that hasn't captured the drive yet) falls back to a
+// blocking relay read for this one paint, capturing it so every later load is instant.
 func (d *Dashboard) fetchDriveNodesVaulted(ctx context.Context, sess *session.Session) []*nostr.Event {
-	relayEvs := d.fetchDriveNodes(ctx, sess.Relays, sess.Pubkey)
 	if d.vault == nil {
+		return d.fetchDriveNodes(ctx, sess.Relays, sess.Pubkey)
+	}
+	stored, err := d.vault.AllFor(sess.Pubkey, eventvault.Local, drive.NodeKind)
+	if err != nil {
+		log.Printf("eventvault: load nodes: %v", err)
+	}
+	if len(stored) == 0 {
+		// Nothing durable yet: a first load on a fresh disk. Do the blocking relay read so
+		// the user still sees their drive, capturing it (signature-checked) so the next load
+		// is served from the vault.
+		relayEvs := d.fetchDriveNodes(ctx, sess.Relays, sess.Pubkey)
+		var fresh []*nostr.Event
+		for _, ev := range relayEvs {
+			if ev != nil && acceptableVaultEvent(ev) {
+				fresh = append(fresh, ev)
+			}
+		}
+		if len(fresh) > 0 {
+			if e := d.vault.PutMany(fresh); e != nil {
+				log.Printf("eventvault: capture nodes: %v", e)
+			}
+		}
 		return relayEvs
 	}
+	d.reconcileDriveNodesAsync(sess)
+	return stored
+}
+
+// reconcileDriveNodesAsync syncs the vault's drive nodes with the relays behind the paint
+// (single-flight per session): a node the relays have newer (a change from another device)
+// is captured into the vault and the view refreshed; a node the relays lost or lag on is
+// re-seeded from the durable copy.
+func (d *Dashboard) reconcileDriveNodesAsync(sess *session.Session) {
+	key := sess.Pubkey + "|nodes"
+	if !d.beginReconcile(key) {
+		return
+	}
+	go func() {
+		defer d.endReconcile(key)
+		ctx, cancel := context.WithTimeout(context.Background(), hydrateTimeout)
+		defer cancel()
+		if d.reconcileDriveNodes(ctx, sess) {
+			d.refreshFromVault(sess.Pubkey)
+		}
+	}()
+}
+
+// reconcileDriveNodes does the relay round-trip for reconcileDriveNodesAsync and returns
+// true if the vault gained a newer node (so the caller can refresh the now-stale view).
+func (d *Dashboard) reconcileDriveNodes(ctx context.Context, sess *session.Session) bool {
+	relayEvs := d.fetchDriveNodes(ctx, sess.Relays, sess.Pubkey)
 	stored, err := d.vault.AllFor(sess.Pubkey, eventvault.Local, drive.NodeKind)
 	if err != nil {
 		log.Printf("eventvault: load nodes: %v", err)
@@ -93,8 +205,8 @@ func (d *Dashboard) fetchDriveNodesVaulted(ctx context.Context, sess *session.Se
 			byID[id] = ev
 		}
 	}
-	// Capture only the delta the relays are ahead on (steady state is empty, so no
-	// write burst on the common cold render).
+	// Capture the delta the relays are ahead on (a node another device wrote), in one
+	// transaction, off the render's hot path.
 	var fresh []*nostr.Event
 	for id, ev := range byID {
 		if sv := storedByID[id]; sv == nil || ev.CreatedAt > sv.CreatedAt {
@@ -103,26 +215,58 @@ func (d *Dashboard) fetchDriveNodesVaulted(ctx context.Context, sess *session.Se
 			}
 		}
 	}
+	freshened := false
 	if len(fresh) > 0 {
 		if e := d.vault.PutMany(fresh); e != nil {
 			log.Printf("eventvault: capture nodes: %v", e)
+		} else {
+			freshened = true
 		}
 	}
-	// Heal: pull in any node the relays lost or lag on, and re-seed those.
+	// Heal: re-seed any node the relays lost or lag on from the durable copy.
 	var reseed []nostr.Event
 	for _, sv := range stored {
 		id := sv.Tags.GetD()
 		if cur, ok := byID[id]; !ok || sv.CreatedAt > cur.CreatedAt {
-			byID[id] = sv
 			reseed = append(reseed, *sv)
 		}
 	}
 	d.reseedRelays(sess, reseed)
-	out := make([]*nostr.Event, 0, len(byID))
-	for _, ev := range byID {
-		out = append(out, ev)
+	return freshened
+}
+
+// beginReconcile single-flights a background relay reconcile under key ("<pubkey>|nodes"
+// or "<pubkey>|appdata") so overlapping vault-first renders don't each spawn a relay
+// sweep. The caller must endReconcile when the goroutine finishes.
+func (d *Dashboard) beginReconcile(key string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.reconcileInflight[key] {
+		return false
 	}
-	return out
+	d.reconcileInflight[key] = true
+	return true
+}
+
+func (d *Dashboard) endReconcile(key string) {
+	d.mu.Lock()
+	d.reconcileInflight[key] = false
+	d.mu.Unlock()
+}
+
+// refreshFromVault stale-marks the cached view and drops the cached drive-node set, so the
+// next render rebuilds the tree from the freshened vault (a change reconciled in from the
+// relays) while still serving the last-good view instantly in the meantime. Unlike a write
+// (which keeps the node cache, its pending overlay carrying the change), a reconcile has no
+// overlay, so the stale node cache must be dropped for the change to surface.
+func (d *Dashboard) refreshFromVault(pubkey string) {
+	d.mu.Lock()
+	if c, ok := d.cache[pubkey]; ok {
+		c.at = time.Time{} // zero time → not fresh → cachedView serves stale + kicks a background refresh
+		d.cache[pubkey] = c
+	}
+	delete(d.driveNodes, pubkey)
+	d.mu.Unlock()
 }
 
 // reseedRelays re-broadcasts already-signed vault events the relays were missing or

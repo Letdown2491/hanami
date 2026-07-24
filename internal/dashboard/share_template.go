@@ -53,7 +53,9 @@ const shareCreatedHTML = `
 // main pane (when .SharedActive). Parsed into the library template alongside
 // duraMeterDefine, so /shares reuses the sidebar + chrome instead of a standalone
 // page. Link-centric: each active share with its audience, expiry, and revoke.
-const sharesPaneDefine = `{{define "shares-pane"}}<div class="pane pane-wide" id="shares-pane">
+const sharesPaneDefine = `{{define "shares-pane"}}<div class="pane pane-wide" id="shares-pane">{{template "shares-pane-inner" .}}</div>{{end}}
+{{define "shares-pane-oob"}}<div id="shares-pane" h-oob="inner">{{template "shares-pane-inner" .}}</div>{{end}}
+{{define "shares-pane-inner"}}
   {{if .Shares}}
   <div class="pane-sub pane-sub-top">{{len .Shares}} active link{{if ne (len .Shares) 1}}s{{end}}, each served through this server. Revoking one or letting it expire stops it, though a public file stays reachable by anyone who already has its hash.</div>
   <table class="list share-tbl">
@@ -79,8 +81,8 @@ const sharesPaneDefine = `{{define "shares-pane"}}<div class="pane pane-wide" id
     <p class="empty-sub">Open any file or folder's ⋯ menu and choose <b>Share</b> to create a link. Your links appear here to copy or revoke.</p>
   </div>
   {{end}}
-  {{if .SharesPending}}<span h-get="/shares" h-trigger="load delay:2s" h-target="#shares-pane" h-swap="outer" h-select="#shares-pane" style="display:none" aria-hidden="true"></span>{{end}}
-</div>{{end}}`
+  {{if .SharesPending}}<span h-get="/shares/poll" h-trigger="load delay:2s" h-target="this" h-swap="none" style="display:none" aria-hidden="true"></span>{{end}}
+{{end}}`
 
 // kindGlyphSVG is a clean per-file-type glyph (no text), keyed on the current
 // context's .Kind. Reused wherever a share renders a file row.

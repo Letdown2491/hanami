@@ -74,6 +74,73 @@ func TestFetchDriveNodesVaultedHeals(t *testing.T) {
 	}
 }
 
+// signedAppData builds a signed app-data event for a namespace, so it passes
+// acceptableVaultEvent's signature check (the durable-capture gate).
+func signedAppData(t *testing.T, sgn signer.Signer, pk, ns string, at nostr.Timestamp) *nostr.Event {
+	t.Helper()
+	ev := &nostr.Event{PubKey: pk, Kind: appdata.Kind, CreatedAt: at, Tags: nostr.Tags{{"d", ns}}, Content: "ciphertext"}
+	if err := sgn.SignEvent(context.Background(), ev); err != nil {
+		t.Fatal(err)
+	}
+	return ev
+}
+
+// Vault-first: the paint is served from the durable local copy WITHOUT blocking on (or
+// waiting for) the relays, even when the relays hold a newer version. The newer version is
+// only reconciled in behind the paint (tested separately), so a slow relay can't delay the
+// first render.
+func TestFetchAppDataVaultedServesVaultFirst(t *testing.T) {
+	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
+	d, _ := testDash(t, sessions)
+	sk := nostr.GeneratePrivateKey()
+	pk, _ := nostr.GetPublicKey(sk)
+	sgn, _ := signer.NewLocal(sk)
+	ns := appdata.NSDriveKey
+
+	old := signedAppData(t, sgn, pk, ns, 100)
+	if err := d.vault.Put(old, eventvault.Local); err != nil {
+		t.Fatal(err)
+	}
+	newer := signedAppData(t, sgn, pk, ns, 200)
+	d.appdataFetch = func(context.Context, []string, string, ...string) map[string]*nostr.Event {
+		return map[string]*nostr.Event{ns: newer} // relays are ahead
+	}
+
+	evs := d.fetchAppDataVaulted(context.Background(), &session.Session{Pubkey: pk}, ns)
+	if evs[ns] == nil || evs[ns].ID != old.ID {
+		t.Fatalf("vault-first must serve the local copy on the paint, got %+v", evs[ns])
+	}
+}
+
+// The background reconcile freshens the vault when the relays are ahead (a change made on
+// another device) and signals that the view is now stale, so the change surfaces on a
+// later render.
+func TestReconcileAppDataFreshensVault(t *testing.T) {
+	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
+	d, _ := testDash(t, sessions)
+	sk := nostr.GeneratePrivateKey()
+	pk, _ := nostr.GetPublicKey(sk)
+	sgn, _ := signer.NewLocal(sk)
+	ns := appdata.NSDriveKey
+
+	old := signedAppData(t, sgn, pk, ns, 100)
+	if err := d.vault.Put(old, eventvault.Local); err != nil {
+		t.Fatal(err)
+	}
+	newer := signedAppData(t, sgn, pk, ns, 200)
+	d.appdataFetch = func(context.Context, []string, string, ...string) map[string]*nostr.Event {
+		return map[string]*nostr.Event{ns: newer}
+	}
+
+	if !d.reconcileAppData(context.Background(), &session.Session{Pubkey: pk}, []string{ns}) {
+		t.Fatal("reconcile should report the vault was freshened")
+	}
+	got, err := d.vault.Get(pk, appdata.Kind, ns)
+	if err != nil || got == nil || got.ID != newer.ID {
+		t.Fatalf("vault should now hold the relay-newer event, got %+v (err %v)", got, err)
+	}
+}
+
 // The restore latch must only close on a DEFINITIVE outcome, so a transient peer
 // outage (non-definitive) leaves the door open to retry rather than declaring the user
 // keyless (which would let ensureDriveKey mint a divergent key and orphan files).
