@@ -737,6 +737,17 @@ func effType(t, fallback string) string {
 	return fallback
 }
 
+// preferUploaded chooses the per-owner drive-node upload time over the shared blob
+// row's, so a co-owner of the identical bytes can't shift another owner's displayed
+// timestamp (or sort order) by re-uploading. Falls back to the shared value for a blob
+// with no drive node (an unindexed blob has no per-owner metadata of its own).
+func preferUploaded(node, shared int64) int64 {
+	if node > 0 {
+		return node
+	}
+	return shared
+}
+
 // WithHydrator overrides how folders/private are fetched (used in tests).
 func (d *Dashboard) WithHydrator(h Hydrator) *Dashboard {
 	d.hydrate = h
@@ -1370,7 +1381,7 @@ func classifyPub(it library.Item, privateShas map[string]bool, pred blossom.Pred
 	if name == "" {
 		name = short(it.SHA256)
 	}
-	itemKind, ext = kindAndExt(effType(it.Type, typeBySha[it.SHA256]), name)
+	itemKind, ext = kindAndExt(effType(typeBySha[it.SHA256], it.Type), name)
 	// The Unindexed view lists its items regardless of the kind filter (it is its
 	// own scope), so it isn't narrowed to a content kind.
 	visible = !privateView && (unindexedView || kind == "" || itemKind == kind)
@@ -1742,7 +1753,8 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	signerReady := d.signerReady(sess)
 	folderList, priv, lib := d.cachedView(r.Context(), sess)
 	nameBySha := d.nameMap(r.Context(), sess, folderList)
-	typeBySha := d.typeMap(r.Context(), sess) // drive-node type, a fallback when /list carries none
+	typeBySha := d.typeMap(r.Context(), sess)   // drive-node type, a fallback when /list carries none
+	nodeMeta := d.publicMeta(r.Context(), sess) // per-owner drive-node metadata (uploaded time), authoritative over the shared blob row
 
 	// A NIP-07 browser signer's bridge is down (notably right after a service restart): the
 	// drive key can't decrypt, so the drive is unavailable and the view would otherwise fall
@@ -1896,7 +1908,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			if privateShas[lib.Items[i].SHA256] {
 				continue
 			}
-			k, _ := kindAndExt(effType(lib.Items[i].Type, typeBySha[lib.Items[i].SHA256]), nameBySha[lib.Items[i].SHA256])
+			k, _ := kindAndExt(effType(typeBySha[lib.Items[i].SHA256], lib.Items[i].Type), nameBySha[lib.Items[i].SHA256])
 			kindCounts[k]++
 		}
 		for _, e := range priv.Entries {
@@ -1927,7 +1939,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		}
 		// Append a canonical extension so the copied link previews in Nostr clients
 		// (they decide by URL extension; the server ignores it and serves by hash).
-		direct := base + "/" + it.SHA256 + blobExt(effType(it.Type, typeBySha[it.SHA256]), name)
+		direct := base + "/" + it.SHA256 + blobExt(effType(typeBySha[it.SHA256], it.Type), name)
 		copies := copiesFrom(servers, it.Local) + peerCopies
 		hs := healthState(copies, target)
 		bump(&viewSummary, hs)
@@ -1944,7 +1956,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			IsWallpaper: it.SHA256 == prefs.Wallpaper, Back: backURI,
 			IsPinned: isPinned(pins, "file", it.SHA256),
 			CanAdopt: unindexedView && it.Type != "application/octet-stream",
-			bytes:    it.Size, uploaded: it.Uploaded,
+			bytes:    it.Size, uploaded: preferUploaded(nodeMeta[it.SHA256].UploadedAt, it.Uploaded),
 		})
 	}
 	for _, e := range privEntries {

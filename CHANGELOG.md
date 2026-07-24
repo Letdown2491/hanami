@@ -13,6 +13,14 @@ All notable changes to hanami are documented here. The format is based on
   probes and records it as a remote location. Recording it had double-counted the built-in
   store, so a file on This server plus one remote server showed "3x" instead of "2x".
 
+### Security
+- **A co-owner can no longer shift another owner's file metadata.** On a multi-tenant
+  instance, two members who upload the identical bytes share one content-addressed blob
+  row, so one could change the other's displayed MIME type and upload time by re-uploading.
+  Owner-facing display now reads the MIME and upload time from each owner's own (per-user,
+  encrypted) drive node, falling back to the shared row only for unindexed blobs, which have
+  no per-owner metadata by nature.
+
 ## [0.11.0] - 2026-07-24
 
 A whole-codebase security, performance, and durability audit (`docs/audit-0.11.0.md`)

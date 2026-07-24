@@ -42,3 +42,24 @@ func TestEffType(t *testing.T) {
 		t.Errorf("effType did not fall back: %q", got)
 	}
 }
+
+// Display resolves MIME and upload time from the per-owner drive node first, falling
+// back to the shared blob row only for a blob with no node (unindexed). So a co-owner of
+// the identical bytes can't shift another owner's shown type or timestamp: at the display
+// sites the node value (first arg) wins, and preferUploaded prefers the node time.
+func TestOwnerMetadataWinsOverSharedRow(t *testing.T) {
+	// node type present -> wins over whatever the shared row holds.
+	if got := effType("audio/mpeg", "application/zip"); got != "audio/mpeg" {
+		t.Errorf("node type should win over the shared row, got %q", got)
+	}
+	// no node (unindexed) -> shared row is the only source.
+	if got := effType("", "application/zip"); got != "application/zip" {
+		t.Errorf("unindexed blob should fall back to the shared row, got %q", got)
+	}
+	if got := preferUploaded(1700, 9999); got != 1700 {
+		t.Errorf("node upload time should win, got %d", got)
+	}
+	if got := preferUploaded(0, 9999); got != 9999 {
+		t.Errorf("no node time should fall back to the shared row, got %d", got)
+	}
+}

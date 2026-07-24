@@ -35,13 +35,14 @@ type PrivateEntry struct {
 // PrivateEntry (no key material) and is produced from the drive tree; a nil/zero
 // value means "no metadata known for this blob."
 type FileMeta struct {
-	SHA256  string
-	Name    string
-	Type    string
-	Size    *int64
-	Dim     string
-	Alt     string
-	Servers []string
+	SHA256     string
+	Name       string
+	Type       string
+	Size       *int64
+	Dim        string
+	Alt        string
+	Servers    []string
+	UploadedAt int64 // per-owner upload time from the drive node, so a co-owner of the same bytes can't shift it via the shared blob row
 }
 
 // PrivateList is the decrypted (or locked) private library.

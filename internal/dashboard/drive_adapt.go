@@ -67,7 +67,7 @@ func driveModel(tree *drive.Tree) ([]folders.Folder, privatelist.PrivateList, ma
 				if n.BlobHash != "" {
 					pubMeta[n.BlobHash] = privatelist.FileMeta{
 						SHA256: n.BlobHash, Name: n.Name, Type: n.MIME, Size: size,
-						Dim: n.Dim, Alt: n.Alt, Servers: n.Servers,
+						Dim: n.Dim, Alt: n.Alt, Servers: n.Servers, UploadedAt: n.UploadedAt,
 					}
 				}
 				continue

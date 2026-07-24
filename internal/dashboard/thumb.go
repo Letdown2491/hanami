@@ -233,7 +233,7 @@ func (d *Dashboard) canPoster(ctx context.Context, sess *session.Session, sha st
 	nameBySha := d.nameMap(ctx, sess, folderList)
 	for _, it := range lib.Items {
 		if strings.EqualFold(it.SHA256, sha) {
-			k, _ := kindAndExt(effType(it.Type, typeBySha[sha]), nameBySha[sha])
+			k, _ := kindAndExt(effType(typeBySha[sha], it.Type), nameBySha[sha])
 			return k == "video"
 		}
 	}
