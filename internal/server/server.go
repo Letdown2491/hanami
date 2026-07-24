@@ -19,8 +19,11 @@ import (
 // so callers (tests) can adjust ServiceURL once the listen address is known.
 func New(cfg *config.Config, store *blobstore.Store) (*khatru.Relay, *blossom.BlossomServer) {
 	relay := khatru.NewRelay()
+	// hanami serves its own NIP-11 document (dashboard.serveRelayInfo) so it can omit unset
+	// optional fields, which go-nostr's info struct would otherwise emit as validator-
+	// rejected empty strings. These stay set for khatru's internal use / consistency.
 	relay.Info.Name = "hanami"
-	relay.Info.Description = "a self-hosted Blossom server for a trusted group"
+	relay.Info.Description = "Your own encrypted drive on Nostr + Blossom, self-hosted and shareable with people you trust."
 	relay.Info.Software = "https://github.com/Letdown2491/hanami"
 
 	bl := blossom.New(relay, cfg.ServiceURL)

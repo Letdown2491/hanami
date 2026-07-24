@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"log"
@@ -2493,7 +2494,14 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 		// two things a Blossom/Nostr client does at the root: a websocket upgrade
 		// or a NIP-11 (application/nostr+json) request. Note: helm.js's boosted
 		// navigation does NOT send Accept: text/html, so we must not gate on it.
-		if r.URL.Path == "/" && r.Method == http.MethodGet && !isWebsocket(r) && !wantsNostr(r) {
+		if r.URL.Path == "/" && r.Method == http.MethodGet && !isWebsocket(r) {
+			if wantsNostr(r) {
+				// Serve our own NIP-11 doc rather than khatru's: go-nostr's info struct has
+				// no omitempty, so khatru would emit empty pubkey/contact/icon/banner that
+				// fail NIP-11 validators (nostr.watch). Ours omits what isn't set.
+				d.serveRelayInfo(w, r)
+				return
+			}
 			d.ServeIndex(w, r)
 			return
 		}
@@ -2601,6 +2609,51 @@ func (d *Dashboard) blossomGuard(next http.Handler) http.Handler {
 
 func wantsNostr(r *http.Request) bool {
 	return strings.Contains(r.Header.Get("Accept"), "application/nostr+json")
+}
+
+// hanami's NIP-11 branding. icon/banner are the hanami-hosted image URLs (same for every
+// instance); leave "" until the images exist, and they're omitted (not emitted empty, which
+// would fail validators). The per-instance pubkey/version are filled in at serve time.
+const (
+	relayIcon   = "" // TODO: set to the hanami icon image URL (https://…)
+	relayBanner = "" // TODO: set to the hanami banner image URL (https://…)
+)
+
+// relayInfo is hanami's NIP-11 relay information document. Unlike go-nostr's nip11 struct,
+// the optional fields carry omitempty, so an unset pubkey/contact/icon/banner is ABSENT
+// (valid) rather than an empty string (which NIP-11 validators reject).
+type relayInfo struct {
+	Name          string `json:"name"`
+	Description   string `json:"description"`
+	PubKey        string `json:"pubkey,omitempty"`
+	Contact       string `json:"contact,omitempty"`
+	SupportedNIPs []int  `json:"supported_nips"`
+	Software      string `json:"software"`
+	Version       string `json:"version"`
+	Icon          string `json:"icon,omitempty"`
+	Banner        string `json:"banner,omitempty"`
+}
+
+// serveRelayInfo answers a NIP-11 request (GET / with Accept: application/nostr+json). The
+// pubkey is the owner's HEX key (validators reject an npub or an empty string) and the
+// version tracks appVersion, so it updates automatically on every release bump.
+func (d *Dashboard) serveRelayInfo(w http.ResponseWriter, r *http.Request) {
+	owner, _ := d.cfg.OwnerPubkey() // hex; "" (omitted) if no owner is configured
+	info := relayInfo{
+		Name:        "hanami",
+		Description: "Your own encrypted drive on Nostr + Blossom, self-hosted and shareable with people you trust.",
+		PubKey:      owner,
+		// hanami's fixed relay feature set (kept in sync with the khatru/blossom surface):
+		// NIP-01 base, 11 this doc, 40 expiration, 42 auth, 70 protected, 86 management.
+		SupportedNIPs: []int{1, 11, 40, 42, 70, 86},
+		Software:      "https://github.com/Letdown2491/hanami",
+		Version:       appVersion,
+		Icon:          relayIcon,
+		Banner:        relayBanner,
+	}
+	w.Header().Set("Content-Type", "application/nostr+json")
+	w.Header().Set("Access-Control-Allow-Origin", "*") // NIP-11 is public, non-credentialed
+	_ = json.NewEncoder(w).Encode(info)
 }
 
 func isWebsocket(r *http.Request) bool {
