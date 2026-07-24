@@ -3,6 +3,8 @@ package dashboard
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"io"
 	"net/http"
 	"strings"
 
@@ -37,15 +39,42 @@ func (d *Dashboard) PrivateBlob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Fast path: a segmented blob (no stored nonce) held in the local store streams
+	// straight to the response, decrypting one segment at a time with Range/seek, so
+	// a large private file never buffers its whole plaintext. Content-type is still
+	// sniff-proofed by serveBlobSafely (never the attacker-influenced entry.Type).
+	if entry.Encryption != nil && entry.Encryption.IV == "" && d.store.Has(entry.SHA256) {
+		if rs, lerr := d.store.LoadBlob(r.Context(), entry.SHA256, ""); lerr == nil {
+			key, kerr := base64.StdEncoding.DecodeString(entry.Encryption.Key)
+			var size int64
+			if entry.Size != nil {
+				size = *entry.Size
+			}
+			var sr *privblob.SegmentReader
+			if kerr == nil {
+				sr, kerr = privblob.NewSegmentReader(rs, key, size)
+			}
+			if kerr == nil {
+				w.Header().Set("cache-control", "private, no-store")
+				serveBlobSafely(w, r, sha, sr)
+				if c, ok := rs.(io.Closer); ok {
+					c.Close()
+				}
+				return
+			}
+			if c, ok := rs.(io.Closer); ok {
+				c.Close()
+			}
+		}
+	}
+
+	// Fallback: the legacy whole-file format, or a blob only on remote servers.
+	// Buffered fetch + decrypt, bounded by the ingest limiter in privatePlaintext.
 	plain, err := d.privatePlaintext(r.Context(), sess, entry)
 	if err != nil {
 		http.Error(w, "encrypted blob unavailable", http.StatusNotFound)
 		return
 	}
-
-	// Serve with a sniff-proof content-type (never the attacker-influenced
-	// entry.Type): media inline, everything else as a download. Same protection
-	// as the public /blob proxy.
 	w.Header().Set("cache-control", "private, no-store")
 	serveBlobSafely(w, r, sha, bytes.NewReader(plain))
 }
@@ -78,7 +107,13 @@ func (d *Dashboard) privatePlaintext(ctx context.Context, sess *session.Session,
 	if err != nil {
 		return nil, err
 	}
-	return privblob.DecryptB64(entry.Encryption.Key, entry.Encryption.IV, ciphertext)
+	// Dual-format: a stored blobNonce (Encryption.IV) marks the legacy whole-file
+	// GCM format (pre-segmented / Bloom-migrated); its absence marks the segmented
+	// AEAD that new uploads write, whose nonces are derived, not stored.
+	if entry.Encryption.IV != "" {
+		return privblob.DecryptWholeFileB64(entry.Encryption.Key, entry.Encryption.IV, ciphertext)
+	}
+	return privblob.DecryptB64(entry.Encryption.Key, ciphertext)
 }
 
 func dedupeServers(a, b []string) []string {

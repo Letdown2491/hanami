@@ -28,7 +28,7 @@ func TestShareNpubGate(t *testing.T) {
 	d, store := testDash(t, sessions)
 
 	plain := []byte("gated secret")
-	keyB64, ivB64, ct, err := privblob.Encrypt(plain)
+	keyB64, ct, err := privblob.Encrypt(plain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestShareNpubGate(t *testing.T) {
 	recipSK := nostr.GeneratePrivateKey()
 	recipPK, _ := nostr.GetPublicKey(recipSK)
 	sh, err := d.shares.Create(shares.Share{
-		Owner: "owner", SHA: sha, Key: keyB64, IV: ivB64, Name: "g.txt", Mime: "text/plain",
+		Owner: "owner", SHA: sha, Key: keyB64, IV: "", Name: "g.txt", Mime: "text/plain",
 		Recipient: recipPK, Created: time.Now().Unix(),
 	})
 	if err != nil {
@@ -102,7 +102,7 @@ func TestShareServing(t *testing.T) {
 	d, store := testDash(t, sessions)
 
 	plain := []byte("secret share payload")
-	keyB64, ivB64, ct, err := privblob.Encrypt(plain)
+	keyB64, ct, err := privblob.Encrypt(plain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestShareServing(t *testing.T) {
 		t.Fatal(err)
 	}
 	sh, err := d.shares.Create(shares.Share{
-		Owner: "owner", SHA: sha, Key: keyB64, IV: ivB64, Name: "note.txt", Mime: "text/plain", Created: time.Now().Unix(),
+		Owner: "owner", SHA: sha, Key: keyB64, IV: "", Name: "note.txt", Mime: "text/plain", Created: time.Now().Unix(),
 	})
 	if err != nil {
 		t.Fatal(err)

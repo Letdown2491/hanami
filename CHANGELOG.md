@@ -6,6 +6,53 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-07-23
+
+Implements the encrypted-drive NIP's private-blob format and streams private files
+end to end, so hanami is spec-compliant and no longer memory-bound on file size.
+
+### Added
+- **Segmented AEAD for private files.** Private blobs are now encrypted with the
+  streaming segmented AEAD format defined in the NIP: 64 KiB AES-256-GCM segments with
+  a per-segment nonce derived from a counter plus a last-segment flag, concatenated
+  into one content-addressed blob (`encv: 1`, no stored nonce). Reordering or
+  truncating segments fails the tag. New private nodes also carry `ox` (the plaintext
+  hash) for integrity and dedup.
+- **Streaming large private files, no OOM.** Encryption and decryption run one segment
+  at a time, so a multi-GB private file uploads and serves with bounded memory. Uploads
+  spool the ciphertext into the local store as they encrypt (hashing on the fly), then
+  stream it out to each remote server; serving a local private blob streams straight to
+  the response and honors HTTP Range, so media seeks without decrypting the whole file.
+
+### Changed
+- Finalized the encrypted-drive NIP draft (`docs/nip-encrypted-drive.md`) and made the
+  code implement it: the `encv` version marker (so the segment size can evolve), the
+  optional `ox` plaintext hash, corrected private-blob rationale (ciphertext is never
+  deduplicated; identity is the plaintext hash), reserved `v`/`history` for future
+  optional versioning, preserve-unknown-fields, and the field names `blobHash`/`blobKey`.
+- Bumped the FIPS backup-sidecar pin to **v0.4.1** (`deploy/fips-sidecar/Dockerfile.fips`),
+  picking up its spanning-tree/MTU/bloom-filter fixes. v0.4.1 is wire-compatible with
+  v0.4.0 and needs no config migration; FIPS remains an optional transport with no
+  hanami code dependency.
+
+### Fixed
+- A four-lens review (crypto, concurrency/resource, security, correctness) of the new
+  code found no high/critical issues; the low-severity findings are fixed: a failed
+  local keep now shows the real reason instead of "stored"; an empty private non-image
+  upload is rejected again; the share serve now also streams segmented private files
+  (no whole-plaintext buffering); a failed drive-node publish rolls back the orphaned
+  ciphertext; the read path treats an unknown `encv` as unsupported rather than a tag
+  failure; and the empty-file segment's tag is authenticated on the streaming read
+  path. Added tests pinning the segment-nonce layout and the ciphertext→plaintext size
+  derivation.
+
+### Compatibility
+- New private uploads write the segmented format; existing private blobs in the old
+  whole-file GCM format (pre-segmented, or Bloom-migrated) stay **readable** (the read
+  path selects the format by whether a nonce is stored on the node). To move your own
+  files fully onto the new format, delete and re-upload them. Public files are
+  unaffected, they are plaintext blobs and were never encrypted.
+
 ## [0.9.7] - 2026-07-22
 
 Internal cleanup and a full documentation-accuracy pass ahead of the 1.0.0
@@ -650,7 +697,8 @@ desktop window shrunk down.
   official reference vectors, and private-blob / envelope decryption verified
   against WebCrypto golden vectors, so on-wire formats stay byte-compatible.
 
-[Unreleased]: https://github.com/Letdown2491/hanami/compare/v0.9.7...HEAD
+[Unreleased]: https://github.com/Letdown2491/hanami/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.10.0
 [0.9.7]: https://github.com/Letdown2491/hanami/releases/tag/v0.9.7
 [0.9.6]: https://github.com/Letdown2491/hanami/releases/tag/v0.9.6
 [0.9.5]: https://github.com/Letdown2491/hanami/releases/tag/v0.9.5

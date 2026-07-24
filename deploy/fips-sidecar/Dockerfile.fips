@@ -3,7 +3,7 @@
 # examples/sidecar-nostr-relay.
 FROM debian:trixie-slim
 
-ARG FIPS_VERSION=0.4.0
+ARG FIPS_VERSION=0.4.1
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         ca-certificates curl iproute2 iptables dnsmasq iputils-ping jq && \

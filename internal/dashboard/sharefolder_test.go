@@ -85,7 +85,7 @@ func TestFolderShareServe(t *testing.T) {
 	pubSha := put(pubBytes)
 
 	secret := []byte("the secret")
-	keyB64, ivB64, ct, err := privblob.Encrypt(secret)
+	keyB64, ct, err := privblob.Encrypt(secret)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestFolderShareServe(t *testing.T) {
 		Owner: "owner", Name: "Docs", Created: time.Now().Unix(),
 		Files: []shares.ShareFile{
 			{SHA: pubSha, Name: "note.txt", Mime: "text/plain", Public: true},
-			{SHA: privSha, Name: "secret.txt", Mime: "text/plain", Key: keyB64, IV: ivB64},
+			{SHA: privSha, Name: "secret.txt", Mime: "text/plain", Key: keyB64, IV: ""},
 		},
 	})
 	if err != nil {

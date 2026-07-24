@@ -2,7 +2,9 @@ package dashboard
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -430,6 +432,38 @@ func (d *Dashboard) serveShareBytes(w http.ResponseWriter, r *http.Request, serv
 	// fetch + decrypt through the ingest limiter so a burst of concurrent share
 	// fetches can't each hold a full blob in memory and OOM the daemon; release
 	// before the (possibly slow) client stream so a slow reader can't hold a slot.
+	// Streaming fast-path: a segmented private file (key set, no stored iv) held in
+	// the local store streams straight to the response with bounded memory + Range,
+	// so sharing a multi-GB private file doesn't buffer the whole plaintext. The
+	// plaintext size is derived from the stored ciphertext length.
+	if key != "" && iv == "" && d.store.Has(sha) {
+		if rs, lerr := d.store.LoadBlob(r.Context(), sha, ""); lerr == nil {
+			k, kerr := base64.StdEncoding.DecodeString(key)
+			var sr *privblob.SegmentReader
+			if kerr == nil {
+				ctSize, _ := rs.Seek(0, io.SeekEnd)
+				if _, serr := rs.Seek(0, io.SeekStart); serr == nil {
+					sr, kerr = privblob.NewSegmentReader(rs, k, privblob.PlainSizeFromCiphertext(ctSize))
+				} else {
+					kerr = serr
+				}
+			}
+			if kerr == nil {
+				w.Header().Set("cache-control", "private, no-store")
+				serveBlobSafely(w, r, name, sr)
+				if c, ok := rs.(io.Closer); ok {
+					c.Close()
+				}
+				return
+			}
+			if c, ok := rs.(io.Closer); ok {
+				c.Close()
+			}
+		}
+	}
+
+	// Fallback: legacy whole-file, remote-only, or public share. Buffered fetch +
+	// decrypt, bounded by the ingest limiter.
 	if !d.ingest.acquire(r.Context()) {
 		return
 	}
@@ -440,7 +474,13 @@ func (d *Dashboard) serveShareBytes(w http.ResponseWriter, r *http.Request, serv
 		return
 	}
 	if key != "" {
-		data, err = privblob.DecryptB64(key, iv, data)
+		// Dual-format: a stored iv (blobNonce) is the legacy whole-file GCM format;
+		// its absence is the segmented AEAD (derived nonces) that new uploads write.
+		if iv != "" {
+			data, err = privblob.DecryptWholeFileB64(key, iv, data)
+		} else {
+			data, err = privblob.DecryptB64(key, data)
+		}
 		if err != nil {
 			d.ingest.release()
 			http.Error(w, "could not decrypt the file", http.StatusInternalServerError)

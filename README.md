@@ -127,7 +127,7 @@ docker run -d --name hanami \
   -p 127.0.0.1:8787:8787 \
   -v hanami-data:/data \
   -v "$PWD/config.docker.toml:/etc/hanami/config.toml:ro" \
-  ghcr.io/letdown2491/hanami:latest         # or pin a version, e.g. :0.9.7
+  ghcr.io/letdown2491/hanami:latest         # or pin a version, e.g. :0.10.0
 ```
 
 Open <http://127.0.0.1:8787>. The image runs as a non-root user and stores blobs +

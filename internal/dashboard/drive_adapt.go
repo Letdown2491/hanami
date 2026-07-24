@@ -93,7 +93,11 @@ func driveModel(tree *drive.Tree) ([]folders.Folder, privatelist.PrivateList, ma
 // node carries no key (a corrupt/incomplete entry), so a keyless node isn't
 // presented as an openable-but-undecryptable private file.
 func driveEncryption(n drive.Node) *privatelist.Encryption {
-	if n.BlobKey == "" {
+	// A missing key (corrupt/incomplete), or an encryption-format version this build
+	// doesn't understand (encv > 1), means we can't decrypt it, so don't present it as
+	// an openable private file. A future encv:2 blob thus reads as "unsupported" here
+	// rather than being fed to the v1 segmenter and failing a tag check.
+	if n.BlobKey == "" || n.Encv > 1 {
 		return nil
 	}
 	return &privatelist.Encryption{Algorithm: "aes-gcm", Key: n.BlobKey, IV: n.BlobNonce}

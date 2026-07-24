@@ -323,6 +323,48 @@ func Upload(ctx context.Context, server string, body []byte, contentType string,
 	return d, nil
 }
 
+// UploadStream is Upload for a blob whose bytes are streamed from r and whose
+// sha256 is already known (the caller spooled the ciphertext to the local store
+// and re-reads it). size is the exact byte length, sent as Content-Length. The
+// blob is never buffered in memory here, so a large file uploads with bounded
+// memory. Same auth, pre-check, and descriptor handling as Upload.
+func UploadStream(ctx context.Context, server string, r io.Reader, sha string, size int64, contentType string, s signer.Signer, client ...*http.Client) (BlobDescriptor, error) {
+	ctx, cancel := context.WithTimeout(ctx, uploadTimeout)
+	defer cancel()
+	base := trimBase(server)
+	ct := contentType
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	if why, rejected := uploadRejected(ctx, base, sha, int(size), ct, s, client...); rejected {
+		return BlobDescriptor{}, fmt.Errorf("server won't accept this blob: %s", why)
+	}
+	auth, err := AuthHeader(ctx, s, "upload", base, sha)
+	if err != nil {
+		return BlobDescriptor{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, base+"/upload", r)
+	if err != nil {
+		return BlobDescriptor{}, err
+	}
+	req.ContentLength = size
+	req.Header.Set("authorization", auth)
+	req.Header.Set("content-type", ct)
+	res, err := pickClient(client).Do(req)
+	if err != nil {
+		return BlobDescriptor{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return BlobDescriptor{}, fmt.Errorf("HTTP %d · %s", res.StatusCode, reason(res))
+	}
+	var d BlobDescriptor
+	if err := json.NewDecoder(res.Body).Decode(&d); err != nil || d.SHA256 == "" {
+		d = BlobDescriptor{SHA256: sha, URL: base + "/" + sha}
+	}
+	return d, nil
+}
+
 // MirrorFetch fetches an inbound-mirror source URL through the SSRF-guarded
 // client and returns the bytes plus the source's Content-Type. netguard always
 // denies cloud-metadata/multicast/unspecified addresses and denies LAN/loopback

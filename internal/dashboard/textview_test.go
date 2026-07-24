@@ -88,7 +88,7 @@ func TestTextViewPrivateDecrypts(t *testing.T) {
 	pk := signerSession(t, sessions)
 
 	plaintext := "# Secret\n\nhidden **note**"
-	keyB64, ivB64, ciphertext, err := privblob.Encrypt([]byte(plaintext))
+	keyB64, ciphertext, err := privblob.Encrypt([]byte(plaintext))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestTextViewPrivateDecrypts(t *testing.T) {
 		nil,
 		privatelist.PrivateList{Entries: []privatelist.PrivateEntry{{
 			SHA256: sha, Name: "secret.md", Type: "text/plain", Size: &size,
-			Encryption: &privatelist.Encryption{Algorithm: "AES-GCM", Key: keyB64, IV: ivB64},
+			Encryption: &privatelist.Encryption{Algorithm: "AES-GCM", Key: keyB64, IV: ""},
 		}}},
 	))
 

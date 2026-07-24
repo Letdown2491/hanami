@@ -42,12 +42,13 @@ type Node struct {
 	MIME       string   `json:"mime,omitempty"`
 	Public     bool     `json:"public,omitempty"`
 	BlobKey    string   `json:"blobKey,omitempty"`   // base64 AES-256 key; private files only
-	BlobNonce  string   `json:"blobNonce,omitempty"` // base64 12-byte nonce; private files only
+	Encv       int      `json:"encv,omitempty"`      // private-blob encryption-format version (1 = segmented AEAD); absent/1 for new files
+	BlobNonce  string   `json:"blobNonce,omitempty"` // LEGACY: base64 12-byte nonce for the old whole-file GCM format; present only on pre-segmented / Bloom-migrated private files, read-only. New segmented files omit it (nonces are derived).
 	Servers    []string `json:"servers,omitempty"`   // server hints that hold the blob (so a private blob is findable even if the server left your list)
 	UploadedAt int64    `json:"uploadedAt,omitempty"`
-	PlainSHA   string   `json:"plainSha,omitempty"` // ox: plaintext hash, for integrity check (private files; != BlobHash)
-	Dim        string   `json:"dim,omitempty"`      // image dimensions "WxH"
-	Alt        string   `json:"alt,omitempty"`      // accessibility text
+	PlainSHA   string   `json:"ox,omitempty"`  // NIP-94 ox: plaintext hash, for integrity + dedup (private files; != BlobHash)
+	Dim        string   `json:"dim,omitempty"` // image dimensions "WxH"
+	Alt        string   `json:"alt,omitempty"` // accessibility text
 
 	// Folder fields.
 	Color       string `json:"color,omitempty"`

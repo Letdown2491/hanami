@@ -13,7 +13,9 @@ package blobstore
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -102,6 +104,38 @@ func (s *Store) StoreBlob(ctx context.Context, sha256 string, ext string, body [
 		return err
 	}
 	return nil
+}
+
+// StoreBlobStream writes bytes from r to a content-addressed blob, computing the
+// sha256 as it streams, so a large blob is never held in memory and the caller
+// need not know the hash in advance. Returns the computed sha and byte count.
+// Atomic like StoreBlob (temp file, then rename to the sha path). Ownership is
+// NOT recorded, the caller checks the returned size against quota, then either
+// Keep()s the blob or DeleteBlob()s the unclaimed bytes.
+func (s *Store) StoreBlobStream(ctx context.Context, r io.Reader) (sha string, size int64, err error) {
+	dir := filepath.Dir(s.blobPath("0"))
+	f, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return "", 0, err
+	}
+	tmp := f.Name()
+	h := sha256.New()
+	n, err := io.Copy(f, io.TeeReader(r, h))
+	if err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return "", 0, err
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return "", 0, err
+	}
+	sha = hex.EncodeToString(h.Sum(nil))
+	if err := os.Rename(tmp, s.blobPath(sha)); err != nil {
+		os.Remove(tmp)
+		return "", 0, err
+	}
+	return sha, n, nil
 }
 
 // LoadBlob opens the blob for reading. The returned *os.File is an io.ReadSeeker

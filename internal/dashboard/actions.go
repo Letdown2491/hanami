@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"net/url"
@@ -83,11 +84,6 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	body, err := io.ReadAll(io.LimitReader(file, maxUpload))
-	if err != nil || len(body) == 0 {
-		opError(w, "That file is empty or couldn't be read.")
-		return
-	}
 	ctype := header.Header.Get("Content-Type")
 	if ctype == "" {
 		ctype = "application/octet-stream"
@@ -98,25 +94,6 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 	if n := strings.TrimSpace(r.PostFormValue("name")); n != "" {
 		filename = n
 	}
-	// Privacy: strip EXIF/XMP/comments from JPEGs before they leave the device
-	// (opt-out in Settings → Uploads). Lossless, pixels are untouched, but it
-	// changes the bytes, so the content hash is computed on the cleaned image.
-	prefs := d.effectivePrefs(r)
-	// Resize: downscale images past the user's cap (Settings → Uploads) and
-	// re-encode, before hashing and before the public/private split, so private
-	// files are resized in plaintext then encrypted. JPEG/PNG only; others pass through.
-	resized := false
-	if small, ok := resizeForUpload(body, prefs.ResizeMax); ok {
-		body, resized = small, true
-	}
-	stripped := false
-	if prefs.StripMeta && imgstrip.IsJPEG(body) {
-		if clean := imgstrip.StripJPEG(body); len(clean) > 0 && len(clean) < len(body) {
-			body = clean
-			stripped = true
-		}
-	}
-	sha := blossom.SHA256Hex(body)
 	ctx := r.Context()
 
 	// Optional destination folder to file the blob into after storing.
@@ -141,16 +118,52 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 	}
 	wants := func(v string) bool { return !explicit || sel[v] }
 
-	// Private upload: encrypt the (already EXIF-stripped) bytes, store ciphertext,
-	// and record the key in the private list. Needs a signer to publish the list.
-	if r.PostFormValue("private") == "1" {
-		if sess.Signer == nil {
-			http.Error(w, "sign in with a bunker to store private files", http.StatusForbidden)
-			return
-		}
-		d.uploadPrivate(w, r, sess, body, filename, ctype, wants, destFolder)
+	private := r.PostFormValue("private") == "1"
+	if private && sess.Signer == nil {
+		http.Error(w, "sign in with a bunker to store private files", http.StatusForbidden)
 		return
 	}
+
+	// A private, non-image upload needs no plaintext processing (resize/strip are
+	// image-only), so stream it straight into the segmented encryptor without ever
+	// buffering the whole file: large videos/archives upload without OOM.
+	if private && !strings.HasPrefix(strings.ToLower(ctype), "image/") {
+		if header.Size == 0 {
+			opError(w, "That file is empty or couldn't be read.")
+			return
+		}
+		d.uploadPrivate(w, r, sess, io.LimitReader(file, maxUpload), filename, ctype, "", wants, destFolder)
+		return
+	}
+
+	// Buffered path: read the whole file and apply the user's resize + EXIF-strip
+	// prefs. Used by public uploads and by private images (which are small). For a
+	// private image the metadata is encrypted anyway, so strip is a courtesy; resize
+	// still bounds stored size.
+	body, err := io.ReadAll(io.LimitReader(file, maxUpload))
+	if err != nil || len(body) == 0 {
+		opError(w, "That file is empty or couldn't be read.")
+		return
+	}
+	prefs := d.effectivePrefs(r)
+	resized := false
+	if small, ok := resizeForUpload(body, prefs.ResizeMax); ok {
+		body, resized = small, true
+	}
+	stripped := false
+	if prefs.StripMeta && imgstrip.IsJPEG(body) {
+		if clean := imgstrip.StripJPEG(body); len(clean) > 0 && len(clean) < len(body) {
+			body = clean
+			stripped = true
+		}
+	}
+
+	if private {
+		d.uploadPrivate(w, r, sess, bytes.NewReader(body), filename, ctype, imageDim(body), wants, destFolder)
+		return
+	}
+
+	sha := blossom.SHA256Hex(body)
 
 	var rows []transferRow
 	var stored []string // servers that now hold the blob (for the drive node's servers field)
