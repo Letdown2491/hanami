@@ -56,6 +56,25 @@ func (d *Dashboard) PrivateBlob(w http.ResponseWriter, r *http.Request) {
 			}
 			if kerr == nil {
 				w.Header().Set("cache-control", "private, no-store")
+				// A private SVG must render inline as an image (under serveSVG's script-locked
+				// CSP), not stream as octet-stream. Peek only when the entry hints SVG (avoids
+				// an extra decrypt on every other file) and confirm against the decrypted
+				// bytes; SVGs are small, so buffering one is cheap.
+				if privateMaybeSVG(entry) {
+					head := make([]byte, 512)
+					n, _ := io.ReadFull(sr, head)
+					isSVG := looksLikeSVG(head[:n])
+					if _, serr := sr.Seek(0, io.SeekStart); serr == nil && isSVG {
+						if all, rerr := io.ReadAll(sr); rerr == nil {
+							serveSVG(w, all)
+							if c, ok := rs.(io.Closer); ok {
+								c.Close()
+							}
+							return
+						}
+						_, _ = sr.Seek(0, io.SeekStart) // rewind and fall through to a normal serve
+					}
+				}
 				serveBlobSafely(w, r, sha, sr)
 				if c, ok := rs.(io.Closer); ok {
 					c.Close()
@@ -76,7 +95,18 @@ func (d *Dashboard) PrivateBlob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("cache-control", "private, no-store")
+	if privateMaybeSVG(entry) && looksLikeSVG(plain) {
+		serveSVG(w, plain) // inline, script-locked (see the fast path)
+		return
+	}
 	serveBlobSafely(w, r, sha, bytes.NewReader(plain))
+}
+
+// privateMaybeSVG reports whether a private entry is worth peeking at for SVG content.
+// entry.Type/Name are the user's own decrypted metadata, used only as a hint to decide
+// whether to check; the actual inline-SVG decision is verified against the bytes.
+func privateMaybeSVG(e *privatelist.PrivateEntry) bool {
+	return e.Type == "image/svg+xml" || strings.HasSuffix(strings.ToLower(e.Name), ".svg")
 }
 
 // findPrivateEntry returns the decrypted private entry for a ciphertext hash, or
