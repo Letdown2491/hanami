@@ -104,13 +104,14 @@ func (d *Dashboard) Thumb(w http.ResponseWriter, r *http.Request) {
 	// Bound concurrent decodes. A full-resolution bitmap is up to ~160 MB at the
 	// 40 MP cap, and the fetched blob is buffered on top; without a limit a burst
 	// of distinct large-image thumbnail requests would each allocate that at once
-	// and OOM the daemon. The write paths acquire the same slot; a queued caller
-	// that gives up cancels its context and takes nothing. The produced JPEG is
+	// and OOM the daemon. Uses the read-fetch limiter (separate from uploads) so a
+	// slow remote fetch behind a thumbnail can't starve browser uploads; a queued
+	// caller that gives up cancels its context and takes nothing. The produced JPEG is
 	// tiny, so holding the slot through the (fast) cache-write + serve is cheap.
-	if !d.ingest.acquire(r.Context()) {
+	if !d.readFetch.acquire(r.Context()) {
 		return
 	}
-	defer d.ingest.release()
+	defer d.readFetch.release()
 	data, err := blossom.FetchBlob(r.Context(), d.store, sess.Servers, sha, sess.Signer)
 	if err != nil {
 		http.Error(w, "not found", http.StatusNotFound)

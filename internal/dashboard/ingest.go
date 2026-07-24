@@ -7,6 +7,13 @@ import "context"
 // uploads hold N blobs at once; peak memory is roughly cap * max_blob_size. A
 // saturated caller blocks until a slot frees or its request context is canceled
 // (queued callers have not read their bodies yet, so memory stays bounded at cap).
+//
+// The Dashboard keeps TWO of these: `ingest` for local blob uploads (the client streams
+// the bytes to us) and `readFetch` for operations that fetch a blob from a REMOTE (a
+// member's servers or a URL: thumbnails, views, private reads, copy/mirror, share serve).
+// They are separate so a slow or black-hole remote fetch, which can hold a slot for up to
+// fetchTimeout * servers, can never starve local uploads (and vice versa). The tradeoff is
+// a peak-memory ceiling of roughly 2 * cap * max_blob_size instead of cap * max_blob_size.
 type ingestLimiter struct{ slots chan struct{} }
 
 func newIngestLimiter(n int) *ingestLimiter {

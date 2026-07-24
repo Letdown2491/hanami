@@ -62,14 +62,15 @@ func (d *Dashboard) Avatar(w http.ResponseWriter, r *http.Request) {
 	if servedFromCache(w, r, cp, "avatar.png") {
 		return
 	}
-	// Bound concurrent decodes (see Thumb): fetchImage decodes a remote image (up
-	// to ~160 MB at the 40 MP cap) after an 8 MiB download cap, so gate it the same
-	// way the write paths are gated. The output PNG is small, so holding the slot
-	// through the cache-write + serve is cheap.
-	if !d.ingest.acquire(r.Context()) {
+	// Bound concurrent decodes (see Thumb): fetchImage decodes a remote image (up to
+	// ~160 MB at the 40 MP cap) after an 8 MiB download cap. Gate it on the read-fetch
+	// limiter (separate from uploads), so a slow remote avatar fetch can't starve browser
+	// uploads. The output PNG is small, so holding the slot through cache-write + serve is
+	// cheap.
+	if !d.readFetch.acquire(r.Context()) {
 		return
 	}
-	defer d.ingest.release()
+	defer d.readFetch.release()
 	img, err := fetchImage(r.Context(), pic)
 	if err != nil {
 		d.serveIdenticon(w, target, identiconCacheRetry)

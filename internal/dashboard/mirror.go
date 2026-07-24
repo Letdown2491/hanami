@@ -62,11 +62,13 @@ func (d *Dashboard) MirrorInbound(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Bound concurrent ingestions (each buffers a whole blob in memory).
-	if !d.ingest.acquire(r.Context()) {
+	// This mirror-fetches a whole blob into memory from a member-supplied URL. Gate it on
+	// the read-fetch limiter (separate from uploads) so a slow/black-hole source can't
+	// starve browser uploads (the fetch is network-bound and the URL is member-controlled).
+	if !d.readFetch.acquire(r.Context()) {
 		return
 	}
-	defer d.ingest.release()
+	defer d.readFetch.release()
 
 	data, ctype, err := blossom.MirrorFetch(r.Context(), body.URL, d.cfg.MaxBlobSize)
 	if err != nil {

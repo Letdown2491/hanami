@@ -101,10 +101,10 @@ func (d *Dashboard) BulkCopyRun(w http.ResponseWriter, r *http.Request) {
 	}
 	// One slot for the whole bulk run; it copies blobs one at a time, so a single
 	// slot bounds its in-memory footprint to one blob.
-	if !d.ingest.acquire(r.Context()) {
+	if !d.readFetch.acquire(r.Context()) {
 		return
 	}
-	defer d.ingest.release()
+	defer d.readFetch.release()
 	_ = r.ParseMultipartForm(bulkMaxForm)
 	shas := cleanShaList(r.PostForm["sha"])
 	targets := r.PostForm["target"]

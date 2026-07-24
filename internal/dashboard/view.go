@@ -61,11 +61,11 @@ func (d *Dashboard) openBlobStream(ctx context.Context, servers []string, sha st
 		}
 		return rs, done, nil
 	}
-	if !d.ingest.acquire(ctx) {
+	if !d.readFetch.acquire(ctx) {
 		return nil, nil, context.Canceled
 	}
 	data, err := blossom.FetchBlob(ctx, d.store, servers, sha)
-	d.ingest.release()
+	d.readFetch.release()
 	if err != nil {
 		return nil, nil, err
 	}

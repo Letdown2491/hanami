@@ -121,7 +121,8 @@ type Dashboard struct {
 	store                *blobstore.Store
 	sessions             *session.Manager
 	pool                 *nostr.SimplePool
-	ingest               *ingestLimiter // caps concurrent in-flight blob ingestions (bounds memory)
+	ingest               *ingestLimiter // caps concurrent in-flight blob INGESTIONS/uploads (bounds memory)
+	readFetch            *ingestLimiter // caps concurrent blob READ-fetches (thumb/view/private/mirror), kept SEPARATE from ingest so a slow remote read can't starve uploads
 	nonces               *nonceStore    // single-use nonces for the sign-in + share-grant challenges (anti-replay)
 	signInThrottle       *ipThrottle    // per-IP rate limit on the unauthenticated sign-in endpoints (/connect, /nip07*)
 	hydrate              Hydrator
@@ -225,6 +226,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		nonces:               newNonceStore(),
 		signInThrottle:       newIPThrottle(10, time.Minute),
 		ingest:               newIngestLimiter(cfg.MaxConcurrentUploads),
+		readFetch:            newIngestLimiter(cfg.MaxConcurrentUploads),
 		signIn:               template.Must(template.New("signin").Parse(signInHTML)),
 		library:              template.Must(template.New("library").Funcs(iconFuncs).Parse(libraryHTML + duraMeterDefine + sharesPaneDefine + signerBannerDefine)),
 		settings:             template.Must(template.New("settings").Funcs(iconFuncs).Funcs(settingsFuncs).Parse(settingsHTML)),

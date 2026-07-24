@@ -1,6 +1,7 @@
 # hanami 0.11.0 audit (whole-codebase: security + performance + durability)
 
-Status: IN PROGRESS. **Phase 1 (security of the new blob path — S4/S5/S6/S7) DONE
+Status: **COMPLETE 2026-07-24** (all 6 phases + the completeness critic; 0 P0, every P1
+fixed or mitigated, security/durability models verified sound; gate to 1.0.0 met). **Phase 1 (security of the new blob path — S4/S5/S6/S7) DONE
 2026-07-24**: 1 P2 (the escalated #6 ingest-slot cross-tenant DoS) + 4 P3 fixed, 2 P3
 accepted; systemic crypto/isolation model verified sound. **Phase 2 (regression sweep
 of S1/S2/S3/S8-S13 + govulncheck) DONE 2026-07-24**: no P0/P1/P2, one P3 (an [h-error]
@@ -20,8 +21,11 @@ F5 drive-key fork guard (EOSE-authoritative). **Phase 6 (durability replication 
 operator drill — U-B/U-E) DONE 2026-07-24**: healing reaches target redundancy +
 additive-only confirmed; a REAL backup drill found + fixed the P1 silent-empty-restore
 (graceful-shutdown WAL checkpoint, validated by a boot/SIGTERM drill; Backup & restore
-doc; shares.db synchronous=FULL; peer under-report mis-count fix). Only the completeness
-critic remains. This doc is both the METHOD and the running COVERAGE RECORD: as the audit runs,
+doc; shares.db synchronous=FULL; peer under-report mis-count fix). **The completeness critic
+(DONE 2026-07-24)** found + fixed two cross-tenant availability holes the phase lenses missed
+(a NIP-46 bunker process-crash, mitigated via systemd survivable-restart; remote-fetch reads
+starving local uploads, fixed with a separate read-fetch limiter across 9 handlers) and
+cleared the rest. This doc is both the METHOD and the running COVERAGE RECORD: as the audit runs,
 tick the matrix, check off phases, and log findings here, so gaps stay visible and
 "we covered everything" is provable, not hoped.
 
@@ -261,7 +265,14 @@ severity (P0/P1/P2/P3) · file:line · scenario · fix · verify verdict.
 - **P2/P3s · CONFIRMED, DOCUMENTED/DEFERRED:** live `cp`/`rsync` of a running dir can tear a DB (doc'd in the backup section); a stale verified-present overlay can show a blob on a now-down server as healthy for up to `placementTTL` (6h) before flipping to missing (visibility, self-corrects); eventvault downgrade breaks writes (doc'd: unsupported); repair-on-read gives up after one failed attempt until restart (scrub is the real convergence engine); `.db` files are mode 0644 under the 0700 dir (backup-archive hygiene doc'd); Docker `down -v` warning doc'd.
 - **Test-coverage GAPS (deferred insurance):** `/list`-under-reporting peer convergence, scrub convergence across the repair cap, the stale-overlay window, `replicateEventsToPeer` push ordering. The mechanisms are code-verified correct.
 
-### Completeness critic — NOT STARTED.
+### Completeness critic (all tracks) — DONE 2026-07-24. Adversarial meta-review across all six phases: hunted for surfaces no phase examined, load-bearing claims never verified, deferrals riskier than rated, cross-cutting issues, and bad interactions between the applied fixes. It CLEARED the bulk (browsersign per-pubkey isolation, the markdown sanitizer, CSRF/host middleware, the image-decode bomb cap, the "go-nostr verifies signatures by default" assumption — verified true at relay.go, and the D-P1-detached-publish × graceful-shutdown interaction — clean). It found TWO genuine cross-tenant availability holes no single-surface lens caught; both fixed/mitigated:
+
+- **P1·GAP1 (bunker can crash the whole process) · signer/A6 · FIXED (mitigated) 2026-07-24** · `signer/bunker.go:18-27`, `deploy/hanami.service`. go-nostr v0.52.3 (the latest) has a documented send-on-closed-channel race in its NIP-46 client listener: a bunker response arriving after a request gave up (a timed-out sign, or a LOGOUT mid-sign) panics the process. Verified: NO `recover()` anywhere, and the panic is in go-nostr's own goroutine so hanami cannot catch it; no surface row covered the signer path and A6 was never exercised for availability. On a public release (users bring nsec.app/Amber bunkers, late responses common) one member's flaky bunker crashes EVERYONE. DECISION (user, 2026-07-24): no go-nostr fork (v0.52.3 is latest, no upstream fix; honors the 2026-07-22 no-fork call). MITIGATION: `StartLimitIntervalSec=0` in the systemd unit so a crash is survivable (5s restart via Restart=on-failure) instead of driving the unit into a permanent failed state; Docker already handles it (`restart: unless-stopped`). Residual: sessions drop per crash. Revisit = vendor-patch go-nostr's nip46 if it bites real users.
+- **P2·GAP2 (remote-fetch reads starve local uploads) · P-F/A2 · FIXED 2026-07-24** · `ingest.go`, `dashboard.go`, + 9 handlers. The single global 8-slot ingest limiter was held across a 60s-per-server `FetchBlob` by every blob-read path (member-controlled servers) — the exact F-B1 cross-tenant DoS class, fixed on upload but left on the reads. The critic named 4; verification found **9** fetch-bearing sites (thumb, view, private, transfer/copy, share-serve [unauthenticated!], bulk, wallpaper, avatar, mirror). FIX: a SECOND limiter `readFetch` for all remote-fetch ops, separate from `ingest` (kept only for the two local-body upload paths: the browser multipart upload + the wire PUT), so a slow/black-hole remote fetch can never starve local uploads. Tradeoff: peak memory ceiling ~2*cap*max_blob_size (documented in ingest.go). All tests + `-race` green.
+
+Re-judged deferrals: **F3 crash-orphan leak** — its "crashes are rare" rationale is weaker now that GAP1 is a triggerable crash, but GAP1's survivable-restart mitigation keeps the blast radius small; the orphan is still a bounded leak (recoverable via Reset drive), so it stays deferred, noted here. **monotonicStamp node-resurrection** — kept deferred (inherent to second-granularity newest-wins) but flagged for a user-facing known-limitations note in the 1.0.0 docs (it reads as "I deleted a private file and it came back"). All other deferrals (C-F1/C-F2, D-P2, PeerBackupUsage, stale-overlay) re-confirmed correctly deferred (perf/visibility, self-correcting/TTL-capped, none release-blocking).
+
+**AUDIT COMPLETE.** All 6 phases + the completeness critic done; the loop-until-dry round is empty (the critic's two holes are fixed/mitigated, no new surface unexamined). Findings across the audit: 0 P0; the P1s (Phase-1 ingest DoS, Phase-3 render O(N^2)/Stats scan, Phase-4 publish barrier, Phase-5 fork guard, Phase-6 silent-empty-restore, critic's bunker-crash) all fixed or mitigated; the security/durability MODELS verified sound (no data-loss hole, additive-only healing, recovery survives relay/disk loss). Gate to 1.0.0 is met: proceed to the 1.0.0 human-facing readiness work (onboarding/UX, a known-limitations/threat doc that includes the two notes above, interop/conformance, the stability-contract freeze).
 
 ## Deferred items already known (fold into the relevant phase)
 

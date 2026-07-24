@@ -96,13 +96,13 @@ func findPrivateEntry(priv privatelist.PrivateList, sha string) *privatelist.Pri
 func (d *Dashboard) privatePlaintext(ctx context.Context, sess *session.Session, entry *privatelist.PrivateEntry) ([]byte, error) {
 	sources := dedupeServers(entry.Servers, sess.Servers)
 	// Gate the buffering fetch + decrypt (a whole blob, up to 512 MiB, plus its
-	// plaintext copy) through the ingest limiter, matching the write paths, so a
-	// burst of private-blob reads can't OOM the daemon. This returns before the
-	// caller serves, so the slot never spans the client stream.
-	if !d.ingest.acquire(ctx) {
+	// plaintext copy) through the read-fetch limiter (separate from uploads, so a burst
+	// of slow private-blob reads can't OOM the daemon NOR starve browser uploads). This
+	// returns before the caller serves, so the slot never spans the client stream.
+	if !d.readFetch.acquire(ctx) {
 		return nil, context.Canceled
 	}
-	defer d.ingest.release()
+	defer d.readFetch.release()
 	ciphertext, err := blossom.FetchBlob(ctx, d.store, sources, entry.SHA256, sess.Signer)
 	if err != nil {
 		return nil, err

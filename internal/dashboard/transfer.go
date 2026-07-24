@@ -102,11 +102,13 @@ func (d *Dashboard) Mirror(w http.ResponseWriter, r *http.Request) {
 	if d.refuseWhenImporting(w, sess) {
 		return
 	}
-	// Copying into the built-in store fetches the whole blob into memory; cap it.
-	if !d.ingest.acquire(r.Context()) {
+	// Copying into the built-in store fetches the whole blob into memory; cap it. Uses the
+	// read-fetch limiter (not the upload one) so a slow/black-hole source can't starve
+	// browser uploads (the fetch is network-bound and the source is member-controlled).
+	if !d.readFetch.acquire(r.Context()) {
 		return
 	}
-	defer d.ingest.release()
+	defer d.readFetch.release()
 	sha := strings.ToLower(r.PostFormValue("sha"))
 	if sha == "" {
 		sha = strings.ToLower(r.URL.Query().Get("sha"))

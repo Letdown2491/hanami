@@ -10,6 +10,13 @@
 Description=hanami, self-hosted Blossom server + file manager
 After=network-online.target
 Wants=network-online.target
+# Never give up restarting. hanami relays signing to a user's NIP-46 bunker via go-nostr,
+# whose NIP-46 client has a known upstream send-on-closed-channel race (a bunker response
+# arriving after a request timed out, or a logout mid-sign, can panic the process). It is
+# in go-nostr's own goroutine, so hanami can't recover() it. With systemd's default start
+# rate limit, a few such crashes would drive the unit into a permanent failed state; 0
+# disables that limit so the process always restarts (Restart=on-failure + RestartSec=5).
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple

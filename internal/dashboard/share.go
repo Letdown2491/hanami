@@ -467,12 +467,12 @@ func (d *Dashboard) serveShareBytes(w http.ResponseWriter, r *http.Request, serv
 
 	// Fallback: legacy whole-file, remote-only, or public share. Buffered fetch +
 	// decrypt, bounded by the ingest limiter.
-	if !d.ingest.acquire(r.Context()) {
+	if !d.readFetch.acquire(r.Context()) {
 		return
 	}
 	data, err := blossom.FetchBlob(r.Context(), d.store, servers, sha)
 	if err != nil {
-		d.ingest.release()
+		d.readFetch.release()
 		http.Error(w, "file unavailable", http.StatusNotFound)
 		return
 	}
@@ -485,12 +485,12 @@ func (d *Dashboard) serveShareBytes(w http.ResponseWriter, r *http.Request, serv
 			data, err = privblob.DecryptB64(key, data)
 		}
 		if err != nil {
-			d.ingest.release()
+			d.readFetch.release()
 			http.Error(w, "could not decrypt the file", http.StatusInternalServerError)
 			return
 		}
 	}
-	d.ingest.release()
+	d.readFetch.release()
 	w.Header().Set("cache-control", "private, no-store")
 	serveBlobSafely(w, r, name, bytes.NewReader(data))
 }
