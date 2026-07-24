@@ -34,6 +34,7 @@ type transferData struct {
 	Rows        []transferRow
 	Picker      bool   // true = choose-destinations form; false = per-target results
 	RefreshHref string // when set (after an upload), the result modal refreshes the grid + counts on load
+	Uploaded    bool   // true only on a first-upload result, so the modal can teach the next step (share/organize)
 }
 
 // uploadRefreshHref builds the page-1 partial URL for the view the upload came

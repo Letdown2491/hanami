@@ -253,7 +253,7 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("content-type", "text/html; charset=utf-8")
 	_ = d.transferModal.Execute(w, transferData{
 		Title: "Uploaded “" + filename + "”", Sha: sha, Rows: rows, Picker: false,
-		RefreshHref: uploadRefreshHref(r),
+		RefreshHref: uploadRefreshHref(r), Uploaded: true,
 	})
 }
 

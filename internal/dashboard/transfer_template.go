@@ -39,6 +39,7 @@ const transferModalHTML = `
     </div>
     {{end}}
   </div>
+  {{if .Uploaded}}<div class="modal-note">Next: open a file's ⋯ menu to share it, copy it to another server, or move it into a folder. Choose Private when you upload to have hanami encrypt a file before storing it.</div>{{end}}
   <div class="modal-actions"><a class="btn-go" href="/blank" h-get h-target="#modal" h-swap="inner">Done</a></div>
   {{end}}
   {{if .RefreshHref}}<span h-get="{{.RefreshHref}}" h-trigger="load" h-target="#grid" h-swap="inner" style="display:none" aria-hidden="true"></span>{{end}}
