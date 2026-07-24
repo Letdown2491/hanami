@@ -109,7 +109,10 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	for _, pragma := range []string{"PRAGMA journal_mode=WAL", "PRAGMA busy_timeout=5000", "PRAGMA synchronous=NORMAL"} {
+	// synchronous=FULL, not NORMAL: this store holds each share's AES decryption key, so a
+	// share created just before power loss must not roll back (which would leave a dead
+	// link). Shares are written rarely (create/revoke), so the extra fsync is negligible.
+	for _, pragma := range []string{"PRAGMA journal_mode=WAL", "PRAGMA busy_timeout=5000", "PRAGMA synchronous=FULL"} {
 		if _, err := db.Exec(pragma); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("shares: %s: %w", pragma, err)

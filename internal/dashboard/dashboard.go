@@ -327,6 +327,24 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 	return d
 }
 
+// Close releases the Dashboard's durable stores (the eventvault and the share DB),
+// checkpointing their WAL on close so a cleanly-stopped data_dir has self-contained .db
+// files that a cold backup can copy safely. Called by the daemon's shutdown handler.
+func (d *Dashboard) Close() error {
+	var firstErr error
+	if d.vault != nil {
+		if err := d.vault.Close(); err != nil {
+			firstErr = err
+		}
+	}
+	if d.shares != nil {
+		if err := d.shares.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
 // initAppdataCaches registers the NIP-78 namespace caches (each appends itself to
 // d.appdataCaches so hydrateAppDataAsync covers them all in one round-trip).
 func (d *Dashboard) initAppdataCaches() {

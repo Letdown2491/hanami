@@ -206,22 +206,30 @@ func (d *Dashboard) replicateToPeersOnce(ctx context.Context, s signer.Signer) {
 		// behind a long blob backlog.
 		d.replicateEventsToPeer(ctx, s, p.URL)
 		have, reachable, lastErr := d.peerHave(ctx, s, p.URL, node)
-		present, pushed, failed, attempted := 0, 0, 0, 0
-		for _, b := range blobs {
+		present, pushed, failed := 0, 0, 0
+		// Skip the push loop for a peer that didn't answer: a HEAD/push per blob against a
+		// down peer is pure waste (its unreachable status is recorded below regardless).
+		for i := 0; reachable && i < len(blobs); i++ {
 			if ctx.Err() != nil {
 				return
 			}
+			b := blobs[i]
 			if have[strings.ToLower(b.SHA256)] {
 				present++
-				continue // peer already has it (per /list)
+				continue // peer already lists it
 			}
-			if attempted >= peerPushCap {
-				break // the rest wait for the next pass
+			// Cap PUSHES (real bandwidth), not HEAD confirmations: a peer that holds a blob
+			// but omits it from /list (BUD-12 permits this) is confirmed present here without
+			// spending the cap, so it can't get stuck "perpetually behind" nor re-spend the
+			// whole cap re-verifying the same prefix every pass.
+			if pushed >= peerPushCap {
+				moreWork = true // genuine push backlog remains; continue next pass
+				break
 			}
-			attempted++
 			copied, r, err := d.replicateToPeer(ctx, s, p.URL, b.SHA256, b.Type)
-			reachable = reachable || r
 			switch {
+			case err != nil && !r:
+				reachable, lastErr = false, err // peer went unreachable mid-pass: stop hammering it
 			case err != nil:
 				lastErr = err
 				failed++
@@ -231,16 +239,10 @@ func (d *Dashboard) replicateToPeersOnce(ctx context.Context, s signer.Signer) {
 			default: // /list under-reported it, but HEAD found it present
 				present++
 			}
-			// Publish progress mid-pass while actively pushing, so the live sidebar
-			// climbs during an initial backup.
+			// Publish progress mid-pass while actively pushing, so the sidebar climbs.
 			if pushed > 0 && pushed%25 == 0 {
 				d.setPeerStatus(p.URL, peerBackup{Present: present, Total: len(blobs), Reachable: true, When: time.Now()})
 			}
-		}
-		// Reschedule only when we hit the cap AND made progress: keep a big initial
-		// backup flowing, but don't tight-loop when a peer is rejecting everything.
-		if attempted >= peerPushCap && pushed > 0 {
-			moreWork = true
 		}
 		d.setPeerStatus(p.URL, peerBackup{Present: present, Total: len(blobs), Reachable: reachable, When: time.Now()})
 		if reachable {

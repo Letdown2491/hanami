@@ -48,3 +48,33 @@ docker run -d --name hanami \
 ```
 
 Start from [config.docker.toml.example](config.docker.toml.example) (it uses `data_dir = "/data"`, the mounted volume). Put Caddy in front for TLS exactly as with the binary.
+
+## Back up your data
+
+Everything hanami persists lives under `data_dir`: the blob bytes (`blobs/`), the SQLite databases (`index.db`, `eventvault.db`, `members.db`, `shares.db`, each with `-wal`/`-shm` sidecars), the node identity (`instance_key`), and small state files (`peers.json`, `session.json`, `durability.json`, `instance.json`). Two of these are easy to under-value:
+
+- **`eventvault.db`** is the durable copy of your encrypted-drive index and keys. If you lose it *and* your relays prune the events, private files become unrecoverable.
+- **`instance_key`** is your node's identity. Lose it and your npub changes: peers reject your backups and you can no longer fetch your own peer-side backups.
+
+So back up the **whole `data_dir`**. The caches in it (`thumbs/`, `wallpapers/`, `avatars/`) regenerate on their own, so it's fine to include or skip them, but never cherry-pick the databases.
+
+**Do it with hanami stopped.** hanami runs SQLite in WAL mode: while it's running, the `.db` files can be nearly empty with all committed data sitting in the `-wal` sidecars, so a copy that grabs only the `.db` files (or copies a live directory mid-write) restores **empty or torn databases with no error**. On a clean stop (`SIGTERM` / `systemctl stop` / `docker stop`) hanami drains requests and checkpoints every database, leaving self-contained `.db` files.
+
+```sh
+sudo systemctl stop hanami                 # checkpoints the WAL on shutdown
+sudo tar czf hanami-backup.tar.gz -C /var/lib hanami   # the whole data_dir
+sudo systemctl start hanami
+```
+
+A filesystem/volume atomic snapshot (LVM/ZFS/btrfs) of `data_dir` is also safe and needs no downtime. The databases contain your drive key and share-link decryption keys, so keep the backup private (restrictive file permissions; the live `data_dir` is already `0700`).
+
+**Restore:** stop hanami, replace `data_dir` with the backup, start it. Node identity and all data return unchanged.
+
+**Docker:** the data lives in the named volume, so `docker compose down -v` **destroys it permanently**, use plain `down`. To back the volume up, stop the container first, then:
+
+```sh
+docker run --rm -v hanami-data:/data -v "$PWD:/backup" busybox \
+  tar czf /backup/hanami-backup.tar.gz -C /data .
+```
+
+**Upgrades/downgrades:** upgrades migrate schemas forward automatically. Do **not** run an older binary from before the encrypted-drive migration against a newer `data_dir`, that downgrade is unsupported and will fail vault writes.

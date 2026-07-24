@@ -16,8 +16,12 @@ integrity & recovery — U-A/U-C/U-D/U-F) DONE 2026-07-24**: NO data-loss hole (
 fully vaulted-before-relay, recovery survives relays-down/stale/restart/fresh-disk,
 ReleaseAllFor proven correct under -race); fixed power-loss durability (vault
 synchronous=FULL + blob fsync), corrupt-vault self-heal, relay-capture sig check, and the
-F5 drive-key fork guard (EOSE-authoritative). Phase 6 (replication + operator drill) + the
-completeness critic pending. This doc is both the METHOD and the running COVERAGE RECORD: as the audit runs,
+F5 drive-key fork guard (EOSE-authoritative). **Phase 6 (durability replication & the
+operator drill — U-B/U-E) DONE 2026-07-24**: healing reaches target redundancy +
+additive-only confirmed; a REAL backup drill found + fixed the P1 silent-empty-restore
+(graceful-shutdown WAL checkpoint, validated by a boot/SIGTERM drill; Backup & restore
+doc; shares.db synchronous=FULL; peer under-report mis-count fix). Only the completeness
+critic remains. This doc is both the METHOD and the running COVERAGE RECORD: as the audit runs,
 tick the matrix, check off phases, and log findings here, so gaps stay visible and
 "we covered everything" is provable, not hoped.
 
@@ -156,10 +160,10 @@ risk/cost concentrates. Add rows if the map surfaces something not listed (expec
 | # | Surface | Key files | Dominant dims | Cov |
 |---|---------|-----------|---------------|-----|
 | U-A | Eventvault system-of-record + reseed | `eventvault/`, `vault.go`, read-heal, reseed | U1 U6 | [x] |
-| U-B | Scrub / replication / peer-backup / Sunset repair | `scrub.go`, `replicate_peers.go`, durability driver | U3 U2 | [ ] |
+| U-B | Scrub / replication / peer-backup / Sunset repair | `scrub.go`, `replicate_peers.go`, durability driver | U3 U2 | [x] |
 | U-C | Blobstore refcount / delete / quota | `blobstore/`, Release, DeleteBlob, StoreBlobStream | U4 | [x] |
 | U-D | Recovery drills | relay-loss / server-loss / crash-mid-write / fresh-disk | U2 U1 U4 | [x] |
-| U-E | Backup / restore / upgrade drill | whole `data_dir`, schema migration, downgrade | U5 | [ ] |
+| U-E | Backup / restore / upgrade drill | whole `data_dir`, schema migration, downgrade | U5 | [x] |
 | U-F | Consistency / reconciliation | newest-wins, vault↔relay, peer no-split-brain | U6 U4 | [x] |
 
 ## Execution phases (run in order; fix/settle findings before the next)
@@ -188,9 +192,13 @@ next. The completeness critic reconciles across all phases + tracks at the end.
   survives relays-down/stale/restart/fresh-disk, ReleaseAllFor rewrite proven correct under
   -race. Fixed: power-loss durability (vault synchronous=FULL + blob fsync), corrupt-vault
   self-heal, relay-capture sig check, and the F5 drive-key fork guard, EOSE-authoritative.)
-- [ ] **Phase 6 — Durability replication & the operator drill.** U-B, U-E. Scrub/
+- [x] **Phase 6 — Durability replication & the operator drill.** U-B, U-E. Scrub/
   replication/heal reach target redundancy; a real fresh-operator deploy + backup/
-  restore/upgrade drill (binary AND docker). Dominant U3 U5.
+  restore/upgrade drill (binary AND docker). Dominant U3 U5. DONE 2026-07-24 (healing
+  reaches target + additive-only confirmed; a REAL backup drill found + fixed the P1
+  silent-empty-restore: added graceful shutdown that checkpoints the WAL (validated by
+  a boot/SIGTERM drill), a Backup & restore doc, shares.db synchronous=FULL, and the peer
+  under-report mis-count fix).
 - [ ] **Completeness critic (all tracks).** Which surface × dimension × actor × scale ×
   failure-mode was skipped? Its output is the next round. Loop until a round is empty.
 
@@ -245,7 +253,15 @@ severity (P0/P1/P2/P3) · file:line · scenario · fix · verify verdict.
 - **P3 (monotonicStamp edges) · U-A · U6 · CONFIRMED, DOCUMENTED.** A tombstone stamped against a vault that a lagging relay left stale can be beaten by a later-propagating older edit (node resurrection); inherent to second-granularity created_at newest-wins without vector clocks. Documented.
 - **Test-coverage GAPS still open (lower value, deferred):** shrunken-fetch guard through the heal path, tombstone-durability end-to-end, vault adoption of a relay-NEWER copy, reseed cooldown, private-upload createNode-rollback drill. The guards are code-verified correct; these tests would lock them against regression.
 
-### Phase 6 + completeness critic — NOT STARTED.
+### Phase 6 (durability replication & the operator drill — U-B/U-E) — DONE 2026-07-24. Two lenses (replication/healing; a REAL backup/restore/upgrade drill with the built binary). Healing REACHES the redundancy target (scrub + repair-on-read + peer backup, all HEAD-verified) and is confirmed ADDITIVE-ONLY (grep: no delete in any scrub/repair/peer path; a remote dropping/under-reporting a blob never causes a local delete). Forward upgrades migrate cleanly; a cold whole-`data_dir` backup round-trips and preserves node identity. The exposure was entirely the undocumented, footgun-prone live-backup path. One P1 + P2s fixed:
+
+- **P1·E-P1 (silent empty restore) + P2·E-P2a (no graceful shutdown) · U-E · U5/U2 · CONFIRMED + FIXED** · `cmd/hanami/main.go`, `dashboard.go`, `config.go`. hanami never checkpointed its WAL and had NO signal handling (`main.go` ended at `log.Fatal(ListenAndServe)`), so the `.db` files sat ~4KB with all committed state in the `-wal` sidecars; a naive backup (`cp *.db`, or any tool skipping `-wal`/`-shm`) silently restored EMPTY databases (0 blobs/nodes/members/shares, no error), and no backup procedure was documented. FIX: a SIGINT/SIGTERM handler (`signal.NotifyContext`) cancels the background loops, `srv.Shutdown` drains in-flight requests, then `dash.Close()`/`store.Close()`/`cfg.Close()` close all four DBs, which checkpoints each WAL, leaving self-contained `.db` files. VALIDATED by a boot→SIGTERM drill: while running all `.db`=4KB with large `-wal`; after SIGTERM the `-wal` files are gone and the `.db` files hold the data, clean exit. Plus a `## Back up your data` section in DEPLOY.md (stop-first or snapshot, whole data_dir, never `.db` without sidecars, `instance_key` is identity, Docker never `down -v` + a stopped-container tar recipe, downgrade warning) and `TimeoutStopSec=20` in the systemd unit. FIXED.
+- **P2·E-P2c (shares.db durability) · U-E · U2 · CONFIRMED + FIXED** · `shares.go`. The share store (which holds each share's AES decryption key) used `synchronous=NORMAL`, so a share created just before power loss could roll back to a dead link. FIX: `synchronous=FULL` (shares are written rarely, so the cost is negligible). The blob index + members stay NORMAL by choice (index loss is a recoverable orphan via read-heal; config re-seeds members) — documented.
+- **P2·U-B (peer backup mis-count) · U-B · U3 · CONFIRMED + FIXED** · `replicate_peers.go`. `replicateToPeersOnce` capped `attempted` (which counted cheap HEAD confirmations of `/list`-under-reported blobs), so a peer that holds blobs but omits them from `/list` (BUD-12 allows this) re-spent the whole 200-cap re-verifying the same prefix every pass, showed "perpetually behind", and never advanced. FIX: cap actual PUSHES (real bandwidth) instead, so present-confirmations don't consume the cap and the peer converges to synced; also skip the loop for a peer that didn't answer (no hammering a down peer). FIXED.
+- **P2/P3s · CONFIRMED, DOCUMENTED/DEFERRED:** live `cp`/`rsync` of a running dir can tear a DB (doc'd in the backup section); a stale verified-present overlay can show a blob on a now-down server as healthy for up to `placementTTL` (6h) before flipping to missing (visibility, self-corrects); eventvault downgrade breaks writes (doc'd: unsupported); repair-on-read gives up after one failed attempt until restart (scrub is the real convergence engine); `.db` files are mode 0644 under the 0700 dir (backup-archive hygiene doc'd); Docker `down -v` warning doc'd.
+- **Test-coverage GAPS (deferred insurance):** `/list`-under-reporting peer convergence, scrub convergence across the repair cap, the stale-overlay window, `replicateEventsToPeer` push ordering. The mechanisms are code-verified correct.
+
+### Completeness critic — NOT STARTED.
 
 ## Deferred items already known (fold into the relevant phase)
 

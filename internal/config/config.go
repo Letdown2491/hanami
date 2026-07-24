@@ -225,6 +225,16 @@ func normalizeSecKey(s string) (string, error) {
 // PeerStore returns the mutable, persisted federation-peer list.
 func (c *Config) PeerStore() *peers.Store { return c.peerStore }
 
+// Close releases the config-owned durable store (the members DB), checkpointing its WAL
+// on close so a cleanly-stopped data_dir is safe to back up with a cold copy. The peer
+// list is a plain JSON file with no WAL, so it needs no close. Called at shutdown.
+func (c *Config) Close() error {
+	if c != nil && c.members != nil {
+		return c.members.Close()
+	}
+	return nil
+}
+
 // InstanceSigner is hanami's node signer (a locally-held key) for signing
 // background peer backup without a user session. Nil on a Config built without
 // Load (tests).

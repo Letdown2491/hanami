@@ -14,7 +14,9 @@ import (
 	"net/http"
 	_ "net/http/pprof" // localhost-only debug server below (goroutine dumps); not on the app mux
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -128,9 +130,16 @@ func main() {
 			log.Printf("restored %d session(s)", n)
 		}
 	}()
+	// Root context cancelled on SIGINT/SIGTERM: the background loops stop, then the HTTP
+	// server drains and every database is Closed (which checkpoints its WAL). Without this
+	// the process was killed with a dirty WAL, so a naive "copy the .db files" backup
+	// silently restored EMPTY databases (all committed state sits in the -wal sidecars).
+	rootCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	// Always launch the scrub loop: the interval is runtime-adjustable (Settings),
 	// so it must be running even when currently disabled, to be woken on enable.
-	go dash.RunBackgroundScrub(context.Background())
+	go dash.RunBackgroundScrub(rootCtx)
 	if iv := dash.ScrubIntervalMin(); iv > 0 {
 		log.Printf("durability: background scrub every %d min (target %d copies)", iv, dash.RedundancyTarget())
 	} else {
@@ -138,7 +147,7 @@ func main() {
 	}
 	// Background peer backup: signs with the node key, so it runs even with no one
 	// signed in. A no-op until at least one peer is configured.
-	go dash.RunPeerReplication(context.Background())
+	go dash.RunPeerReplication(rootCtx)
 	if n := len(cfg.PeerStore().List()); n > 0 {
 		log.Printf("peer-backup: replicating local blobs to %d peer(s) as %s", n, cfg.InstanceNpub())
 	}
@@ -164,5 +173,30 @@ func main() {
 		ReadHeaderTimeout: 15 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-	log.Fatal(srv.ListenAndServe())
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("listen: %v", err)
+		}
+	}()
+
+	<-rootCtx.Done()
+	stop() // restore default signal handling, so a second SIGTERM force-kills a wedged drain
+	log.Println("shutting down: draining requests and checkpointing databases…")
+	shutCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutCtx); err != nil {
+		log.Printf("http shutdown: %v", err)
+	}
+	// Close the stores AFTER in-flight requests have drained: each Close checkpoints its
+	// WAL, leaving a self-contained .db that a cold backup can copy safely.
+	if err := dash.Close(); err != nil {
+		log.Printf("close dashboard stores: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		log.Printf("close blob index: %v", err)
+	}
+	if err := cfg.Close(); err != nil {
+		log.Printf("close members store: %v", err)
+	}
+	log.Println("shutdown complete")
 }

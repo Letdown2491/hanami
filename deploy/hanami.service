@@ -18,6 +18,9 @@ Group=hanami
 ExecStart=/usr/local/bin/hanami -config /etc/hanami/config.toml
 Restart=on-failure
 RestartSec=5
+# SIGTERM (systemd's default stop signal) makes hanami drain requests and checkpoint its
+# databases before exiting, so a stop leaves a clean, backup-safe data_dir. Give it room.
+TimeoutStopSec=20
 
 # hardening
 NoNewPrivileges=true
