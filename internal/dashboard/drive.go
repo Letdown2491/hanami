@@ -9,6 +9,7 @@ import (
 
 	"hanami/internal/appdata"
 	"hanami/internal/drive"
+	"hanami/internal/eventvault"
 	"hanami/internal/session"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -88,17 +89,39 @@ func (d *Dashboard) ensureDriveKey(ctx context.Context, sess *session.Session) (
 	if d.hasBackupPeers() && !d.restoreConfirmed(sess.Pubkey) {
 		return zero, errors.New("couldn't reach your backup peers to check for an existing drive; check peer connectivity and try again")
 	}
-	// Same hazard for relays: an empty drive-key read from UNREACHABLE relays is
-	// indistinguishable from "no drive exists", and minting then would fork the key and
-	// orphan any existing drive (its nodes stay encrypted under the old key). Only mint
-	// once at least one relay is reachable (and still returned no key), so a transient
-	// outage on a fresh disk can't trigger a divergent key.
-	if !d.relaysReachable(ctx, sess.Relays) {
-		return zero, errors.New("couldn't reach your relays to check for an existing drive; check your connection and try again")
+	// Same hazard for relays: a "no drive key" read is ambiguous between "this npub
+	// genuinely has no drive" and "the read didn't reach a relay that holds it". Minting
+	// on the latter forks the key and orphans every existing file. So probe the relays
+	// with EOSE awareness and only mint when a relay AUTHORITATIVELY confirmed no key
+	// (reached end-of-stored without it); a mere socket connection isn't enough, and an
+	// inconclusive read refuses to mint so a transient outage on a fresh disk can't fork.
+	probeEv, authoritative := d.driveKeyProbe(ctx, sess.Relays, sess.Pubkey)
+	if !authoritative {
+		return zero, errors.New("couldn't confirm with your relays whether a drive already exists; check your connection and try again")
 	}
-	enc, _ := d.appdataCrypto(ctx, sess)
+	enc, dec := d.appdataCrypto(ctx, sess)
 	if enc == nil {
 		return zero, errors.New("sign in with a signer to create your drive")
+	}
+	if probeEv != nil {
+		// A relay had the key after all (the earlier read raced past it): adopt it instead
+		// of minting a divergent one, capturing it durably on the way. If it can't be
+		// unlocked right now, error rather than fork.
+		if dec != nil {
+			var doc drive.KeyDoc
+			if err := appdata.Parse(probeEv, dec, &doc); err == nil {
+				if k, err := doc.Decode(); err == nil {
+					if d.vault != nil && acceptableVaultEvent(probeEv) {
+						_ = d.vault.Put(probeEv, eventvault.Local)
+					}
+					d.mu.Lock()
+					d.driveKeys[sess.Pubkey] = k
+					d.mu.Unlock()
+					return k, nil
+				}
+			}
+		}
+		return zero, errors.New("found an existing drive but couldn't unlock it right now; try again")
 	}
 	k, err := drive.NewKey()
 	if err != nil {
@@ -117,34 +140,69 @@ func (d *Dashboard) ensureDriveKey(ctx context.Context, sess *session.Session) (
 	return k, nil
 }
 
-// relaysReachable reports whether at least one of the given relays can be connected to
-// right now. It lets the mint decision tell "relays are up and this npub genuinely has no
-// drive key" from "relays are unreachable" (an inconclusive read that must NOT mint a
-// fresh, divergent key). Probes in parallel, bounded, so one dead relay can't stall it.
-func (d *Dashboard) relaysReachable(ctx context.Context, relays []string) bool {
+// driveKeyProbeTimeout bounds the authoritative drive-key read the mint decision makes;
+// driveKeyProbeGrace is how long it keeps draining events after EOSE, so a stored key
+// event that races just behind the EOSE signal can't be missed (which would fork the key).
+const (
+	driveKeyProbeTimeout = 8 * time.Second
+	driveKeyProbeGrace   = 500 * time.Millisecond
+)
+
+// driveKeyProbe does an EOSE-aware read of the user's drive-key event across their relays.
+// It returns the newest key event any relay served, and authoritative=true only if EVERY
+// subscription reached EOSE (end of stored events) within the window, so "no event" is a
+// genuine absence rather than a slow or unreachable relay. ensureDriveKey uses this so a
+// mere socket connection (the old relaysReachable check) can't be mistaken for "no drive
+// exists" and mint a divergent key. A read that never EOSEs is inconclusive (false), which
+// fail-safely refuses to mint: a blocked first-time create is retriable; a forked key is
+// not. Nil pool / no relays is inconclusive too.
+func (d *Dashboard) driveKeyProbe(ctx context.Context, relays []string, pubkey string) (ev *nostr.Event, authoritative bool) {
 	if d.pool == nil || len(relays) == 0 {
-		return false
+		return nil, false
 	}
-	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, driveKeyProbeTimeout)
 	defer cancel()
-	ok := make(chan bool, len(relays))
-	for _, url := range relays {
-		go func(u string) {
-			r, err := d.pool.EnsureRelay(u)
-			ok <- (err == nil && r != nil)
-		}(url)
+	filter := nostr.Filter{
+		Kinds:   []int{appdata.Kind},
+		Authors: []string{pubkey},
+		Tags:    nostr.TagMap{"d": []string{appdata.NSDriveKey}},
 	}
-	for range relays {
-		select {
-		case good := <-ok:
-			if good {
-				return true
-			}
-		case <-ctx.Done():
-			return false
+	take := func(re nostr.RelayEvent) {
+		if re.Event != nil && (ev == nil || re.Event.CreatedAt > ev.CreatedAt) {
+			ev = re.Event
 		}
 	}
-	return false
+	eose := make(chan struct{})
+	events := d.pool.SubscribeManyNotifyEOSE(ctx, relays, filter, eose)
+	for {
+		select {
+		case re, ok := <-events:
+			if !ok {
+				return ev, authoritative // channel closed (ctx ended) before EOSE: inconclusive
+			}
+			take(re)
+		case <-eose:
+			// All relays reached end-of-stored: presence/absence is now authoritative. Drain
+			// any event delivered just before EOSE was observed (cross-channel select race)
+			// so the key can't be missed, then conclude.
+			grace, gcancel := context.WithTimeout(ctx, driveKeyProbeGrace)
+			for {
+				select {
+				case re, ok := <-events:
+					if !ok {
+						gcancel()
+						return ev, true
+					}
+					take(re)
+				case <-grace.Done():
+					gcancel()
+					return ev, true
+				}
+			}
+		case <-ctx.Done():
+			return ev, authoritative
+		}
+	}
 }
 
 // forgetDriveKey drops a cached drive key (on logout), so the unlocked key does not

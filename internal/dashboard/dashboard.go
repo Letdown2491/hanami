@@ -297,17 +297,27 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 	// dir (tests), so nothing lands in the cwd.
 	if cfg.DataDir == "" {
 		d.vault, _ = eventvault.Open(":memory:")
-	} else if v, err := eventvault.Open(filepath.Join(cfg.DataDir, "eventvault.db")); err == nil {
-		d.vault = v
 	} else {
-		// The durable vault failed to open (a corrupt file, an unwritable data dir, or
-		// similar). Fall back to in-memory so the daemon still runs, but make the loss
-		// of durability impossible to miss, in the log and in Settings, since a silent
-		// downgrade is how the drive index/keys quietly stop being backed up.
-		log.Printf("eventvault: DURABILITY DEGRADED: could not open %s: %v", filepath.Join(cfg.DataDir, "eventvault.db"), err)
-		log.Printf("eventvault: running with an in-memory vault, the drive index and private-file keys are NOT being backed up locally; fix the data dir and restart")
-		d.vaultDegraded = true
-		d.vault, _ = eventvault.Open(":memory:")
+		// OpenResilient sidelines a corrupt/unreadable vault and rebuilds a fresh one
+		// (relays + peers reseed it), so a bad file self-heals instead of degrading every
+		// restart to in-memory. Only if the rebuild ALSO fails (e.g. an unwritable data
+		// dir) do we fall back to in-memory and flag the durability loss loudly, in the
+		// log and in Settings, since a silent downgrade is how the drive index/keys
+		// quietly stop being backed up.
+		vaultPath := filepath.Join(cfg.DataDir, "eventvault.db")
+		v, rebuilt, err := eventvault.OpenResilient(vaultPath)
+		switch {
+		case err != nil:
+			log.Printf("eventvault: DURABILITY DEGRADED: could not open or rebuild %s: %v", vaultPath, err)
+			log.Printf("eventvault: running with an in-memory vault, the drive index and private-file keys are NOT being backed up locally; fix the data dir and restart")
+			d.vaultDegraded = true
+			d.vault, _ = eventvault.Open(":memory:")
+		case rebuilt:
+			log.Printf("eventvault: %s was unreadable; sidelined it and rebuilt a fresh durable vault (relays and peers will reseed it)", vaultPath)
+			d.vault = v
+		default:
+			d.vault = v
+		}
 	}
 	// NIP-07 sign-in gets a browser-bridge signer so the daemon can request
 	// signatures/NIP-44 from the extension, full parity with a bunker.

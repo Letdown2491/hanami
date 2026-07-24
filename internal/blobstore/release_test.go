@@ -3,6 +3,7 @@ package blobstore
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 
 	khatrublossom "github.com/fiatjaf/khatru/blossom"
@@ -179,6 +180,89 @@ func TestReleaseAllForManyChunks(t *testing.T) {
 	}
 	if c, _ := s.Stats(); c != len(shared) {
 		t.Errorf("store blob count = %d, want %d (only the shared blobs remain)", c, len(shared))
+	}
+}
+
+// A member purge (ReleaseAllFor) running CONCURRENTLY with other members' Keep/Release
+// must stay refcount-correct: a co-owned blob survives (only the purged owner's row goes),
+// an unrelated member's concurrent uploads are never lost or wrongly deleted, and the
+// purged member's sole-owned blobs are removed. Run under -race to catch data races across
+// the chunk boundary. The final state is deterministic regardless of interleaving.
+func TestReleaseAllForConcurrent(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	keep := func(sha, pk string) {
+		if err := s.Keep(ctx, khatrublossom.BlobDescriptor{SHA256: sha, Size: 1}, pk); err != nil {
+			t.Error(err)
+		}
+	}
+
+	const (
+		coOwned = 300 // [0,coOwned): alice + bob, bob KEEPS them -> survive
+		total   = 900 // [coOwned,total): alice only -> purged
+		bobNew  = 300 // [total,total+bobNew): bob only, kept DURING the purge -> survive
+	)
+	for i := 0; i < total; i++ {
+		sha := fmt.Sprintf("%064x", i)
+		if err := s.StoreBlob(ctx, sha, "", []byte("x")); err != nil {
+			t.Fatal(err)
+		}
+		keep(sha, "alice")
+		if i < coOwned {
+			keep(sha, "bob")
+		}
+	}
+	for i := total; i < total+bobNew; i++ {
+		if err := s.StoreBlob(ctx, fmt.Sprintf("%064x", i), "", []byte("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		if _, err := s.ReleaseAllFor(ctx, "alice"); err != nil {
+			t.Error(err)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := total; i < total+bobNew; i++ { // bob uploads while alice is purged
+			keep(fmt.Sprintf("%064x", i), "bob")
+		}
+	}()
+	wg.Wait()
+
+	if u := s.UsageByOwner(); u["alice"] != 0 {
+		t.Errorf("alice still owns %d bytes after purge", u["alice"])
+	}
+	// bob's actual ownership set (List joins blob_owners), to catch a zero-owner orphan
+	// row: a surviving blob must still be owned by bob, not just have bytes on disk.
+	bobOwns := map[string]bool{}
+	ch, err := s.List(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for d := range ch {
+		bobOwns[d.SHA256] = true
+	}
+	// [0,coOwned) survive via bob; [coOwned,total) purged; [total,total+bobNew) survive via bob.
+	for i := 0; i < total+bobNew; i++ {
+		sha := fmt.Sprintf("%064x", i)
+		survives := i < coOwned || i >= total
+		if s.Has(sha) != survives {
+			t.Fatalf("blob %d: Has=%v, want %v (co-owned/bob-new survive, alice-only purged)", i, s.Has(sha), survives)
+		}
+		if survives && !bobOwns[sha] {
+			t.Errorf("surviving blob %d has bytes but bob no longer owns it (refcount leak / orphan row)", i)
+		}
+	}
+	if c, _ := s.Stats(); c != coOwned+bobNew {
+		t.Errorf("surviving blob count = %d, want %d", c, coOwned+bobNew)
 	}
 }
 

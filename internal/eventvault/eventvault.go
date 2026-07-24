@@ -34,7 +34,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
+	"time"
 
 	"github.com/nbd-wtf/go-nostr"
 
@@ -71,7 +73,12 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	for _, pragma := range []string{"PRAGMA journal_mode=WAL", "PRAGMA busy_timeout=5000", "PRAGMA synchronous=NORMAL"} {
+	// synchronous=FULL, not NORMAL: this vault is the durable system-of-record for the
+	// drive index + key, so a committed write must survive power loss, not just a process
+	// crash (NORMAL can roll a WAL commit back on power loss until the next checkpoint).
+	// The vault is tiny and low-write (a render persists only the delta), so the extra
+	// fsync per commit is negligible.
+	for _, pragma := range []string{"PRAGMA journal_mode=WAL", "PRAGMA busy_timeout=5000", "PRAGMA synchronous=FULL"} {
 		if _, err := db.Exec(pragma); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("eventvault: %s: %w", pragma, err)
@@ -93,6 +100,35 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("eventvault: indexes: %w", err)
 	}
 	return &Store{db: db}, nil
+}
+
+// OpenResilient opens the vault at path, and if it cannot be opened (a corrupt file, an
+// unrecoverable WAL) it sidelines the unreadable file set (renamed aside, kept for
+// forensics, never deleted) and rebuilds a fresh vault at the same path, which relays and
+// backup peers then reseed. rebuilt is true when a sideline+rebuild happened, so the
+// caller can log/flag it. Without this, a corrupt on-disk vault would make every restart
+// fall back to an in-memory vault and silently self-perpetuate the durability loss.
+// path must be a real filesystem path (not ":memory:").
+func OpenResilient(path string) (s *Store, rebuilt bool, err error) {
+	if s, err = Open(path); err == nil {
+		return s, false, nil
+	}
+	sideline(path)
+	s, err = Open(path)
+	return s, true, err
+}
+
+// sideline renames the vault file and its WAL sidecars aside with a timestamped
+// ".corrupt" suffix (best-effort), so a fresh Open starts clean and an operator can still
+// recover the old file if needed.
+func sideline(path string) {
+	ts := time.Now().Unix()
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		src := path + suffix
+		if _, err := os.Stat(src); err == nil {
+			_ = os.Rename(src, fmt.Sprintf("%s.corrupt.%d%s", path, ts, suffix))
+		}
+	}
 }
 
 // migrate brings an existing vault up to the current schema. The one migration so far:

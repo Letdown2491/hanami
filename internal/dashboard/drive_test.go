@@ -231,15 +231,16 @@ func TestLoadDriveTreeWithCachedKey(t *testing.T) {
 	}
 }
 
-// relaysReachable must report FALSE when reachability can't be confirmed (no pool, no
-// relays), so ensureDriveKey refuses to mint a divergent drive key on an inconclusive
-// read rather than orphaning an existing drive (F4).
-func TestRelaysReachableUnconfirmed(t *testing.T) {
+// driveKeyProbe must report authoritative=FALSE when it can't confirm absence (no pool,
+// no relays, or no EOSE), so ensureDriveKey refuses to mint a divergent drive key on an
+// inconclusive read rather than orphaning an existing drive (F5). A socket that merely
+// connects is no longer enough; a relay must reach end-of-stored.
+func TestDriveKeyProbeInconclusive(t *testing.T) {
 	d, _ := testDash(t, session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil }))
-	if d.relaysReachable(context.Background(), nil) {
-		t.Error("no relays: must report unreachable")
+	if ev, authoritative := d.driveKeyProbe(context.Background(), nil, "pk"); ev != nil || authoritative {
+		t.Error("no relays: absence must be inconclusive (authoritative=false)")
 	}
-	if d.pool == nil && d.relaysReachable(context.Background(), []string{"wss://x.example"}) {
-		t.Error("no pool: reachability is unconfirmed, must report false")
+	if ev, authoritative := d.driveKeyProbe(context.Background(), []string{"wss://x.example"}, "pk"); ev != nil || authoritative {
+		t.Error("no pool: absence is unconfirmed, must report authoritative=false")
 	}
 }

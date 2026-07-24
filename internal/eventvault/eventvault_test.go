@@ -3,6 +3,7 @@ package eventvault
 import (
 	"database/sql"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -149,6 +150,51 @@ func TestPutRejectsUnsigned(t *testing.T) {
 // A vault written before peer replication added the `source` column must migrate in
 // place on open, preserving its rows, not fail into a throwaway in-memory vault (which
 // silently drops durability on upgrade, the drive index/keys stop being backed up).
+// A corrupt on-disk vault must not permanently degrade durability: OpenResilient
+// sidelines the unreadable file (kept for forensics) and rebuilds a fresh, working vault
+// that relays/peers reseed, rather than the caller falling back to in-memory on every
+// restart (a silent, self-perpetuating durability loss).
+func TestOpenResilientRebuildsCorruptVault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "eventvault.db")
+
+	// A healthy vault opens with rebuilt=false and no sideline.
+	s, rebuilt, err := OpenResilient(path)
+	if err != nil || rebuilt {
+		t.Fatalf("healthy open: rebuilt=%v err=%v", rebuilt, err)
+	}
+	owner := "aaaa"
+	if err := s.Put(ev(owner, 30630, "node1", "id1", 100), Local); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	// Corrupt the file (and drop any WAL sidecars) so SQLite can't open it.
+	if err := os.WriteFile(path, []byte("this is not a sqlite database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(path + "-wal")
+	os.Remove(path + "-shm")
+
+	// OpenResilient must sideline the corrupt file and rebuild a fresh, working vault.
+	s2, rebuilt, err := OpenResilient(path)
+	if err != nil {
+		t.Fatalf("OpenResilient should rebuild a corrupt vault, got err: %v", err)
+	}
+	if !rebuilt {
+		t.Fatal("OpenResilient should report rebuilt=true for a corrupt vault")
+	}
+	defer s2.Close()
+	if got, _ := s2.AllFor(owner, Local, 30630); len(got) != 0 {
+		t.Errorf("rebuilt vault should start empty, got %d rows", len(got))
+	}
+	if err := s2.Put(ev(owner, 30630, "node2", "id2", 200), Local); err != nil {
+		t.Errorf("rebuilt vault should be writable: %v", err)
+	}
+	if sidelined, _ := filepath.Glob(path + ".corrupt.*"); len(sidelined) == 0 {
+		t.Error("corrupt vault should have been sidelined (kept), not deleted")
+	}
+}
+
 func TestOpenMigratesPreSourceSchema(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "eventvault.db")
 

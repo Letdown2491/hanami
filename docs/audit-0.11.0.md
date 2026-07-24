@@ -11,8 +11,13 @@ two mutation-latency P2s (C-F1/C-F2) + the sorted-order-cache Tier-3 deferred wi
 rationale. **Phase 4 (perf at scale & contention — P-D/P-F/P-G) DONE 2026-07-24**: 2 P1s
 fixed (per-mutation slowest-relay barrier; per-render `Stats` full scan), member-purge
 lock hold chunked, read-repair cap + dedup-map bound, `blobs(uploaded)` index added; the
-single-connection SQLite model confirmed correct; 3 P2s deferred. Phases 5-6 (durability)
-+ the completeness critic pending. This doc is both the METHOD and the running COVERAGE RECORD: as the audit runs,
+single-connection SQLite model confirmed correct; 3 P2s deferred. **Phase 5 (durability
+integrity & recovery — U-A/U-C/U-D/U-F) DONE 2026-07-24**: NO data-loss hole (write path
+fully vaulted-before-relay, recovery survives relays-down/stale/restart/fresh-disk,
+ReleaseAllFor proven correct under -race); fixed power-loss durability (vault
+synchronous=FULL + blob fsync), corrupt-vault self-heal, relay-capture sig check, and the
+F5 drive-key fork guard (EOSE-authoritative). Phase 6 (replication + operator drill) + the
+completeness critic pending. This doc is both the METHOD and the running COVERAGE RECORD: as the audit runs,
 tick the matrix, check off phases, and log findings here, so gaps stay visible and
 "we covered everything" is provable, not hoped.
 
@@ -150,12 +155,12 @@ risk/cost concentrates. Add rows if the map surfaces something not listed (expec
 
 | # | Surface | Key files | Dominant dims | Cov |
 |---|---------|-----------|---------------|-----|
-| U-A | Eventvault system-of-record + reseed | `eventvault/`, `vault.go`, read-heal, reseed | U1 U6 | [ ] |
+| U-A | Eventvault system-of-record + reseed | `eventvault/`, `vault.go`, read-heal, reseed | U1 U6 | [x] |
 | U-B | Scrub / replication / peer-backup / Sunset repair | `scrub.go`, `replicate_peers.go`, durability driver | U3 U2 | [ ] |
-| U-C | Blobstore refcount / delete / quota | `blobstore/`, Release, DeleteBlob, StoreBlobStream | U4 | [ ] |
-| U-D | Recovery drills | relay-loss / server-loss / crash-mid-write / fresh-disk | U2 U1 U4 | [ ] |
+| U-C | Blobstore refcount / delete / quota | `blobstore/`, Release, DeleteBlob, StoreBlobStream | U4 | [x] |
+| U-D | Recovery drills | relay-loss / server-loss / crash-mid-write / fresh-disk | U2 U1 U4 | [x] |
 | U-E | Backup / restore / upgrade drill | whole `data_dir`, schema migration, downgrade | U5 | [ ] |
-| U-F | Consistency / reconciliation | newest-wins, vault↔relay, peer no-split-brain | U6 U4 | [ ] |
+| U-F | Consistency / reconciliation | newest-wins, vault↔relay, peer no-split-brain | U6 U4 | [x] |
 
 ## Execution phases (run in order; fix/settle findings before the next)
 
@@ -177,8 +182,12 @@ next. The completeness critic reconciles across all phases + tracks at the end.
   DONE 2026-07-24 (2 P1s fixed: per-mutation slowest-relay barrier + per-render Stats full
   scan; 1 P2 fixed: member-purge lock hold chunked; 2 P3 hardening: read-repair cap +
   dedup-map bound; blobs(uploaded) index added; 3 P2 deferred with rationale).
-- [ ] **Phase 5 — Durability integrity & recovery.** U-A, U-C, U-D, U-F. Eventvault as
+- [x] **Phase 5 — Durability integrity & recovery.** U-A, U-C, U-D, U-F. Eventvault as
   system-of-record, refcount/delete, and the loss/recovery drills. Dominant U1 U2 U4 U6.
+  DONE 2026-07-24 (no data-loss hole found; write path fully vaulted-before-relay, recovery
+  survives relays-down/stale/restart/fresh-disk, ReleaseAllFor rewrite proven correct under
+  -race. Fixed: power-loss durability (vault synchronous=FULL + blob fsync), corrupt-vault
+  self-heal, relay-capture sig check, and the F5 drive-key fork guard, EOSE-authoritative.)
 - [ ] **Phase 6 — Durability replication & the operator drill.** U-B, U-E. Scrub/
   replication/heal reach target redundancy; a real fresh-operator deploy + backup/
   restore/upgrade drill (binary AND docker). Dominant U3 U5.
@@ -225,7 +234,18 @@ severity (P0/P1/P2/P3) · file:line · scenario · fix · verify verdict.
 - **P2·D-P2b (kind:30078 double round-trip + keyless no-negative-cache) · P-D · DEFERRED** — drive-key and the 4 app-data namespaces are two separate 30078 subscriptions per cold cycle; a keyless user re-fetches `d=drivekey` every cold hydrate. Single-flight + 30s TTL cap it. Fix: fold `NSDriveKey` into the one-round-trip app-data hydrate + short-negative-cache a keyless read.
 - **P2·G-P2c (`PeerBackupUsage` per-blob full scan) · P-G · DEFERRED** — a peer streaming a backup set triggers one O(B) `blobs` scan per accepted blob (peer-ingest path only, gated off member uploads). Fix: a maintained peer-footprint counter, or compute once per replication batch.
 
-### Phases 5-6 + completeness critic — NOT STARTED.
+### Phase 5 (durability integrity & recovery — U-A/U-C/U-D/U-F) — DONE 2026-07-24. Three whole-surface lenses (eventvault system-of-record + consistency, blobstore refcount/delete/data-loss, recovery drills). Headline: NO data-loss hole. Every drive-critical event (30630/30078) is vaulted BEFORE relays are touched; every vault upsert is newest-wins-safe (no stale-overwrites-newer); recovery survives all-relays-down, lying/stale relays (shrunken-fetch guard + vault heal), process restart, and fresh-disk-with-nsec; loss is additive-only; the upload path writes bytes before the node that references them (no dangling reference) with rollback on node-write failure; delete is node-first (a failed blob delete only orphans ciphertext); the Phase-4 `ReleaseAllFor` chunked rewrite was independently proven refcount-correct AND locked with a new `-race` concurrency test. **hanami's durability depends on the nsec + at least one surviving copy of the index (relay, peer, or local vault).** Five fixes + three drill tests; monotonicStamp/crash-orphan edges documented:
+
+- **P2·F5 (drive-key fork guard) · U-A · U4 · CONFIRMED + FIXED** · `drive.go`. `ensureDriveKey` minted a new drive key once `relaysReachable` returned true, but that only proved a SOCKET connected, not that the drive-key READ completed against a relay holding it. On a fresh disk with no backup peers, if the key lived only on a down relay (or the one reachable relay lagged), it minted a FORKED key that orphans every existing private file (catastrophic, narrow trigger). FIX: replaced the socket-liveness probe with `driveKeyProbe`, an EOSE-aware read that treats "no key" as real only when EVERY subscription reached end-of-stored (`SubscribeManyNotifyEOSE`), draining a grace window after EOSE so a racing key event can't be missed; an inconclusive read fail-safely REFUSES to mint (a blocked first-create is retriable; a fork is not), and a key found by the probe is ADOPTED (+ vaulted) instead of forked. Test `TestDriveKeyProbeInconclusive`. FIXED.
+- **P2·P-DUR1 (power-loss durability) · U-A/U-C · U2 · CONFIRMED + FIXED** · `eventvault.go`, `blobstore.go`. The eventvault (the system-of-record) and blob writes used `synchronous=NORMAL` with no fsync-before-rename, so power loss could roll back a just-vaulted node or tear the blob index and bytes apart (dangling reference / orphan). FIX: eventvault opens `synchronous=FULL` (tiny, low-write, so negligible cost); `StoreBlob`/`StoreBlobStream` fsync the bytes before the rename and fsync the blobs dir after. The blob INDEX stays NORMAL by choice (write-heavy on uploads; index loss is a recoverable orphan via read-heal + content addressing). FIXED.
+- **P2·F1 (corrupt vault self-perpetuates) · U-A · U2 · CONFIRMED + FIXED** · `eventvault.go`, `dashboard.go`. A CORRUPT vault file fell back to in-memory and never repaired, so durability stayed off across every restart. FIX: `eventvault.OpenResilient` sidelines the unreadable file (renamed `.corrupt.<ts>`, kept for forensics) and rebuilds a fresh durable vault (relays/peers reseed it); only a rebuild failure degrades to in-memory + the loud `vaultDegraded` signal. Test `TestOpenResilientRebuildsCorruptVault`. FIXED.
+- **P3·F4 (relay-capture sig check) · U-A · U6 · CONFIRMED + FIXED** · `vault.go`. Relay-sourced events entered the Local vault relying solely on go-nostr's pool verification (the peer paths do their own check). FIX: the three relay→vault capture sites now gate on `acceptableVaultEvent` (signature + vaulted-kind + size), matching the peer paths (defense in depth). FIXED.
+- **Drill test · `ReleaseAllForConcurrent` (`-race`)** · `blobstore/release_test.go`. Locks the Phase-4 chunked purge under concurrent Keep/Release across chunk boundaries: a co-owned blob survives, an unrelated member's concurrent uploads are never lost, the purged member's sole-owned blobs go, and no zero-owner orphan row or dangling reference results. 5x clean under `-race`.
+- **P3·F3 (crash-orphan) · U-C · U4 · CONFIRMED, DOCUMENTED.** A process crash between `StoreBlobStream` and `createNode` leaks an undecryptable private orphan (the per-file key was memory-only), with no reclaim sweep. Leak, not loss (the upload never completed). No cheap fix; documented.
+- **P3 (monotonicStamp edges) · U-A · U6 · CONFIRMED, DOCUMENTED.** A tombstone stamped against a vault that a lagging relay left stale can be beaten by a later-propagating older edit (node resurrection); inherent to second-granularity created_at newest-wins without vector clocks. Documented.
+- **Test-coverage GAPS still open (lower value, deferred):** shrunken-fetch guard through the heal path, tombstone-durability end-to-end, vault adoption of a relay-NEWER copy, reseed cooldown, private-upload createNode-rollback drill. The guards are code-verified correct; these tests would lock them against regression.
+
+### Phase 6 + completeness critic — NOT STARTED.
 
 ## Deferred items already known (fold into the relevant phase)
 

@@ -95,6 +95,13 @@ func (s *Store) StoreBlob(ctx context.Context, sha256 string, ext string, body [
 		os.Remove(tmp)
 		return err
 	}
+	// Flush the bytes to disk BEFORE the rename commits, so a power loss can't leave the
+	// rename durable over unflushed (zero/torn) data blocks under a valid sha.
+	if err := f.Sync(); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return err
+	}
 	if err := f.Close(); err != nil {
 		os.Remove(tmp)
 		return err
@@ -103,7 +110,21 @@ func (s *Store) StoreBlob(ctx context.Context, sha256 string, ext string, body [
 		os.Remove(tmp)
 		return err
 	}
-	return nil
+	return fsyncDir(filepath.Dir(final))
+}
+
+// fsyncDir flushes a directory's entries so a rename into it survives power loss, not
+// just a process crash. Best paired with an f.Sync() of the file before the rename.
+func fsyncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	if err := d.Sync(); err != nil {
+		d.Close()
+		return err
+	}
+	return d.Close()
 }
 
 // StoreBlobStream writes bytes from r to a content-addressed blob, computing the
@@ -126,13 +147,23 @@ func (s *Store) StoreBlobStream(ctx context.Context, r io.Reader) (sha string, s
 		os.Remove(tmp)
 		return "", 0, err
 	}
+	// Flush before the rename commits (power-loss durability); see StoreBlob.
+	if err := f.Sync(); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return "", 0, err
+	}
 	if err := f.Close(); err != nil {
 		os.Remove(tmp)
 		return "", 0, err
 	}
 	sha = hex.EncodeToString(h.Sum(nil))
-	if err := os.Rename(tmp, s.blobPath(sha)); err != nil {
+	final := s.blobPath(sha)
+	if err := os.Rename(tmp, final); err != nil {
 		os.Remove(tmp)
+		return "", 0, err
+	}
+	if err := fsyncDir(filepath.Dir(final)); err != nil {
 		return "", 0, err
 	}
 	return sha, n, nil

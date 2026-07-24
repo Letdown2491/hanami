@@ -39,7 +39,10 @@ func (d *Dashboard) fetchAppDataVaulted(ctx context.Context, sess *session.Sessi
 			continue
 		}
 		if stored == nil {
-			if relayEv != nil {
+			// Verify the relay event's signature before it enters the durable vault, so a
+			// lying relay can't poison the system-of-record even if the pool's own
+			// verification were ever disabled (defense in depth, matching the peer paths).
+			if relayEv != nil && acceptableVaultEvent(relayEv) {
 				if e := d.vault.Put(relayEv, eventvault.Local); e != nil {
 					log.Printf("eventvault: capture %s: %v", ns, e)
 				}
@@ -51,8 +54,10 @@ func (d *Dashboard) fetchAppDataVaulted(ctx context.Context, sess *session.Sessi
 			evs[ns] = stored // heal the read from the durable copy
 			reseed = append(reseed, *stored)
 		case relayEv.CreatedAt > stored.CreatedAt:
-			if e := d.vault.Put(relayEv, eventvault.Local); e != nil { // relays ahead: freshen
-				log.Printf("eventvault: freshen %s: %v", ns, e)
+			if acceptableVaultEvent(relayEv) { // relays ahead: freshen (signature-checked)
+				if e := d.vault.Put(relayEv, eventvault.Local); e != nil {
+					log.Printf("eventvault: freshen %s: %v", ns, e)
+				}
 			}
 		}
 	}
@@ -93,7 +98,9 @@ func (d *Dashboard) fetchDriveNodesVaulted(ctx context.Context, sess *session.Se
 	var fresh []*nostr.Event
 	for id, ev := range byID {
 		if sv := storedByID[id]; sv == nil || ev.CreatedAt > sv.CreatedAt {
-			fresh = append(fresh, ev)
+			if acceptableVaultEvent(ev) { // signature-check before the durable capture (defense in depth)
+				fresh = append(fresh, ev)
+			}
 		}
 	}
 	if len(fresh) > 0 {
