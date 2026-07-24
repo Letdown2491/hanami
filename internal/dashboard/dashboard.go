@@ -967,6 +967,7 @@ type libraryData struct {
 	PinnedHref         string          // the Pinned view (favorites), a Library-zone nav item
 	PinnedActive       bool
 	PinnedCount        int
+	SharedCount        int // active (non-expired, non-revoked) share links, shown on the "Shared" nav row
 	Items              []fileItem
 	FileCount          int
 	PrivateCount       int
@@ -2229,6 +2230,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		PinnedActive:       pinnedView,
 		PinnedCount:        pinnedLive,
 		SharedActive:       sharedView,
+		SharedCount:        d.activeShareCount(sess.Pubkey),
 		Shares:             shareRows,
 		SharesPending:      sharesPending,
 		UnindexedHref:      viewHref(view, "", "", "", unindexedKind),
@@ -2447,6 +2449,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	// cookie (d.authed). This is the per-request auth gate that makes public
 	// deployment safe, reaching the port is not, by itself, authentication.
 	mux.HandleFunc("/settings", d.authed(d.ServeSettings))
+	mux.HandleFunc("/settings/durability-mini", d.authed(d.SettingsDurabilityMini))
 	mux.HandleFunc("/settings/durability", d.authed(d.SetRedundancy))
 	mux.HandleFunc("/settings/scrub-interval", d.authed(d.SetScrubInterval))
 	mux.HandleFunc("/settings/public-reads", d.authed(d.SetPublicReads))

@@ -283,6 +283,20 @@ func (d *Dashboard) RevokeShare(w http.ResponseWriter, r *http.Request) {
 	redirectHelm(w, backOf(r))
 }
 
+// activeShareCount is the number of the owner's live (non-expired, non-revoked) share
+// links, for the "Shared" sidebar badge. A small local query per render (shares change
+// rarely), matching the Active(now) filter the Shared pane itself uses.
+func (d *Dashboard) activeShareCount(owner string) int {
+	now := time.Now()
+	n := 0
+	for _, sh := range d.shares.List(owner) {
+		if sh.Active(now) {
+			n++
+		}
+	}
+	return n
+}
+
 func (d *Dashboard) activeShareRows(owner string) []shareRow {
 	now := time.Now()
 	var rows []shareRow

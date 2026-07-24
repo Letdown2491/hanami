@@ -299,15 +299,11 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
         <div class="scard">
           <div class="scard-h">Redundancy <span class="aside">{{.LocationCount}} location{{if ne .LocationCount 1}}s{{end}}</span></div>
           <div class="srow">
-            <div class="srow-main"><div class="dura-mini">
-              <span class="m"><span class="hdot" style="background:var(--good)"></span><b>{{.Health.Healthy}}</b> healthy</span>
-              {{if .Health.AtRisk}}<span class="m"><span class="hdot h-atrisk"></span><b>{{.Health.AtRisk}}</b> at risk</span>{{end}}
-              {{if .Health.Critical}}<span class="m"><span class="hdot h-critical"></span><b>{{.Health.Critical}}</b> critical</span>{{end}}
-            </div></div>
+            <div class="srow-main"><div class="dura-mini" h-get="/settings/durability-mini" h-trigger="load" h-target="this" h-swap="inner"><span class="dura-sub">checking…</span></div></div>
             {{if .CanWrite}}<div class="srow-ctl"><button class="btn-go2" type="button" h-get="/durability" h-target="#modal" h-swap="inner">Check &amp; repair…</button></div>{{end}}
           </div>
           {{if .CanWrite}}<div class="srow">
-            <div class="srow-main"><div class="srow-label">Keep every file on at least</div><div class="srow-desc">A higher target means more copies, and more local disk for the built-in store.</div></div>
+            <div class="srow-main"><div class="srow-label">Aim to keep every file on</div><div class="srow-desc">A target of how many places each file should live. It's capped at what you actually have (built-in store + your servers + backup peers), so a file on every place you have reads as safe. A higher target means more copies and more local disk.</div></div>
             <div class="srow-ctl">{{if .IsAdmin}}<form method="post" action="/settings/durability" h-boost="false"><select class="sselect" name="target" data-autosubmit aria-label="Redundancy target">{{range .TargetOptions}}<option value="{{.}}"{{if eq . $.Target}} selected{{end}}>{{.}} location{{if ne . 1}}s{{end}}</option>{{end}}</select></form>{{else}}<span class="srow-val">{{.Target}} location{{if ne .Target 1}}s{{end}}</span>{{end}}</div>
           </div>
           <div class="srow">
@@ -438,4 +434,5 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
     <label class="pf-label">Storage cap<span class="pf-inline"><input class="sinput sinput-num" type="number" min="0" step="0.5" name="gb" value="{{.QuotaGB}}" placeholder="unlimited" autocomplete="off"><span class="pf-unit">GB</span></span><span class="pf-hint">The most this member may store here. Blank = unlimited.</span></label>
     <div class="modal-actions"><a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Cancel</a><button class="btn-go" type="submit">{{if .Edit}}Save{{else}}Add member{{end}}</button></div>
   </form>
-</div>{{end}}`
+</div>{{end}}
+{{define "durability-mini"}}<span class="m"><span class="hdot" style="background:var(--good)"></span><b>{{.Healthy}}</b> healthy</span>{{if .AtRisk}} <span class="m"><span class="hdot h-atrisk"></span><b>{{.AtRisk}}</b> at risk</span>{{end}}{{if .Critical}} <span class="m"><span class="hdot h-critical"></span><b>{{.Critical}}</b> critical</span>{{end}}{{if .Missing}} <span class="m"><span class="hdot h-critical"></span><b>{{.Missing}}</b> missing</span>{{end}}{{end}}`

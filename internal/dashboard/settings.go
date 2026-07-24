@@ -138,7 +138,6 @@ type settingsData struct {
 	Target        int
 	TargetOptions []int
 	LocationCount int
-	Health        durabilitySummary
 	ScrubInterval int        // current background-scrub interval in minutes (0 = off)
 	ScrubOptions  []scrubOpt // selectable interval presets
 	ScrubLabel    string     // human label for the current interval (read-only display)
@@ -235,6 +234,19 @@ func (d *Dashboard) SetRedundancy(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/settings?p=storage", http.StatusSeeOther)
 }
 
+// SettingsDurabilityMini lazily renders the durability counts for the settings storage
+// pane. It's fetched on load by the pane, so the whole-library hydrate (slow on a bunker)
+// never blocks the settings page from painting.
+func (d *Dashboard) SettingsDurabilityMini(w http.ResponseWriter, r *http.Request) {
+	sess, ok := d.requireSession(w, r)
+	if !ok {
+		return
+	}
+	sum := d.libraryHealth(r.Context(), sess)
+	w.Header().Set("content-type", "text/html; charset=utf-8")
+	_ = d.settings.ExecuteTemplate(w, "durability-mini", sum)
+}
+
 // SetPublicReads flips whether public files are fetchable by hash without a
 // session (owner-only). Takes effect immediately on the GET /<sha> gate.
 func (d *Dashboard) SetPublicReads(w http.ResponseWriter, r *http.Request) {
@@ -298,9 +310,9 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	count, total := d.store.Stats()
 
-	// Durability: whole-library counts, corrected by HEAD-verified placement (so a
-	// scrub's findings show here too, not just the /list estimate).
-	health := d.libraryHealth(r.Context(), sess)
+	// Durability counts are loaded lazily (see /settings/durability-mini): computing them
+	// needs the whole-library hydrate, which on a slow bunker would otherwise block the
+	// entire settings page from painting.
 	locations := len(d.remoteServers(sess.Servers))
 	if d.cfg.IsMember(sess.Pubkey) {
 		locations++ // the built-in store counts as a location
@@ -365,7 +377,6 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 		Target:        d.redundancyTarget(),
 		TargetOptions: []int{1, 2, 3, 4, 5, 6},
 		LocationCount: locations,
-		Health:        health,
 		ScrubInterval: d.scrubIntervalMin(),
 		ScrubOptions:  scrubOptions(),
 		ScrubLabel:    scrubLabel(d.scrubIntervalMin()),
