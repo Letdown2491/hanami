@@ -2615,8 +2615,8 @@ func wantsNostr(r *http.Request) bool {
 // instance); leave "" until the images exist, and they're omitted (not emitted empty, which
 // would fail validators). The per-instance pubkey/version are filled in at serve time.
 const (
-	relayIcon   = "" // TODO: set to the hanami icon image URL (https://…) once the logo is uploaded
-	relayBanner = "https://blossom.nostr.build/792e22ff5e7a492dbe709a35497736e0f6028a66f82038b0f4f3479411089f5f"
+	relayIcon   = "https://i.nostr.build/jscNN7xr4b3g6zmy.png"
+	relayBanner = "https://i.nostr.build/WgxUAFV1NtmC9HnT.jpg"
 )
 
 // relayInfo is hanami's NIP-11 relay information document. Unlike go-nostr's nip11 struct,
