@@ -2343,7 +2343,17 @@ func (d *Dashboard) Connect(w http.ResponseWriter, r *http.Request) {
 		}
 		clientSK := nostr.GeneratePrivateKey()
 		pool := nostr.NewSimplePool(context.Background())
-		tok, err = d.sessions.ConnectBunker(r.Context(), clientSK, id, pool)
+		// Bound the handshake so a wrong relay or an unapproved request surfaces an error
+		// instead of spinning up to request_timeout_sec (30 min by default).
+		cctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+		tok, err = d.sessions.ConnectBunker(cctx, clientSK, id, pool)
+		cancel()
+		if err != nil {
+			// preflightBunker already validated the URI shape, so a failure here means the
+			// signer or its relay didn't answer (offline, wrong relay, timed out, or not
+			// approved). Replace the low-level library text with one actionable message.
+			err = fmt.Errorf("couldn't reach your signer. Check the bunker URI and that your signer app is online and approved the request, then try again")
+		}
 	default:
 		err = fmt.Errorf("paste a bunker:// URI, or use Sign in with Nostr above")
 	}

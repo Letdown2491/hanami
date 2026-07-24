@@ -76,6 +76,11 @@ footer{margin-top:2.5rem;color:var(--muted);font-family:var(--mono);font-size:.7
 .login-err{color:var(--accent);font-size:.85rem;line-height:1.45;padding:.55rem .7rem;border-radius:8px;
   background:color-mix(in srgb,var(--accent) 12%,transparent);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent)}
 .login-fine{color:var(--muted);font-size:.74rem;line-height:1.55}
+.login-err:empty{display:none}
+.login-help summary{color:var(--muted);cursor:pointer;font-family:var(--mono);font-size:.72rem}
+.login-help summary:hover{color:var(--accent)}
+.login-help p{color:var(--muted);font-size:.74rem;line-height:1.55;margin:.5rem 0 0}
+.login-help a{color:var(--accent)}
 /* hext.js reveals .needs-ext only when a NIP-07 extension is present */
 .needs-ext{display:none;flex-direction:column;gap:1rem}
 html[data-nip07] .needs-ext{display:flex}
@@ -130,7 +135,7 @@ var signInHTML = htmlHead(styleCSS) + `
 <div class="login"><div class="login-card">
   <div class="login-head">
     <div class="login-mark">hanami<span class="seal">▪</span></div>
-    <div class="login-sub">self-hosted blossom</div>
+    <div class="login-sub">your private media library, on servers you control</div>
   </div>
 
   <!-- NIP-07: a plain helm h-post. hext.js reveals it (window.nostr present),
@@ -154,8 +159,11 @@ var signInHTML = htmlHead(styleCSS) + `
   </form>
   <div class="signin-status bunker-status" aria-live="polite" hidden><span class="spin"></span>Connecting, approve the request in your signer app…</div>
 
-  {{if .Error}}<div class="login-err" role="alert">{{.Error}}</div>{{end}}
+  <div class="login-err" role="alert" h-error>{{.Error}}</div>
   <div class="login-fine">Sign in with your NIP-07 extension (Alby, nos2x, …) or a NIP-46 bunker. Only members of this server can sign in.</div>
+  <details class="login-help"><summary>New to Nostr? How to sign in</summary>
+    <p>hanami never sees your key, a Nostr signer holds it and signs for you. No signer yet? Get a bunker at <a href="https://nsec.app" target="_blank" rel="noopener noreferrer">nsec.app</a> (works in a browser), or use Amber (Android), Alby, or nos2x. Create or import your key there, then sign in here with the same signer.</p>
+  </details>
 </div></div>
 <script src="/helm.js" defer></script>
 <script type="module" src="/hext.js"></script>
