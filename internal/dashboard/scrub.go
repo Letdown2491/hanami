@@ -213,8 +213,11 @@ func (d *Dashboard) runScrub(ctx context.Context, sess *session.Session, full bo
 // within sunsetSoon; reachable = answered at all (so it's a valid mirror target,
 // not a confirmed gap); earliest = the nearest imminent Sunset (zero if none).
 // The built-in store is folded in by callers, it never sunsets.
-func probePlacement(ctx context.Context, sess *session.Session, sha string) (have, durable, reachable []string, earliest time.Time) {
-	for _, srv := range sess.Servers {
+func (d *Dashboard) probePlacement(ctx context.Context, sess *session.Session, sha string) (have, durable, reachable []string, earliest time.Time) {
+	// remoteServers folds out this instance's own service_url: it answers HEAD for its
+	// own blobs, so probing it would count the local store a second time as a "remote"
+	// copy (the built-in store is already counted via store.Has / it.Local).
+	for _, srv := range d.remoteServers(sess.Servers) {
 		present, sunset, err := blossom.HasBlob(ctx, srv, sha)
 		if err != nil {
 			continue // unreachable → unknown, not a confirmed gap
@@ -241,7 +244,7 @@ func probePlacement(ctx context.Context, sess *session.Session, sha string) (hav
 // server advertising an imminent Sunset counts as present-now but NOT durable,
 // so the blob is pre-emptively replaced before that copy expires.
 func (d *Dashboard) scrubOne(ctx context.Context, sess *session.Session, t scrubTarget, target int, full bool) {
-	have, durable, reachable, earliest := probePlacement(ctx, sess, t.Sha)
+	have, durable, reachable, earliest := d.probePlacement(ctx, sess, t.Sha)
 	d.verified.recordProbe(sess.Pubkey, t.Sha, have, reachable)
 	local := d.store.Has(t.Sha) // the built-in store never sunsets → always durable
 	rawCopies, durableCopies := len(have), len(durable)
@@ -345,7 +348,7 @@ func (d *Dashboard) repairOnRead(sess *session.Session, sha, typ string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	target := d.effectiveTarget(sess) // achievable target; see scrubOne
-	have, durable, reachable, _ := probePlacement(ctx, sess, sha)
+	have, durable, reachable, _ := d.probePlacement(ctx, sess, sha)
 	d.verified.recordProbe(sess.Pubkey, sha, have, reachable)
 	local := d.store.Has(sha)
 	rawCopies, durableCopies := len(have), len(durable)

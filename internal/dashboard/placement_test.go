@@ -10,7 +10,7 @@ func TestVerifiedPlacementCorrects(t *testing.T) {
 	const pk = "alice"
 	a, b, c := "https://a.example", "https://b.example", "https://c.example"
 
-	v := newVerifiedPlacement()
+	v := newVerifiedPlacement("")
 
 	// No knowledge → /list is returned unchanged.
 	if got := v.correctedServers(pk, sha, []string{a, b}); !slices.Equal(got, []string{a, b}) {
@@ -37,10 +37,32 @@ func TestVerifiedPlacementCorrects(t *testing.T) {
 
 	// Trailing-slash normalization: a copy recorded with a slash matches the bare
 	// /list URL and doesn't double-count.
-	v2 := newVerifiedPlacement()
+	v2 := newVerifiedPlacement("")
 	v2.record(pk, sha, a+"/", true)
 	if got := v2.correctedServers(pk, sha, []string{a}); !slices.Equal(got, []string{a}) {
 		t.Fatalf("slash normalization: got %v, want [a]", got)
+	}
+}
+
+// The instance's own service_url must never enter the remote-placement overlay: it
+// answers HEAD for its own blobs, and the built-in store is already counted separately
+// (it.Local), so recording it would double-count the local copy as a phantom remote.
+func TestVerifiedPlacementDropsSelf(t *testing.T) {
+	const sha, pk = "abc", "alice"
+	self, remote := "https://blossom.example", "https://nostr.build"
+	v := newVerifiedPlacement(normalizeServer(self))
+
+	// record: the self URL (with or without a trailing slash) is ignored.
+	v.record(pk, sha, self, true)
+	v.record(pk, sha, self+"/", true)
+	if got := v.correctedServers(pk, sha, nil); len(got) != 0 {
+		t.Fatalf("self URL leaked into placement via record: %v", got)
+	}
+
+	// recordProbe: reachable includes self + a real remote; only the remote is kept.
+	v.recordProbe(pk, sha, []string{self, remote}, []string{self, remote})
+	if got := v.correctedServers(pk, sha, nil); !slices.Equal(got, []string{remote}) {
+		t.Fatalf("self URL leaked into placement via recordProbe: got %v, want [%s]", got, remote)
 	}
 }
 
@@ -49,7 +71,7 @@ func TestVerifiedPlacementCorrects(t *testing.T) {
 func TestVerifiedPlacementPerMember(t *testing.T) {
 	const sha = "shared"
 	a, b := "https://a.example", "https://b.example"
-	v := newVerifiedPlacement()
+	v := newVerifiedPlacement("")
 
 	// Alice's scrub records the blob present on her server A.
 	v.record("alice", sha, a, true)

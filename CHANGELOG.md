@@ -6,6 +6,13 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+- **Your own server is no longer treated as a second, remote copy.** When your instance's
+  own URL is also in your NIP-65 server list, the "Copy to servers" pickers no longer offer
+  it as a target (it is already "This server"), and the durability scrub no longer HEAD-
+  probes and records it as a remote location. Recording it had double-counted the built-in
+  store, so a file on This server plus one remote server showed "3x" instead of "2x".
+
 ## [0.11.0] - 2026-07-24
 
 A whole-codebase security, performance, and durability audit (`docs/audit-0.11.0.md`)

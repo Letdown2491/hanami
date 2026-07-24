@@ -83,7 +83,10 @@ func (d *Dashboard) Copy(w http.ResponseWriter, r *http.Request) {
 	if d.cfg.IsMember(sess.Pubkey) {
 		rows = append(rows, transferRow{Value: localTarget, Label: "This server", Has: local})
 	}
-	for _, srv := range sess.Servers {
+	// remoteServers folds out the instance's own service_url (when it's in the user's
+	// NIP-65 list), so the picker never offers "copy to This server" a second time as a
+	// remote target. It's already "This server" above.
+	for _, srv := range d.remoteServers(sess.Servers) {
 		rows = append(rows, transferRow{Value: srv, Label: serverLabel(names, srv), Has: slices.Contains(have, srv)})
 	}
 

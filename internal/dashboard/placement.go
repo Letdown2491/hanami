@@ -31,6 +31,7 @@ const placementTTL = 6 * time.Hour
 type verifiedPlacement struct {
 	mu   sync.RWMutex                        // reads (correctedServers) dominate the hot render path
 	seen map[string]map[string]placementFact // sha -> server(trimmed) -> fact
+	self string                              // this instance's own service_url (normalized), never recorded as a remote placement
 }
 
 // placementFact is one HEAD result plus when it was observed.
@@ -39,8 +40,17 @@ type placementFact struct {
 	at      time.Time
 }
 
-func newVerifiedPlacement() *verifiedPlacement {
-	return &verifiedPlacement{seen: map[string]map[string]placementFact{}}
+func newVerifiedPlacement(self string) *verifiedPlacement {
+	return &verifiedPlacement{seen: map[string]map[string]placementFact{}, self: self}
+}
+
+// isSelf reports whether server is this instance's own service_url. The instance
+// answers HEAD for its own blobs, so a probe would record it as a "remote" copy and
+// then double-count it against the built-in "This server" (local) tally. The local
+// store is tracked separately (it.Local / store.Has), so our own URL must never enter
+// the remote-placement overlay.
+func (v *verifiedPlacement) isSelf(server string) bool {
+	return v.self != "" && normalizeServer(server) == v.self
 }
 
 // pkey scopes overlay facts to a member. Reads are public-by-hash, so two members
@@ -51,6 +61,9 @@ func pkey(pubkey, sha string) string { return pubkey + "\x00" + sha }
 
 // record notes a single HEAD result for (member, sha, server).
 func (v *verifiedPlacement) record(pubkey, sha, server string, present bool) {
+	if v.isSelf(server) {
+		return // our own URL is the local store, counted separately; never a remote copy
+	}
 	server = trimSlash(server)
 	key := pkey(pubkey, sha)
 	v.mu.Lock()
@@ -80,6 +93,9 @@ func (v *verifiedPlacement) recordProbe(pubkey, sha string, have, reachable []st
 		v.seen[key] = m
 	}
 	for _, srv := range reachable {
+		if v.isSelf(srv) {
+			continue // our own URL is the local store, counted separately; never a remote copy
+		}
 		k := trimSlash(srv)
 		m[k] = placementFact{present: hs[k], at: now}
 	}
