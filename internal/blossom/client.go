@@ -129,7 +129,7 @@ func ListServer(ctx context.Context, server, pubkey string, s signer.Signer, cli
 	authHeader := ""
 	if s != nil {
 		actx, cancel := context.WithTimeout(ctx, listTimeout)
-		auth, err := AuthHeader(actx, s, "list", base, "")
+		auth, err := ListAuthHeader(actx, s, base) // cached per (signer, server); re-signs only near expiry
 		cancel()
 		if err != nil {
 			return nil, err

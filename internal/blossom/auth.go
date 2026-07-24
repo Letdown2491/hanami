@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/nbd-wtf/go-nostr"
 
@@ -21,6 +22,13 @@ import (
 )
 
 const blossomAuthKind = 24242
+
+// listAuthTTL is how long a signed /list token stays valid, and thus how long it's
+// reused from the cache before the signer is asked again. Longer than the default token
+// life so a slow bunker isn't re-hit for a list token on every render (a render/hydrate
+// happens every ~30s); still bounded, and list is a read-only scope, so a longer-lived
+// token is low-risk. Uploads/deletes keep the short default and are never cached.
+const listAuthTTLSec = 15 * 60
 
 // authContent is the human-readable purpose string BUD-11 requires per verb.
 var authContent = map[string]string{
@@ -79,22 +87,30 @@ func ParseAuth(header string) (*nostr.Event, error) {
 // is rejected by khatru-based servers. We deliberately match the deployed
 // ecosystem over the spec's letter here.
 func AuthHeader(ctx context.Context, s signer.Signer, verb, serverURL, sha256 string) (string, error) {
+	h, _, err := authHeaderExp(ctx, s, verb, serverURL, sha256, 300)
+	return h, err
+}
+
+// authHeaderExp is AuthHeader with a caller-set expiry (seconds), also returning the
+// token's expiration so a cache can decide when to re-sign.
+func authHeaderExp(ctx context.Context, s signer.Signer, verb, serverURL, sha256 string, ttlSec int64) (string, nostr.Timestamp, error) {
 	u, err := url.Parse(serverURL)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	content := authContent[verb]
 	if content == "" {
 		content = "Blossom " + verb
 	}
 	now := nostr.Now()
+	exp := nostr.Timestamp(int64(now) + ttlSec)
 	ev := &nostr.Event{
 		Kind:      blossomAuthKind,
 		CreatedAt: now,
 		Content:   content,
 		Tags: nostr.Tags{
 			{"t", verb},
-			{"expiration", strconv.FormatInt(int64(now)+300, 10)},
+			{"expiration", strconv.FormatInt(int64(exp), 10)},
 			{"server", strings.ToLower(u.Hostname())},
 		},
 	}
@@ -102,11 +118,68 @@ func AuthHeader(ctx context.Context, s signer.Signer, verb, serverURL, sha256 st
 		ev.Tags = append(ev.Tags, nostr.Tag{"x", sha256})
 	}
 	if err := s.SignEvent(ctx, ev); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	j, err := json.Marshal(ev)
 	if err != nil {
+		return "", 0, err
+	}
+	return "Nostr " + base64.StdEncoding.EncodeToString(j), exp, nil
+}
+
+// The signed /list token cache. Keyed by signer pubkey + server host, so no cross-user
+// reuse; each entry self-expires with its token. This is the fix for the slow-bunker
+// render: without it, every render re-signs a list token per server through the bunker.
+type cachedAuth struct {
+	header  string
+	expires nostr.Timestamp
+}
+
+var (
+	listAuthMu    sync.Mutex
+	listAuthCache = map[string]cachedAuth{}
+)
+
+// ListAuthHeader returns a BUD-11 list token for (signer, server), reusing a cached one
+// until shortly before it expires so a slow signer (a bunker) isn't asked to re-sign on
+// every render. A signing failure is not cached. Safe for concurrent use.
+func ListAuthHeader(ctx context.Context, s signer.Signer, serverURL string) (string, error) {
+	if s == nil {
+		return "", nil
+	}
+	host := strings.ToLower(hostOf(serverURL))
+	key := s.PublicKey() + "|" + host
+	now := nostr.Now()
+
+	listAuthMu.Lock()
+	if c, ok := listAuthCache[key]; ok && c.expires > now+30 { // 30s margin before expiry
+		listAuthMu.Unlock()
+		return c.header, nil
+	}
+	listAuthMu.Unlock()
+
+	header, exp, err := authHeaderExp(ctx, s, "list", serverURL, "", listAuthTTLSec)
+	if err != nil {
 		return "", err
 	}
-	return "Nostr " + base64.StdEncoding.EncodeToString(j), nil
+	listAuthMu.Lock()
+	// Opportunistically drop expired entries so the map can't grow unbounded over a long
+	// process life (it's small anyway: users x servers).
+	for k, c := range listAuthCache {
+		if c.expires <= now {
+			delete(listAuthCache, k)
+		}
+	}
+	listAuthCache[key] = cachedAuth{header: header, expires: exp}
+	listAuthMu.Unlock()
+	return header, nil
+}
+
+// hostOf returns a URL's lowercase hostname (empty on a parse error).
+func hostOf(u string) string {
+	p, err := url.Parse(u)
+	if err != nil {
+		return ""
+	}
+	return p.Hostname()
 }
