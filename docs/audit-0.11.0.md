@@ -2,8 +2,10 @@
 
 Status: IN PROGRESS. **Phase 1 (security of the new blob path — S4/S5/S6/S7) DONE
 2026-07-24**: 1 P2 (the escalated #6 ingest-slot cross-tenant DoS) + 4 P3 fixed, 2 P3
-accepted; systemic crypto/isolation model verified sound (see Findings log). Phases
-2-6 + the completeness critic pending. This doc is both the METHOD and the running COVERAGE RECORD: as the audit runs,
+accepted; systemic crypto/isolation model verified sound. **Phase 2 (regression sweep
+of S1/S2/S3/S8-S13 + govulncheck) DONE 2026-07-24**: no P0/P1/P2, one P3 (an [h-error]
+XSS foot-gun) fixed, all 0.9.0 fixes re-confirmed intact, deps clean. Phases 3-6
+(performance + durability) + the completeness critic pending. This doc is both the METHOD and the running COVERAGE RECORD: as the audit runs,
 tick the matrix, check off phases, and log findings here, so gaps stay visible and
 "we covered everything" is provable, not hoped.
 
@@ -111,19 +113,19 @@ risk/cost concentrates. Add rows if the map surfaces something not listed (expec
 
 | # | Surface | Key files | Dominant dims | Cov |
 |---|---------|-----------|---------------|-----|
-| S1 | Public Blossom wire (GET/HEAD/upload/media/mirror/delete/list) | blossomguard, `mirror.go`, khatru wrap | D1 D5 D8 D4 | [ ] |
-| S2 | Sessions / auth / CSRF / host-guard / sign-in / nonces | `session/`, `csrf.go`, `auth.go`, `nonces.go` | D1 D6 D7 | [ ] |
-| S3 | Peer federation + event vault | `peer_events.go`, `replicate_peers.go`, `peers/`, `eventvault/` | D1 D2 D3 D8 D7 | [ ] |
+| S1 | Public Blossom wire (GET/HEAD/upload/media/mirror/delete/list) | blossomguard, `mirror.go`, khatru wrap | D1 D5 D8 D4 | [x] |
+| S2 | Sessions / auth / CSRF / host-guard / sign-in / nonces | `session/`, `csrf.go`, `auth.go`, `nonces.go` | D1 D6 D7 | [x] |
+| S3 | Peer federation + event vault | `peer_events.go`, `replicate_peers.go`, `peers/`, `eventvault/` | D1 D2 D3 D8 D7 | [x] |
 | S4 | Encrypted drive + app-data + DK | `drive.go`, `drive_adapt.go`, `appdata*.go`, DK lifecycle | D3 D2 D7 D10 | [x] |
 | S5 | **Streaming private blobs (NEW since 0.9.0)** | `privblob.go`, `privateupload.go`, `private.go`, `blobstore.StoreBlobStream`, `blossom.UploadStream` | D3 D8 D10 D2 | [x] |
 | S6 | Bloom migration | `drive_migrate.go` | D5 D3 D2 D7 D10 | [x] |
 | S7 | Share links (bearer + npub-gated, incl. new streamed serve) | `shares/`, `share.go`, `sharefolder.go` | D1 D3 D7 D6 | [x] |
-| S8 | Upload / resize / thumb / zip pipelines | ingest path, `imgresize.go`, `thumb.go`, folder-zip | D5 D8 D4 | [ ] |
-| S9 | Dashboard mutation handlers (`/app/*`) | delete, move, rename, adopt, pin, folder ops | D1 D2 D5 D6 D10 | [ ] |
-| S10 | Outbound / SSRF surface | `netguard`, `blossom` client, avatar/proxy, peer client, replication | D4 D7 | [ ] |
-| S11 | Templates / rendering | all `*_template.go`, `html/template` usage | D6 D7 | [ ] |
-| S12 | Config / startup / defaults / secrets at rest | `config/`, instance key, data-dir stores | D9 D1 D7 | [ ] |
-| S13 | Dependencies | `go.mod`, `govulncheck` | D9 | [ ] |
+| S8 | Upload / resize / thumb / zip pipelines | ingest path, `imgresize.go`, `thumb.go`, folder-zip | D5 D8 D4 | [x] |
+| S9 | Dashboard mutation handlers (`/app/*`) | delete, move, rename, adopt, pin, folder ops | D1 D2 D5 D6 D10 | [x] |
+| S10 | Outbound / SSRF surface | `netguard`, `blossom` client, avatar/proxy, peer client, replication | D4 D7 | [x] |
+| S11 | Templates / rendering | all `*_template.go`, `html/template` usage | D6 D7 | [x] |
+| S12 | Config / startup / defaults / secrets at rest | `config/`, instance key, data-dir stores | D9 D1 D7 | [x] |
+| S13 | Dependencies | `go.mod`, `govulncheck` | D9 | [x] |
 
 ### Performance surfaces (T-P)
 
@@ -157,8 +159,8 @@ next. The completeness critic reconciles across all phases + tracks at the end.
 - [x] **Phase 1 — Security of the new blob path.** S5, S7, S4, S6. The code the 0.9.0
   review never saw: streaming segmented AEAD, spool-to-store, share serve, DK, migration.
   Re-confirm the 0.10.0 four-lens findings stayed fixed. Dominant D3 D10 D2 D8. DONE 2026-07-24.
-- [ ] **Phase 2 — Security regression sweep of the rest.** S1, S2, S3, S8-S13. Re-run
-  the 0.9.0 phases over anything that changed since; govulncheck (S13). Dominant D1 D2 D4 D6 D9.
+- [x] **Phase 2 — Security regression sweep of the rest.** S1, S2, S3, S8-S13. Re-run
+  the 0.9.0 phases over anything that changed since; govulncheck (S13). Dominant D1 D2 D4 D6 D9. DONE 2026-07-24 (no P0/P1/P2; one P3 N-1 fixed; all 0.9.0 fixes intact).
 - [ ] **Phase 3 — Performance hot paths & caches.** P-A, P-B, P-C, P-E. Per-request cost
   and cache behaviour on the render/serve paths. Dominant P1 P4 P6.
 - [ ] **Phase 4 — Performance at scale & contention.** P-D, P-F, P-G. Large-drive scaling,
@@ -186,7 +188,11 @@ severity (P0/P1/P2/P3) · file:line · scenario · fix · verify verdict.
 - **P1·F-B2 · S7 · D8 · A1 · P3 residual (proxy-mitigated)** · `share.go` fast-path. The UNAUTH streaming share serve skips the ingest limiter (bounded per-stream memory), so aggregate fd/goroutine count scales with concurrency on a public surface; mitigated by the required reverse-proxy per-IP limits. Extends the by-design "unbounded serves" note to the unauth share surface + the fd dimension. ACCEPTED.
 - **P1·F-B3 · S5 · D8 · A2 · P3 residual (inherent)** · `privateupload.go`. The full ciphertext spools to disk before the quota check (inherent to content-addressed streaming); transient, bounded by the ingest cap, and quota is DEFERRED not bypassed (over-quota → no owner row → spool DeleteBlob'd). ACCEPTED.
 
-### Phases 2-6 + completeness critic — NOT STARTED.
+### Phase 2 (security regression sweep of the rest — S1/S2/S3/S8-S13) — DONE 2026-07-24. Three cluster lenses (access-control/tenancy, input/network, federation/web-config) + govulncheck. **S3 (peer/vault) + S12 (config) + the S2 auth core are byte-for-byte UNCHANGED since v0.9.0.** All 0.9.0 fixes re-confirmed present AND semantically correct: F1/CF1/CF2 (nonce/throttle/session-cap), F10-F15 (wire XSS force-octet-stream, HEAD oracle, ingest-on-read, SSRF screen on connect/discovery, self-host LAN by-design), F16-F22 (peer PeerQuotaFor, peer_backup_total ceiling, AllOwnedOutside, owner-binding on restore, per-event size cap, IsAuthorizedPeer-only), F23-F25 (pprof flag, data-dir 0700/0600, no bunker-URL log leak), html/template auto-escape verdict. 97/97 mux routes still gated; the new `UploadStream` is the ONLY new outbound call and is SSRF-guarded like `Upload`; the restructured upload handler preserves every bound (MaxBytesReader/LimitReader/size/empty); govulncheck = 0 called-code vulns + NO dep changes since v0.9.0. NO P0/P1/P2. One P3 fixed:
+
+- **P2·N-1 · S11 · D6 · A2/self · P3 · CONFIRMED + FIXED** · `actions.go`, `privatedelete.go` (`guards.go` checked-clean). 0.9.5 added `[h-error]` toast regions, and helm swaps any >=400 response body into them as `innerHTML` — a NEW render sink. Not exploitable today (the two paths that echoed `err.Error()` carry Go-internal strings; the toast is self-scoped to the requester's own authed page), but a foot-gun: any future >=400 handler echoing user input becomes DOM-XSS. FIX: the two variable-body error responses (ParseMultipartForm, deleteNode) now emit CONSTANT messages + a comment that `[h-error]` renders bodies as HTML; `requireSigner`'s `verb` verified to be a compile-time constant at every call site (no fix needed). FIXED.
+
+### Phases 3-6 + completeness critic — NOT STARTED.
 
 ## Deferred items already known (fold into the relevant phase)
 

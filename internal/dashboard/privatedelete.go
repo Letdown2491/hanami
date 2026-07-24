@@ -39,7 +39,8 @@ func (d *Dashboard) DeletePrivate(w http.ResponseWriter, r *http.Request) {
 	// Remove the drive node first, so no reference outlives its blob.
 	if id, ok := d.driveFileNodeID(ctx, sess, sha); ok {
 		if err := d.deleteNode(ctx, sess, id); err != nil {
-			http.Error(w, "couldn't remove the file from your drive: "+err.Error(), http.StatusBadGateway)
+			// Constant body (the [h-error] toast renders response bodies as HTML).
+			http.Error(w, "Couldn't remove the file from your drive. Please try again.", http.StatusBadGateway)
 			return
 		}
 	}

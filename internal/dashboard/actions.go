@@ -83,7 +83,9 @@ func (d *Dashboard) Upload(w http.ResponseWriter, r *http.Request) {
 	// slack covers the multipart envelope + other form fields.
 	r.Body = http.MaxBytesReader(w, r.Body, maxUpload+(8<<20))
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		http.Error(w, "bad upload: "+err.Error(), http.StatusBadRequest)
+		// Constant body: helm swaps a >=400 response into the [h-error] toast as
+		// innerHTML, so error bodies must never carry attacker-influenceable text.
+		http.Error(w, "That upload couldn't be read.", http.StatusBadRequest)
 		return
 	}
 	file, header, err := r.FormFile("file")
