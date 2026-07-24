@@ -36,7 +36,7 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [0.11.0] - 2026-07-24
 
-A whole-codebase security, performance, and durability audit (`docs/audit-0.11.0.md`)
+A whole-codebase security, performance, and durability audit (`docs/reviews/audit-0.11.0.md`)
 plus operator-facing hardening. No breaking changes: the config format, event kinds
 (30630/30078), and data-dir layout are unchanged.
 
@@ -101,7 +101,7 @@ plus operator-facing hardening. No breaking changes: the config format, event ki
 ### Security
 - Closed a cross-tenant upload-starvation denial-of-service and hardened a NIP-46 bunker
   crash path (a bad bunker response now yields a survivable restart, not a hung unit).
-  Full findings and the coverage record are in `docs/audit-0.11.0.md`.
+  Full findings and the coverage record are in `docs/reviews/audit-0.11.0.md`.
 
 ## [0.10.0] - 2026-07-23
 
@@ -207,7 +207,7 @@ A whole-product UX review pass (heuristic + hands-on, mobile first-class), polis
 the security-hardened 0.9.0 base. Every flow was walked in a desktop and a phone
 viewport across onboarding, sign-in, browse/organize, upload, private files, sharing,
 migration, settings, durability, and the public share-recipient page, then closed with
-a completeness critic. The full method and findings log are in `docs/ux-review-0.9.5.md`.
+a completeness critic. The full method and findings log are in `docs/reviews/ux-review-0.9.5.md`.
 
 ### Added
 - **Action feedback.** Failed actions now surface an error toast instead of silently
@@ -248,7 +248,7 @@ rather than new features. Its headline is a whole-codebase security review; alon
 it, the encrypted drive becomes the default storage model and the project gains the
 CI, secure-by-default warnings, community docs, and release tooling a public project
 needs. The full security methodology and findings log live in
-`docs/security-review-0.9.0.md`.
+`docs/reviews/security-review-0.9.0.md`.
 
 ### Added
 - **Distribution.** A release workflow builds multi-arch static binaries and a

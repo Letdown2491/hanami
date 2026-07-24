@@ -28,6 +28,10 @@ You can expect an initial acknowledgement within a few days. Once a fix is ready
 
 ## Scope
 
+hanami's full trust model, security guarantees, and known limitations are documented in
+[docs/threat-model.md](docs/threat-model.md). This section summarizes what is most worth
+reporting.
+
 Things that are in scope and especially worth reporting:
 
 - authentication / session handling and the dashboard's access control,
