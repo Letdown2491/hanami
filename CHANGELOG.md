@@ -6,6 +6,18 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-07-24
+
+The first release intended for public use: readiness hardening and honesty. A documented
+threat model, plus multi-tenancy and denial-of-service fixes. No breaking changes; the
+config format, event kinds (30630/30078), and data-dir layout are unchanged.
+
+### Added
+- **A threat model** (`docs/threat-model.md`): hanami's trust boundaries, security
+  guarantees, and honest known limitations (inherent, bounded residuals, and the
+  bunker-crash availability note), cross-linked from SECURITY.md. The point-in-time review
+  logs moved to `docs/reviews/`.
+
 ### Fixed
 - **Your own server is no longer treated as a second, remote copy.** When your instance's
   own URL is also in your NIP-65 server list, the "Copy to servers" pickers no longer offer
@@ -794,7 +806,8 @@ desktop window shrunk down.
   official reference vectors, and private-blob / envelope decryption verified
   against WebCrypto golden vectors, so on-wire formats stay byte-compatible.
 
-[Unreleased]: https://github.com/Letdown2491/hanami/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/Letdown2491/hanami/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.12.0
 [0.11.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.11.0
 [0.10.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.10.0
 [0.9.7]: https://github.com/Letdown2491/hanami/releases/tag/v0.9.7
