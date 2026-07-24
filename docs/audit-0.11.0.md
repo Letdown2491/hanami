@@ -8,8 +8,11 @@ XSS foot-gun) fixed, all 0.9.0 fixes re-confirmed intact, deps clean. **Phase 3
 (performance hot paths & caches — P-A/P-B/P-C/P-E) DONE 2026-07-24**: two render P1s
 fixed + benchmarked (~30% per-render, `renderbench_test.go`), a logout-privacy P2 fixed;
 two mutation-latency P2s (C-F1/C-F2) + the sorted-order-cache Tier-3 deferred with
-rationale. Phases 4-6 (perf at scale/contention + durability) + the completeness critic
-pending. This doc is both the METHOD and the running COVERAGE RECORD: as the audit runs,
+rationale. **Phase 4 (perf at scale & contention — P-D/P-F/P-G) DONE 2026-07-24**: 2 P1s
+fixed (per-mutation slowest-relay barrier; per-render `Stats` full scan), member-purge
+lock hold chunked, read-repair cap + dedup-map bound, `blobs(uploaded)` index added; the
+single-connection SQLite model confirmed correct; 3 P2s deferred. Phases 5-6 (durability)
++ the completeness critic pending. This doc is both the METHOD and the running COVERAGE RECORD: as the audit runs,
 tick the matrix, check off phases, and log findings here, so gaps stay visible and
 "we covered everything" is provable, not hoped.
 
@@ -138,10 +141,10 @@ risk/cost concentrates. Add rows if the map surfaces something not listed (expec
 | P-A | Render / hydrate path | `doHydrate`, `driveModel`, `cachedView`, library.Load | P1 P2 P4 | [x] |
 | P-B | Drive tree assembly + node fetch | `loadDriveTree`, `cachedDriveNodes`, drive.Tree build | P1 P2 P3 | [x] |
 | P-C | `/list` + blob serve (public + streamed private/share) | `library.Load`, `FetchBlob`, `SegmentReader` serve | P1 P6 P3 | [x] |
-| P-D | Relay fetch fan-out | `FetchMany`, discovery, app-data, timeouts/dedup | P3 P2 | [ ] |
+| P-D | Relay fetch fan-out | `FetchMany`, discovery, app-data, timeouts/dedup | P3 P2 | [x] |
 | P-E | Caches | view cache, pubMeta, kindCounts, serverCounts, invalidation | P4 P5 | [x] |
-| P-F | Concurrency / limiter / DB serialization | `d.mu`, `ingest` (#6), goroutines, MaxOpenConns=1 | P5 P7 | [ ] |
-| P-G | SQLite / blobstore scans | blobstore queries, `store.All`, usage tallies, eventvault | P7 P2 | [ ] |
+| P-F | Concurrency / limiter / DB serialization | `d.mu`, `ingest` (#6), goroutines, MaxOpenConns=1 | P5 P7 | [x] |
+| P-G | SQLite / blobstore scans | blobstore queries, `store.All`, usage tallies, eventvault | P7 P2 | [x] |
 
 ### Durability surfaces (T-D)
 
@@ -169,8 +172,11 @@ next. The completeness critic reconciles across all phases + tracks at the end.
   and cache behaviour on the render/serve paths. Dominant P1 P4 P6. DONE 2026-07-24 (two
   render P1s fixed + benchmarked ~30%; logout privacy leak fixed; two mutation-latency P2s
   and the sorted-order-cache Tier-3 deferred with rationale below).
-- [ ] **Phase 4 — Performance at scale & contention.** P-D, P-F, P-G. Large-drive scaling,
+- [x] **Phase 4 — Performance at scale & contention.** P-D, P-F, P-G. Large-drive scaling,
   relay fan-out, lock/limiter/DB contention (incl. #6), full-store scans. Dominant P2 P5 P7.
+  DONE 2026-07-24 (2 P1s fixed: per-mutation slowest-relay barrier + per-render Stats full
+  scan; 1 P2 fixed: member-purge lock hold chunked; 2 P3 hardening: read-repair cap +
+  dedup-map bound; blobs(uploaded) index added; 3 P2 deferred with rationale).
 - [ ] **Phase 5 — Durability integrity & recovery.** U-A, U-C, U-D, U-F. Eventvault as
   system-of-record, refcount/delete, and the loss/recovery drills. Dominant U1 U2 U4 U6.
 - [ ] **Phase 6 — Durability replication & the operator drill.** U-B, U-E. Scrub/
@@ -208,15 +214,25 @@ severity (P0/P1/P2/P3) · file:line · scenario · fix · verify verdict.
 - **P3s · CONFIRMED, DEFERRED** (log-only, low value / churn): render buffered-fallback serve holds ciphertext+plaintext resident (~2× file, `maxBlobFetch` 512 MiB decoupled from `MaxBlobSize`); `SegmentReader.load` re-allocs two 64 KiB buffers per segment (clean before/after, serve path); serial `FetchBlob` across servers with 60s/server; `correctedServers` per-item RLock (MEASURED negligible: ~28ms across a 10k full scroll, <0.5% — NOT worth folding); `library.Load` full-store scan across members per hydrate; `verified.seen` unbounded-by-time; `isPinned` linear scan; `tree.Path` seen-map per call.
 - **Tier-3 (sorted-order cache) · DEFERRED.** The only fix that kills the residual O(N²) scroll is memoizing the sorted per-view file list (materialize only the window). Most invasive change in the phase (new keyed cache + memory/eviction) and only matters for pathologically large SINGLE flat views (>~2k files in one folder/Kind/Private view; the root view shows only loose files). Benchmark verdict: not worth the churn for typical use.
 
-### Phases 4-6 + completeness critic — NOT STARTED.
+### Phase 4 (performance at scale & contention — P-D/P-F/P-G) — DONE 2026-07-24. Three whole-surface lenses (relay fetch fan-out, concurrency/limiter/DB serialization, SQLite/blobstore scans). The architecture is sound: single-connection SQLite is the correct call (Go's `database/sql` queues callers on its own conn mutex, so `busy_timeout` is effectively inert intra-process; the four stores are independent DB files that never cross-contend), the render read-path is backgrounded/single-flighted off relays with stale-while-revalidate, and every fan-out goroutine is bounded. All point/per-owner queries are indexed; eventvault is uniformly indexed; no filesystem directory scan exists. Two P1s + one P2 + two P3 hardening fixed; three P2s deferred:
+
+- **P1·D-P1 · P-D · P1 · CONFIRMED + FIXED** · `publish.go`, `dashboard.go`. `publish()` ranged the entire `PublishMany` channel (a slowest-relay barrier: the channel only closes after every relay settles) before returning, on the request goroutine; with no http.Server `WriteTimeout` and mutations on `r.Context()` (no deadline), a single connected-but-silent relay added go-nostr's forced ~7s OK-wait (a dead one up to 15s first-time) to EVERY mutation, even though a fast relay already accepted. FIX: publish now returns the instant the first relay accepts and drains the rest in one goroutine on a DETACHED, `publishTimeout`(10s)-bounded context, so the remaining relays still receive the event after the handler returns; the all-fail error path is preserved (buffered `outcome` channel, exactly one send). FIXED.
+- **P1·G-P1 · P-G · P2 · CONFIRMED + FIXED** · `dashboard.go`. `Stats()` (`SELECT count(*),sum(size) FROM blobs`, full-table over all members) ran on EVERY render (the sidebar "This server" row) uncached, holding the single DB connection O(B) per paint. FIX: memoized `localCount`/`localBytes` on the hydrate cache entry (computed once in `doHydrate`, read via `localStatsOf`), exactly the `serverCounts`/`kindCounts` pattern; falls back to a live scan only when no view is cached. FIXED.
+- **P2·F-F1 · P-F · P5 · CONFIRMED + FIXED** · `blobstore/index.go`. `ReleaseAllFor` (member purge) held the global `gcMu` + index connection across an O(N) transaction AND O(N) file unlinks, freezing every other member's uploads/deletes (all take `gcMu`) for the whole batch. The unlinks CANNOT simply move outside `gcMu` (the invariant: a blob's row-delete + byte-delete must be atomic vs. a concurrent wire-path `Keep` that re-creates the row then writes bytes). FIX: chunk the purge (`releaseChunk`=256) — each chunk deletes its rows + bytes atomically under `gcMu`, releasing the lock between chunks; a final pass drops the remaining shared-ownership rows. New test `TestReleaseAllForManyChunks` spans three chunks with mixed shared ownership. FIXED.
+- **P3·F-F2/F-F3 · P-F · P5 · CONFIRMED + FIXED** · `scrub.go`, `dashboard.go`. `repairOnRead` spawned an uncapped HEAD-probe per distinct-sha GET (scrub caps at 12; this didn't) → a burst of first-views was an unbounded probe storm; `repairSeen` dedup map grew monotonically. FIX: a `repairSem` (cap `repairConcurrency`=8) with a non-blocking acquire that skips WITHOUT marking-seen when full (a quieter later view retries); `repairSeen` bounded by `repairSeenCap`=100k with a reset. FIXED.
+- **P2·G-P2 (missing index) · P-G · P7 · CONFIRMED + FIXED** · `blobstore/index.go`. `All()`/`AllOwnedOutside` `ORDER BY uploaded` had no supporting index → an in-memory sort of the whole `blobs` table each hydrate. FIX: added `CREATE INDEX IF NOT EXISTS idx_blobs_uploaded` (idempotent, picked up on next open). The whole-store `All()` scan itself stays (30s-cached, off the request goroutine); scoping it to the actor is the deferred follow-up. FIXED.
+- **P2·D-P2 (drive-node refetch amplification) · P-D · DEFERRED** — every publish invalidates `driveNodes`, so the next paint refetches the ENTIRE 30630 node set (filter has no `Limit`); same root as Phase 3's deferred **C-F2**. The real fix is an incremental read (`since = max(createdAt)`) or trusting the overlay for the single changed node. Folded with C-F2.
+- **P2·D-P2b (kind:30078 double round-trip + keyless no-negative-cache) · P-D · DEFERRED** — drive-key and the 4 app-data namespaces are two separate 30078 subscriptions per cold cycle; a keyless user re-fetches `d=drivekey` every cold hydrate. Single-flight + 30s TTL cap it. Fix: fold `NSDriveKey` into the one-round-trip app-data hydrate + short-negative-cache a keyless read.
+- **P2·G-P2c (`PeerBackupUsage` per-blob full scan) · P-G · DEFERRED** — a peer streaming a backup set triggers one O(B) `blobs` scan per accepted blob (peer-ingest path only, gated off member uploads). Fix: a maintained peer-footprint counter, or compute once per replication batch.
+
+### Phases 5-6 + completeness critic — NOT STARTED.
 
 ## Deferred items already known (fold into the relevant phase)
 
-- **#6 (from the 0.10.0 review)** → Phase 4 (P-F). The upload handler holds one ingest
-  slot across the streaming remote-upload network phase (up to `uploadTimeout` 120s/server);
-  8 slow uploads can stall other ingest-gated ops. Candidate fix: release the slot after
-  the local spool (once-guarded); trade-off: drops the concurrency bound during the
-  network phase. Decide here.
+- **#6 (from the 0.10.0 review)** → RESOLVED in Phase 1 (escalated to P1·F-B1: the private
+  path now releases the ingest slot after the local spool via `releaseIngest`). Phase 4's
+  P-F lens re-confirmed the public buffered path's slot hold is BY DESIGN (its `body` stays
+  resident for the whole remote loop, so releasing early would not lower peak memory).
 - Other 0.10.0 by-design/deferred notes to re-confirm: quota-check-after-spool (inherent
   to streaming), unbounded concurrent private serves (by design, bounded memory each),
   `StoreBlobStream` ignores ctx (harmless while the source is a pre-spooled multipart file).

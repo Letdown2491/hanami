@@ -2,6 +2,7 @@ package blobstore
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	khatrublossom "github.com/fiatjaf/khatru/blossom"
@@ -118,6 +119,66 @@ func TestReleaseAllFor(t *testing.T) {
 	}
 	if u := s.UsageByOwner(); u["alice"] != 0 || u["bob"] != 4 {
 		t.Errorf("after purge: alice=%d bob=%d, want alice=0 bob=4", u["alice"], u["bob"])
+	}
+}
+
+// ReleaseAllFor purges a member holding more sole-owned blobs than one chunk
+// (releaseChunk), exercising the chunked loop + the shared-ownership cleanup pass:
+// every sole-owned blob's bytes go, every shared blob stays, and the tally is exact.
+func TestReleaseAllForManyChunks(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	const soleN = releaseChunk*2 + 5 // spans three chunks, last one partial
+	sole := make([]string, soleN)
+	for i := range sole {
+		sha := fmt.Sprintf("%064x", i)
+		sole[i] = sha
+		if err := s.StoreBlob(ctx, sha, "", []byte("x")); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Keep(ctx, khatrublossom.BlobDescriptor{SHA256: sha, Size: 1}, "alice"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A handful of blobs alice shares with bob: these must survive the purge.
+	shared := []string{fmt.Sprintf("%064x", 1<<20), fmt.Sprintf("%064x", 1<<20+1)}
+	for _, sha := range shared {
+		if err := s.StoreBlob(ctx, sha, "", []byte("s")); err != nil {
+			t.Fatal(err)
+		}
+		for _, pk := range []string{"alice", "bob"} {
+			if err := s.Keep(ctx, khatrublossom.BlobDescriptor{SHA256: sha, Size: 1}, pk); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	freed, err := s.ReleaseAllFor(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if freed != soleN {
+		t.Errorf("freed = %d, want %d (every sole-owned blob)", freed, soleN)
+	}
+	for _, sha := range sole {
+		if s.Has(sha) {
+			t.Fatalf("sole-owned blob %s… should be gone", sha[:8])
+		}
+	}
+	for _, sha := range shared {
+		if !s.Has(sha) {
+			t.Fatalf("shared blob %s… must stay (bob still owns it)", sha[:8])
+		}
+	}
+	if u := s.UsageByOwner(); u["alice"] != 0 || u["bob"] != int64(len(shared)) {
+		t.Errorf("after purge: alice=%d bob=%d, want alice=0 bob=%d", u["alice"], u["bob"], len(shared))
+	}
+	if c, _ := s.Stats(); c != len(shared) {
+		t.Errorf("store blob count = %d, want %d (only the shared blobs remain)", c, len(shared))
 	}
 }
 

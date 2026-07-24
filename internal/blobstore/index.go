@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS blob_owners (
   PRIMARY KEY (sha, pubkey)
 );
 CREATE INDEX IF NOT EXISTS idx_blob_owners_pubkey ON blob_owners(pubkey);
+-- All()/AllOwnedOutside order by uploaded; without this the whole table is sorted in memory.
+CREATE INDEX IF NOT EXISTS idx_blobs_uploaded ON blobs(uploaded);
 `
 
 // openDB opens the SQLite index in WAL mode. A single open connection serializes
@@ -395,54 +397,97 @@ func (s *Store) releaseOne(sha, pubkey string) (bool, error) {
 	return remaining == 0, nil
 }
 
-// ReleaseAllFor drops pubkey's ownership of every blob it owns, removing the bytes
-// of any blob left with no owner (refcounted, so a blob another member also owns is
-// kept). Returns how many blobs' bytes were freed. Used to purge a removed member.
-func (s *Store) ReleaseAllFor(ctx context.Context, pubkey string) (int, error) {
-	s.gcMu.Lock() // same orphan-GC invariant as Release, across the whole batch
-	defer s.gcMu.Unlock()
-	tx, err := s.db.Begin()
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
+// releaseChunk bounds how many orphaned blobs ReleaseAllFor removes per gcMu hold, so
+// purging a member holding many blobs doesn't freeze every other member's uploads/
+// deletes (all of which take gcMu) for the whole batch. Each chunk still deletes its
+// rows and bytes atomically under gcMu, preserving the Release orphan-GC invariant.
+const releaseChunk = 256
 
-	// The blobs that will go ownerless: pubkey owns them and no one else does.
-	rows, err := tx.Query(`
-		SELECT sha FROM blob_owners WHERE pubkey=?
-		AND sha NOT IN (SELECT sha FROM blob_owners WHERE pubkey<>?)`, pubkey, pubkey)
+// ReleaseAllFor drops pubkey's ownership of every blob it owns, removing the bytes of
+// any blob left with no owner (refcounted, so a blob another member also owns is kept).
+// Returns how many blobs' bytes were freed. Used to purge a removed member. Sole-owned
+// blobs are removed in bounded chunks (row + bytes under gcMu, so a concurrent Keep
+// can't re-create a row over freshly-deleted bytes); the release-and-reacquire between
+// chunks keeps the lock hold short. A blob another member releases mid-purge simply
+// becomes sole-owned and is caught by a later chunk's scan.
+func (s *Store) ReleaseAllFor(ctx context.Context, pubkey string) (int, error) {
+	freed := 0
+	for {
+		n, done, err := s.releaseOrphanChunk(pubkey)
+		if err != nil {
+			return freed, err
+		}
+		freed += n
+		if done {
+			return freed, nil
+		}
+	}
+}
+
+// releaseOrphanChunk removes up to releaseChunk of pubkey's SOLE-owned blobs (rows +
+// bytes) under one gcMu hold. When no sole-owned blobs remain it drops pubkey's
+// remaining (shared) ownership rows in one write and reports done=true. Returns the
+// count of blobs whose bytes were freed this chunk.
+func (s *Store) releaseOrphanChunk(pubkey string) (int, bool, error) {
+	s.gcMu.Lock()
+	defer s.gcMu.Unlock()
+
+	// A chunk of blobs pubkey owns and no one else does. gcMu is held continuously
+	// from this scan through the byte removal, so the set can't change underneath us.
+	rows, err := s.db.Query(`
+		SELECT o.sha FROM blob_owners o WHERE o.pubkey=?
+		AND NOT EXISTS (SELECT 1 FROM blob_owners x WHERE x.sha=o.sha AND x.pubkey<>?)
+		LIMIT ?`, pubkey, pubkey, releaseChunk)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	var orphaned []string
 	for rows.Next() {
 		var sha string
 		if err := rows.Scan(&sha); err != nil {
 			rows.Close()
-			return 0, err
+			return 0, false, err
 		}
 		orphaned = append(orphaned, sha)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 
-	if _, err := tx.Exec(`DELETE FROM blob_owners WHERE pubkey=?`, pubkey); err != nil {
-		return 0, err
+	if len(orphaned) == 0 {
+		// Nothing sole-owned left; pubkey's remaining rows are all shared blobs (other
+		// owners keep the bytes), so drop them in one write and finish.
+		_, err := s.db.Exec(`DELETE FROM blob_owners WHERE pubkey=?`, pubkey)
+		return 0, true, err
 	}
-	if _, err := tx.Exec(
-		`DELETE FROM blobs WHERE NOT EXISTS(SELECT 1 FROM blob_owners WHERE blob_owners.sha=blobs.sha)`); err != nil {
-		return 0, err
+
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(orphaned)), ",")
+	args := make([]any, 0, len(orphaned)+1)
+	args = append(args, pubkey)
+	for _, sha := range orphaned {
+		args = append(args, sha)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, false, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM blob_owners WHERE pubkey=? AND sha IN (`+placeholders+`)`, args...); err != nil {
+		return 0, false, err
+	}
+	if _, err := tx.Exec(`DELETE FROM blobs WHERE sha IN (`+placeholders+`)`, args[1:]...); err != nil {
+		return 0, false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, err
+		return 0, false, err
 	}
-
 	for _, sha := range orphaned {
 		_ = s.removeBytes(sha)
 	}
-	return len(orphaned), nil
+	// A full chunk may mean more remain; a short chunk means this was the last of the
+	// sole-owned blobs, but loop once more so the shared-rows cleanup branch runs.
+	return len(orphaned), false, nil
 }
 
 // BackfillTypes fills a content-type for any stored blob that lacks one (or has

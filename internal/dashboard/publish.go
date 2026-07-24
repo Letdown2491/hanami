@@ -45,20 +45,39 @@ func (d *Dashboard) publish(ctx context.Context, sess *session.Session, ev nostr
 		}
 	}
 
-	accepted := 0
-	var lastErr error
-	for res := range d.pool.PublishMany(ctx, sess.Relays, ev) {
-		if res.Error == nil {
-			accepted++
-		} else {
-			lastErr = res.Error
+	// Publish to every relay but return the instant one accepts (Promise.any): the
+	// PublishMany channel only closes after the SLOWEST relay settles, so ranging it
+	// to completion would add a silent relay's full OK-wait (~7s) to every mutation on
+	// the request goroutine. Instead a single drain goroutine consumes the channel on a
+	// DETACHED, bounded context (so the remaining relays still receive the event after
+	// the handler returns), signalling the first accept or, if all fail, the final error.
+	pubCtx, cancel := context.WithTimeout(context.Background(), publishTimeout)
+	results := d.pool.PublishMany(pubCtx, sess.Relays, ev)
+	outcome := make(chan error, 1) // buffered: exactly one send (first accept OR all-failed)
+	go func() {
+		defer cancel()
+		accepted := false
+		var lastErr error
+		for res := range results {
+			if res.Error == nil {
+				if !accepted {
+					accepted = true
+					outcome <- nil // first accept: unblock the handler, keep draining the rest
+				}
+			} else {
+				lastErr = res.Error
+			}
 		}
-	}
-	if accepted == 0 {
-		if lastErr != nil {
-			return fmt.Errorf("no relay accepted the event: %w", lastErr)
+		if !accepted {
+			if lastErr != nil {
+				outcome <- fmt.Errorf("no relay accepted the event: %w", lastErr)
+			} else {
+				outcome <- errors.New("no relay accepted the event")
+			}
 		}
-		return errors.New("no relay accepted the event")
+	}()
+	if err := <-outcome; err != nil {
+		return err
 	}
 	d.invalidateCacheFor(sess.Pubkey)
 	return nil

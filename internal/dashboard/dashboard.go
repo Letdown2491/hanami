@@ -81,6 +81,11 @@ const renderTimeout = 8 * time.Second
 // reclaimed rather than living forever.
 const hydrateTimeout = 60 * time.Second
 
+// publishTimeout bounds a mutation's relay publish. publish returns as soon as the
+// first relay accepts and drains the rest on a detached context with this ceiling, so
+// a slow or silent relay can't gate the response yet the event still reaches everyone.
+const publishTimeout = 10 * time.Second
+
 // hydrateView is a completed hydration's user-facing result.
 type hydrateView struct {
 	folders []folders.Folder
@@ -104,6 +109,8 @@ type hydrateEntry struct {
 	kindCounts   map[string]int                  // display-kind -> whole-library count (lazily memoized; nil until first render)
 	nameBySha    map[string]string               // sha -> display name (lazily memoized from folders+pubMeta; nil until first render)
 	typeBySha    map[string]string               // sha -> drive-node MIME fallback (lazily memoized from pubMeta; nil until first render)
+	localCount   int                             // built-in store blob count (whole store), so the sidebar needn't full-scan blobs per render
+	localBytes   int64                           // built-in store total bytes (whole store)
 	at           time.Time
 	passKeyLen   int // invalidate when a passphrase unlock changes the key
 }
@@ -174,7 +181,8 @@ type Dashboard struct {
 
 	scrubMu    sync.Mutex
 	scrubByPK  map[string]*scrubRun // per-member durability scrub (a member sees only their own)
-	repairSeen map[string]bool      // shas queued for repair-on-read (dedup)
+	repairSeen map[string]bool      // shas queued for repair-on-read (dedup); size-capped, see repairOnRead
+	repairSem  chan struct{}        // bounds concurrent repair-on-read HEAD-probe storms (a burst of first-views)
 
 	profileMu sync.Mutex
 	profiles  map[string]profEntry // pubkey -> cached kind:0 profile (header chip)
@@ -255,6 +263,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		appdataFetching:      map[string]bool{},
 		appdataGen:           map[string]uint64{},
 		repairSeen:           map[string]bool{},
+		repairSem:            make(chan struct{}, repairConcurrency),
 		scrubByPK:            map[string]*scrubRun{},
 		migrateBy:            map[string]migrateStatus{},
 		profiles:             map[string]profEntry{},
@@ -481,10 +490,14 @@ func (d *Dashboard) doHydrate(sess *session.Session) hydrateView {
 		lib.TotalBlobs = 0
 	}
 	serverCounts := d.computeServerCounts(sess.Pubkey, lib, pl)
+	// Built-in store totals for the sidebar "This server" row. Computed here (once per
+	// hydrate) rather than in serveLibrary, so a per-render count(*)+sum(size) full scan
+	// of the whole blobs table doesn't run on every paint (and hold the single DB conn).
+	localCount, localBytes := d.store.Stats()
 
 	d.mu.Lock()
 	if signerReady {
-		d.cache[sess.Pubkey] = hydrateEntry{folders: fs, priv: pl, lib: lib, pubMeta: pubMeta, unindexed: unindexed, serverCounts: serverCounts, at: time.Now(), passKeyLen: len(sess.PassKey)}
+		d.cache[sess.Pubkey] = hydrateEntry{folders: fs, priv: pl, lib: lib, pubMeta: pubMeta, unindexed: unindexed, serverCounts: serverCounts, localCount: localCount, localBytes: localBytes, at: time.Now(), passKeyLen: len(sess.PassKey)}
 	}
 	// When the signer isn't ready the hydrate is incomplete (no /list tokens, the private
 	// list still locked); don't cache it, but leave any prior good view in place, so a
@@ -560,6 +573,21 @@ func (d *Dashboard) serverCountsOf(ctx context.Context, sess *session.Session) m
 		return c.serverCounts
 	}
 	return nil
+}
+
+// localStatsOf returns the built-in store's blob count + total bytes from the warm
+// view cache (memoized in doHydrate). Falls back to a live scan only when no view is
+// cached yet, so the sidebar "This server" row never triggers a per-render full-table
+// count(*)+sum(size) on the hot path.
+func (d *Dashboard) localStatsOf(ctx context.Context, sess *session.Session) (int, int64) {
+	d.cachedView(ctx, sess)
+	d.mu.Lock()
+	if c, ok := d.cache[sess.Pubkey]; ok {
+		d.mu.Unlock()
+		return c.localCount, c.localBytes
+	}
+	d.mu.Unlock()
+	return d.store.Stats()
 }
 
 // cachedKindCounts returns the memoized whole-library kinds tally for pk, or nil
@@ -2017,7 +2045,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			Count:  serverCount[trimSlash(s.URL)],
 		})
 	}
-	localCount, localBytes := d.store.Stats()
+	localCount, localBytes := d.localStatsOf(r.Context(), sess)
 	navServers = append(navServers, navServer{
 		Label:  "This server",
 		Host:   d.cfg.ServiceURL,

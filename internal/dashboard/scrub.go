@@ -16,6 +16,15 @@ import (
 const (
 	scrubConcurrency = 12
 	scrubRepairCap   = 200
+	// repairConcurrency bounds simultaneous repair-on-read HEAD probes (each opened
+	// blob's first view may probe every server), so a burst of distinct-file views
+	// can't spawn an unbounded probe storm the way the capped scrub can't.
+	repairConcurrency = 8
+	// repairSeenCap bounds the repair-on-read dedup map so it can't grow without limit
+	// over a long-lived process (one entry per (member,sha) ever viewed). At the cap it
+	// resets: the worst case is a few re-probes of currently-viewed blobs, all deduped
+	// again immediately, which is cheaper than an unbounded map.
+	repairSeenCap = 100000
 	// sunsetSoon: a copy whose server advertises a Sunset within this window is
 	// flagged as expiring (BUD-01), so the user is warned before it drops.
 	sunsetSoon = 14 * 24 * time.Hour
@@ -315,8 +324,21 @@ func (d *Dashboard) repairOnRead(sess *session.Session, sha, typ string) {
 		d.mu.Unlock()
 		return
 	}
+	// Bound concurrent probe storms: a burst of first-views would otherwise each run a
+	// full probePlacement. Take a slot without blocking; if none is free, skip WITHOUT
+	// marking seen, so a later, quieter view retries this blob rather than losing it.
+	select {
+	case d.repairSem <- struct{}{}:
+	default:
+		d.mu.Unlock()
+		return
+	}
+	if len(d.repairSeen) >= repairSeenCap {
+		d.repairSeen = map[string]bool{} // bound the dedup map; see repairSeenCap
+	}
 	d.repairSeen[seenKey] = true
 	d.mu.Unlock()
+	defer func() { <-d.repairSem }()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
