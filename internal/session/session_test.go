@@ -3,11 +3,35 @@ package session_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/nbd-wtf/go-nostr"
 
 	"hanami/internal/session"
 )
+
+// A discovery that comes back empty (a transient relay failure) must not blank a server
+// list that was already discovered: it is kept as the last-good copy, so a relay hiccup
+// (notably on a restart) can't wipe the operator's servers.
+func TestEmptyDiscoveryKeepsLastGoodServers(t *testing.T) {
+	servers := []string{"https://s1", "https://s2"}
+	relays := []string{"wss://r1"}
+	m := session.NewManager(func(ctx context.Context, pubkey string) ([]string, []string) {
+		return servers, relays
+	})
+	pk, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
+	tok := m.ConnectNIP07(context.Background(), pk)
+	m.WaitDiscovery(tok)
+	if s := m.Session(tok); len(s.Servers) != 2 {
+		t.Fatalf("initial discovery: servers = %v, want 2", s.Servers)
+	}
+	// The next discovery fails and returns empty; the good list must survive.
+	servers, relays = nil, nil
+	m.Resync(tok, time.Second)
+	if s := m.Session(tok); len(s.Servers) != 2 {
+		t.Fatalf("empty discovery blanked the server list: got %v, want the last-good 2", s.Servers)
+	}
+}
 
 func TestConnectAndDisconnect(t *testing.T) {
 	stubServers := []string{"https://blossom.example.com"}

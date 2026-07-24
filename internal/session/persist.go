@@ -26,6 +26,13 @@ type Persisted struct {
 	// Token is the session cookie value, persisted so a restart (or bunker
 	// auto-reconnect) keeps the operator's existing browser cookie valid.
 	Token string `json:"token,omitempty"`
+	// Servers and Relays are the last successfully-discovered Blossom server list
+	// (kind:10063) and relay list (kind:10002). Persisted so a restart restores them
+	// immediately, before re-discovery runs, so a transient relay failure at startup
+	// can't blank them (a blank server list makes durability look broken). Public data
+	// published to relays, not sensitive.
+	Servers []string `json:"servers,omitempty"`
+	Relays  []string `json:"relays,omitempty"`
 }
 
 // FileStore persists the session to a JSON file.

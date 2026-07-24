@@ -39,6 +39,11 @@ config format, event kinds (30630/30078), and data-dir layout are unchanged.
   it as a target (it is already "This server"), and the durability scrub no longer HEAD-
   probes and records it as a remote location. Recording it had double-counted the built-in
   store, so a file on This server plus one remote server showed "3x" instead of "2x".
+- **A transient relay failure can no longer blank your server list.** The discovered
+  Blossom server list (and relay list) is now persisted and restored on restart, and an
+  empty discovery result (a slow or unreachable relay) never overwrites a good list. Before,
+  a relay hiccup at startup could wipe your servers until the next successful discovery,
+  which hid them from the sidebar and settings and made durability look broken.
 
 ### Security
 - **A co-owner can no longer shift another owner's file metadata.** On a multi-tenant

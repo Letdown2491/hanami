@@ -177,8 +177,12 @@ func (m *Manager) SetServers(token string, servers []string) {
 	m.mu.Lock()
 	if e := m.sessions[token]; e != nil {
 		e.sess.Servers = append([]string(nil), servers...)
+		if e.persisted != nil {
+			e.persisted.Servers = append([]string(nil), servers...) // persist a manual edit too
+		}
 	}
 	m.mu.Unlock()
+	m.saveAll()
 }
 
 // SetRelays replaces one session's relay list (after a kind:10002 edit).
@@ -186,8 +190,12 @@ func (m *Manager) SetRelays(token string, relays []string) {
 	m.mu.Lock()
 	if e := m.sessions[token]; e != nil {
 		e.sess.Relays = append([]string(nil), relays...)
+		if e.persisted != nil {
+			e.persisted.Relays = append([]string(nil), relays...)
+		}
 	}
 	m.mu.Unlock()
+	m.saveAll()
 }
 
 // install adds a session to the set. p is its persistable form, or nil.
@@ -251,12 +259,30 @@ func (m *Manager) discoverAsync(token, pubkey string) {
 		// Detached context: the request that triggered sign-in may be long gone;
 		// the discoverer bounds its own time.
 		servers, relays := m.discover(context.Background(), pubkey)
+		changed := false
 		m.mu.Lock()
 		if e := m.sessions[token]; e != nil && e.sess.Pubkey == pubkey {
-			e.sess.Servers = servers
-			e.sess.Relays = relays
+			// Guard: an empty result is almost always a transient relay failure (a slow or
+			// unreachable relay), not an intentionally-empty list, so never let it blank a
+			// good one. Only a non-empty discovery updates the session and the persisted
+			// last-good copy. A real "I removed all my servers" edit goes through SetServers.
+			if len(servers) > 0 {
+				e.sess.Servers = servers
+				changed = true
+			}
+			if len(relays) > 0 {
+				e.sess.Relays = relays
+				changed = true
+			}
+			if changed && e.persisted != nil {
+				e.persisted.Servers = append([]string(nil), e.sess.Servers...)
+				e.persisted.Relays = append([]string(nil), e.sess.Relays...)
+			}
 		}
 		m.mu.Unlock()
+		if changed {
+			m.saveAll() // persist the last-good so the next restart restores it before re-discovery
+		}
 	}()
 }
 
@@ -385,7 +411,7 @@ func (m *Manager) Restore(ctx context.Context, pool *nostr.SimplePool) error {
 			if !nostr.IsValidPublicKey(p.Pubkey) {
 				continue
 			}
-			m.install(&Session{Pubkey: p.Pubkey, Signer: m.newBrowserSigner(p.Pubkey), Token: p.Token}, &pp)
+			m.install(&Session{Pubkey: p.Pubkey, Signer: m.newBrowserSigner(p.Pubkey), Token: p.Token, Servers: pp.Servers, Relays: pp.Relays}, &pp)
 			m.discoverAsync(p.Token, p.Pubkey)
 		case "npub":
 			// Legacy read-only sessions are no longer supported: drop them so the
@@ -403,7 +429,7 @@ func (m *Manager) Restore(ctx context.Context, pool *nostr.SimplePool) error {
 				}
 				continue
 			}
-			m.install(&Session{Pubkey: bs.PublicKey(), Signer: bs, Token: p.Token, cancel: cancel}, &pp)
+			m.install(&Session{Pubkey: bs.PublicKey(), Signer: bs, Token: p.Token, cancel: cancel, Servers: pp.Servers, Relays: pp.Relays}, &pp)
 			m.discoverAsync(p.Token, bs.PublicKey())
 		}
 	}

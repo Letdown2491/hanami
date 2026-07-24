@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -18,7 +19,7 @@ func TestFileStoreRoundTrip(t *testing.T) {
 		t.Fatalf("empty load = (%v, %v), want (nil, nil)", ps, err)
 	}
 
-	want := session.Persisted{Kind: "bunker", Pubkey: "abc", ClientSecretHex: "deadbeef", BunkerURL: "bunker://abc?relay=ws://x"}
+	want := session.Persisted{Kind: "bunker", Pubkey: "abc", ClientSecretHex: "deadbeef", BunkerURL: "bunker://abc?relay=ws://x", Servers: []string{"https://s1", "https://s2"}, Relays: []string{"wss://r1"}}
 	if err := fs.SaveAll([]session.Persisted{want}); err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +27,7 @@ func TestFileStoreRoundTrip(t *testing.T) {
 	if err != nil || len(got) != 1 {
 		t.Fatalf("load: (%v, %v)", got, err)
 	}
-	if got[0] != want {
+	if !reflect.DeepEqual(got[0], want) {
 		t.Fatalf("roundtrip mismatch:\n got %+v\nwant %+v", got[0], want)
 	}
 
@@ -62,6 +63,7 @@ func TestNIP07SessionPersistsAndRestores(t *testing.T) {
 
 	m1 := session.NewManager(discover).WithPersistence(fs)
 	tok := m1.ConnectNIP07(context.Background(), pk)
+	m1.WaitDiscovery(tok) // let the background discovery persist its last-good servers first
 
 	// Fresh manager (simulating a restart) restores from the same file.
 	m2 := session.NewManager(discover).WithPersistence(fs)
