@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"hanami/internal/blossom"
 	"hanami/internal/drive"
@@ -306,14 +307,30 @@ func (d *Dashboard) invalidateCache() {
 	d.mu.Unlock()
 }
 
-// invalidateCacheFor drops just one member's cached view. A mutation only changes
-// the acting member's library/folders/private-list, so evicting everyone (as
-// invalidateCache does) would force every other member into a needless networked
-// re-hydrate. The cache is keyed by pubkey, so this is both correct and cheap.
+// invalidateCacheFor marks one member's cached view STALE rather than deleting it, so the
+// next render serves the last-good view instantly and refreshes behind it (stale-while-
+// revalidate) instead of blanking to an empty paint while a (possibly slow-bunker)
+// re-hydrate runs. The drive-node cache is kept: the pending overlay already reflects a
+// just-written node (create/edit/tombstone) and the durable vault backs the tree, so the
+// background hydrate rebuilds correctly from them, no forced re-fetch needed. Wholesale
+// changes (migration reset/import) use invalidateCacheHard, where a stale-serve would be
+// wrong. A mutation only touches the acting member, so this stays per-pubkey.
 func (d *Dashboard) invalidateCacheFor(pubkey string) {
 	d.mu.Lock()
+	if c, ok := d.cache[pubkey]; ok {
+		c.at = time.Time{} // zero time → not fresh → cachedView serves stale + kicks a background refresh
+		d.cache[pubkey] = c
+	}
+	d.mu.Unlock()
+}
+
+// invalidateCacheHard drops a member's cached view AND drive nodes outright, forcing a
+// full re-fetch. Used where the cached tree can't be trusted at all (migration reshapes
+// or empties the drive), so serving the stale tree would show wrong contents.
+func (d *Dashboard) invalidateCacheHard(pubkey string) {
+	d.mu.Lock()
 	delete(d.cache, pubkey)
-	delete(d.driveNodes, pubkey) // a publish changed a node; the next load must re-fetch, not serve the stale tree
+	delete(d.driveNodes, pubkey)
 	d.mu.Unlock()
 }
 

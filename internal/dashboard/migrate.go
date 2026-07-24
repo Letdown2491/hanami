@@ -102,7 +102,7 @@ func (d *Dashboard) runMigrate(ctx context.Context, sess *session.Session) {
 		st.Running, st.LastRun, st.Done = false, time.Now(), true
 		d.migrateBy[pk] = st
 		d.migrateMu.Unlock()
-		d.invalidateCacheFor(pk) // new-format events now exist; re-fetch the view
+		d.invalidateCacheHard(pk) // many new nodes; re-fetch the view cleanly
 	}()
 
 	// Import the legacy library into the encrypted drive (Model 2). migrateToDrive
@@ -154,7 +154,7 @@ func (d *Dashboard) runReset(ctx context.Context, sess *session.Session) {
 		st.Running, st.LastRun, st.Done = false, time.Now(), true
 		d.migrateBy[pk] = st
 		d.migrateMu.Unlock()
-		d.invalidateCacheFor(pk) // the drive is now empty; re-fetch the view
+		d.invalidateCacheHard(pk) // drive reset to empty; a stale-serve would show the old tree
 	}()
 	tree, ok := d.loadDriveTree(ctx, sess)
 	if !ok {
