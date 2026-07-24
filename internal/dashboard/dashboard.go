@@ -102,6 +102,8 @@ type hydrateEntry struct {
 	unindexed    []library.Item                  // /list blobs with no drive node (drive-active only); shown in the Unindexed view
 	serverCounts map[string]int                  // server URL(trimmed) -> overlay-corrected blob count
 	kindCounts   map[string]int                  // display-kind -> whole-library count (lazily memoized; nil until first render)
+	nameBySha    map[string]string               // sha -> display name (lazily memoized from folders+pubMeta; nil until first render)
+	typeBySha    map[string]string               // sha -> drive-node MIME fallback (lazily memoized from pubMeta; nil until first render)
 	at           time.Time
 	passKeyLen   int // invalidate when a passphrase unlock changes the key
 }
@@ -582,6 +584,48 @@ func (d *Dashboard) storeKindCounts(pk string, kc map[string]int) {
 	}
 }
 
+// cachedNameBySha / cachedTypeBySha return the memoized display-name and MIME-fallback
+// maps for pk, or nil if this cache entry hasn't computed them yet (or there's no
+// entry). Both are pure functions of the cached folders + pubMeta, so they only change
+// when cachedView rebuilds; the returned maps are read-only (shared, never mutated).
+func (d *Dashboard) cachedNameBySha(pk string) map[string]string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c, ok := d.cache[pk]; ok {
+		return c.nameBySha
+	}
+	return nil
+}
+
+func (d *Dashboard) cachedTypeBySha(pk string) map[string]string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c, ok := d.cache[pk]; ok {
+		return c.typeBySha
+	}
+	return nil
+}
+
+// storeNameBySha / storeTypeBySha memoize the maps on pk's current cache entry, so
+// later renders skip rebuilding them from folders + pubMeta on every paint.
+func (d *Dashboard) storeNameBySha(pk string, m map[string]string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c, ok := d.cache[pk]; ok {
+		c.nameBySha = m
+		d.cache[pk] = c
+	}
+}
+
+func (d *Dashboard) storeTypeBySha(pk string, m map[string]string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c, ok := d.cache[pk]; ok {
+		c.typeBySha = m
+		d.cache[pk] = c
+	}
+}
+
 // serverLabel is a server's display name if the user set one, else its hostname.
 func serverLabel(names map[string]string, url string) string {
 	if n := names[trimSlash(url)]; n != "" {
@@ -593,12 +637,16 @@ func serverLabel(names map[string]string, url string) string {
 // nameMap resolves display names: a file's own drive-node name (from publicMeta)
 // wins over a folder-hint name.
 func (d *Dashboard) nameMap(ctx context.Context, sess *session.Session, folderList []folders.Folder) map[string]string {
+	if m := d.cachedNameBySha(sess.Pubkey); m != nil {
+		return m
+	}
 	m := folders.BuildNameMap(folderList)
 	for sha, meta := range d.publicMeta(ctx, sess) {
 		if meta.Name != "" {
 			m[sha] = meta.Name
 		}
 	}
+	d.storeNameBySha(sess.Pubkey, m)
 	return m
 }
 
@@ -607,12 +655,16 @@ func (d *Dashboard) nameMap(ctx context.Context, sess *session.Session, folderLi
 // server that doesn't report one), the drive still knows what the file is, so it
 // classifies correctly instead of "Other".
 func (d *Dashboard) typeMap(ctx context.Context, sess *session.Session) map[string]string {
+	if m := d.cachedTypeBySha(sess.Pubkey); m != nil {
+		return m
+	}
 	m := map[string]string{}
 	for sha, meta := range d.publicMeta(ctx, sess) {
 		if meta.Type != "" {
 			m[sha] = meta.Type
 		}
 	}
+	d.storeTypeBySha(sess.Pubkey, m)
 	return m
 }
 
@@ -1239,6 +1291,45 @@ func classifyPriv(e privatelist.PrivateEntry, pred blossom.Predicate, kind strin
 	return name, itemKind, ext, visible
 }
 
+// fillDeferred completes the page-window file cards with the fields that are too
+// costly to build for every in-scope item: the Move/Rename modal hrefs (two
+// url.Encode each) and the thumbnail/capture source (a stat syscall for videos).
+// serveLibrary builds the cheap fields (name, kind, health, sort keys) for the
+// whole scope so it can sort, then calls this on only the rendered slice.
+func (d *Dashboard) fillDeferred(items []fileItem, sess *session.Session, showThumbs bool, path, back string) {
+	for i := range items {
+		it := &items[i]
+		if it.IsFolder {
+			continue // folder cells carry their own hrefs, set at build time
+		}
+		it.MoveHref = opHref("/move", it.Sha, path, back)
+		it.RenameHref = opHref("/rename", it.Sha, path, back)
+		if !showThumbs {
+			continue
+		}
+		switch {
+		case it.Private:
+			// A private thumbnail needs a signer to decrypt; skip for view-only members.
+			if !sess.CanUpload() {
+				continue
+			}
+			switch it.Kind {
+			case "image":
+				it.Thumb = it.Open // the decrypted blob itself is the <img> src (/thumb can't decode ciphertext)
+			case "video":
+				it.Thumb, it.Capture = d.posterURLs(sess.Pubkey, it.Sha, true)
+			}
+		default:
+			switch it.Kind {
+			case "image":
+				it.Thumb = "/thumb?sha=" + it.Sha // proxied + resized (works for local and remote blobs)
+			case "video":
+				it.Thumb, it.Capture = d.posterURLs(sess.Pubkey, it.Sha, false)
+			}
+		}
+	}
+}
+
 // serverHolds reports whether a server (by URL, slash-insensitive) is in a blob's
 // corrected placement set.
 func serverHolds(corrected []string, server string) bool {
@@ -1732,26 +1823,19 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		// Append a canonical extension so the copied link previews in Nostr clients
 		// (they decide by URL extension; the server ignores it and serves by hash).
 		direct := base + "/" + it.SHA256 + blobExt(effType(it.Type, typeBySha[it.SHA256]), name)
-		thumb, capture := "", ""
-		switch {
-		case itemKind == "image" && showThumbs:
-			// Proxied + resized thumbnail (works for local and remote blobs).
-			thumb = "/thumb?sha=" + it.SHA256
-		case itemKind == "video" && showThumbs:
-			// A cached poster, or a capture source for the client to make one.
-			thumb, capture = d.posterURLs(sess.Pubkey, it.SHA256, false)
-		}
 		copies := copiesFrom(servers, it.Local)
 		hs := healthState(copies, target)
 		bump(&viewSummary, hs)
+		// Thumb/Capture and the Move/Rename hrefs are deferred to the page window
+		// (fillDeferred, below): they cost a stat syscall + two url.Encode each, and
+		// only the ~pageSize visible cards need them, not every in-scope file.
 		fileItems = append(fileItems, fileItem{
 			Name: name, Named: named, Sha: it.SHA256, Short: short(it.SHA256),
 			Kind: itemKind, Ext: ext, Size: humanBytes(it.Size),
-			Open: "/blob?sha=" + it.SHA256, Direct: direct, Thumb: thumb, Capture: capture,
+			Open: "/blob?sha=" + it.SHA256, Direct: direct,
 			CanShare:    canWrite && d.sharingOn() && !blockedShas[it.SHA256],
 			CanCopyLink: !blockedShas[it.SHA256],
 			Local:       it.Local, Servers: len(servers), Copies: copies, Health: hs, CanWrite: canWrite, CanMove: canWrite,
-			MoveHref: opHref("/move", it.SHA256, path, backURI), RenameHref: opHref("/rename", it.SHA256, path, backURI),
 			IsWallpaper: it.SHA256 == prefs.Wallpaper, Back: backURI,
 			IsPinned: isPinned(pins, "file", it.SHA256),
 			CanAdopt: unindexedView && it.Type != "application/octet-stream",
@@ -1772,16 +1856,6 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 			size = *e.Size
 		}
 		open := "/app/private-blob?sha=" + e.SHA256
-		thumb, capture := "", ""
-		if sess.CanUpload() && showThumbs {
-			switch itemKind {
-			case "image":
-				thumb = open // the decrypted blob itself is the <img> src (/thumb can't decode ciphertext)
-			case "video":
-				// Per-owner cached poster, or a decrypt-served capture source.
-				thumb, capture = d.posterURLs(sess.Pubkey, e.SHA256, true)
-			}
-		}
 		// Live placement: the encrypted blob lists under the same pubkey, so the
 		// cross-server library knows where it actually is; fall back to the
 		// entry's declared servers if the listing hasn't caught it. HEAD-verified
@@ -1800,15 +1874,14 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		fileItems = append(fileItems, fileItem{
 			Name: name, Named: named, Sha: e.SHA256, Short: short(e.SHA256),
 			Kind: itemKind, Ext: ext, Size: humanBytes(size),
-			Open: open, Thumb: thumb, Capture: capture, Private: true,
+			Open: open, Private: true,
 			Local: local, Servers: copies, Copies: copies, Health: hs,
-			// Renaming re-encrypts the name (drive: one node edit). Move to another
-			// folder works in the drive (id-based reparent); Copy stays public-only
-			// (private ciphertext replication is limited to permissive servers).
-			RenameHref: opHref("/rename", e.SHA256, path, backURI),
-			MoveHref:   opHref("/move", e.SHA256, path, backURI),
-			// Deleting a private file rewrites the encrypted list, so it needs a
-			// signer (not just membership).
+			// Thumb/Capture and the Move/Rename hrefs are deferred to the page window
+			// (fillDeferred, below). Renaming re-encrypts the name (drive: one node edit).
+			// Move to another folder works in the drive (id-based reparent); Copy stays
+			// public-only (private ciphertext replication is limited to permissive servers).
+			// Deleting a private file rewrites the encrypted list, so it needs a signer
+			// (not just membership).
 			CanWrite: sess.CanUpload(),
 			CanMove:  sess.CanUpload() && driveOn,
 			CanShare: sess.CanUpload() && d.sharingOn() && !fp.blockedPath(e.FolderPath),
@@ -1856,6 +1929,12 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	} else {
 		items = append(append([]fileItem{}, folderItems...), fileItems[start:end]...)
 	}
+	// Fill the deferred per-item fields (Move/Rename hrefs + thumbnail) for just this
+	// page's cells. Building them for every in-scope file (then paginating) was O(N)
+	// url.Encode + stat syscalls per page and O(N^2) to scroll a large view; here it
+	// is bounded to the ~pageSize cards actually rendered. Folder cells carry their
+	// own hrefs and no thumbnail, so they are skipped.
+	d.fillDeferred(items, sess, showThumbs, path, backURI)
 	// The scroll sentinel fetches the next page's cells (partial) and appends.
 	moreHref := ""
 	if end < totalFiles {
@@ -2196,6 +2275,13 @@ func (d *Dashboard) Logout(w http.ResponseWriter, r *http.Request) {
 	if sess := d.sessions.ForRequest(r); sess != nil {
 		d.forgetDriveKey(sess.Pubkey) // don't leave the unlocked drive key in memory
 		d.forgetAppData(sess.Pubkey)  // nor the synced prefs/pins/names/marker caches
+		// The drive key is gone, but the plaintext it produced (the decrypted private
+		// list + public metadata in d.cache, and any legacy Bloom list) would otherwise
+		// linger for the process lifetime, contradicting the key-forgetting above.
+		d.invalidateCacheFor(sess.Pubkey)
+		d.mu.Lock()
+		delete(d.legacyCache, sess.Pubkey)
+		d.mu.Unlock()
 		d.sessions.Disconnect(sess.Token)
 	}
 	d.clearSessionCookie(w)

@@ -4,8 +4,12 @@ Status: IN PROGRESS. **Phase 1 (security of the new blob path — S4/S5/S6/S7) D
 2026-07-24**: 1 P2 (the escalated #6 ingest-slot cross-tenant DoS) + 4 P3 fixed, 2 P3
 accepted; systemic crypto/isolation model verified sound. **Phase 2 (regression sweep
 of S1/S2/S3/S8-S13 + govulncheck) DONE 2026-07-24**: no P0/P1/P2, one P3 (an [h-error]
-XSS foot-gun) fixed, all 0.9.0 fixes re-confirmed intact, deps clean. Phases 3-6
-(performance + durability) + the completeness critic pending. This doc is both the METHOD and the running COVERAGE RECORD: as the audit runs,
+XSS foot-gun) fixed, all 0.9.0 fixes re-confirmed intact, deps clean. **Phase 3
+(performance hot paths & caches — P-A/P-B/P-C/P-E) DONE 2026-07-24**: two render P1s
+fixed + benchmarked (~30% per-render, `renderbench_test.go`), a logout-privacy P2 fixed;
+two mutation-latency P2s (C-F1/C-F2) + the sorted-order-cache Tier-3 deferred with
+rationale. Phases 4-6 (perf at scale/contention + durability) + the completeness critic
+pending. This doc is both the METHOD and the running COVERAGE RECORD: as the audit runs,
 tick the matrix, check off phases, and log findings here, so gaps stay visible and
 "we covered everything" is provable, not hoped.
 
@@ -131,11 +135,11 @@ risk/cost concentrates. Add rows if the map surfaces something not listed (expec
 
 | # | Surface | Key files | Dominant dims | Cov |
 |---|---------|-----------|---------------|-----|
-| P-A | Render / hydrate path | `doHydrate`, `driveModel`, `cachedView`, library.Load | P1 P2 P4 | [ ] |
-| P-B | Drive tree assembly + node fetch | `loadDriveTree`, `cachedDriveNodes`, drive.Tree build | P1 P2 P3 | [ ] |
-| P-C | `/list` + blob serve (public + streamed private/share) | `library.Load`, `FetchBlob`, `SegmentReader` serve | P1 P6 P3 | [ ] |
+| P-A | Render / hydrate path | `doHydrate`, `driveModel`, `cachedView`, library.Load | P1 P2 P4 | [x] |
+| P-B | Drive tree assembly + node fetch | `loadDriveTree`, `cachedDriveNodes`, drive.Tree build | P1 P2 P3 | [x] |
+| P-C | `/list` + blob serve (public + streamed private/share) | `library.Load`, `FetchBlob`, `SegmentReader` serve | P1 P6 P3 | [x] |
 | P-D | Relay fetch fan-out | `FetchMany`, discovery, app-data, timeouts/dedup | P3 P2 | [ ] |
-| P-E | Caches | view cache, pubMeta, kindCounts, serverCounts, invalidation | P4 P5 | [ ] |
+| P-E | Caches | view cache, pubMeta, kindCounts, serverCounts, invalidation | P4 P5 | [x] |
 | P-F | Concurrency / limiter / DB serialization | `d.mu`, `ingest` (#6), goroutines, MaxOpenConns=1 | P5 P7 | [ ] |
 | P-G | SQLite / blobstore scans | blobstore queries, `store.All`, usage tallies, eventvault | P7 P2 | [ ] |
 
@@ -161,8 +165,10 @@ next. The completeness critic reconciles across all phases + tracks at the end.
   Re-confirm the 0.10.0 four-lens findings stayed fixed. Dominant D3 D10 D2 D8. DONE 2026-07-24.
 - [x] **Phase 2 — Security regression sweep of the rest.** S1, S2, S3, S8-S13. Re-run
   the 0.9.0 phases over anything that changed since; govulncheck (S13). Dominant D1 D2 D4 D6 D9. DONE 2026-07-24 (no P0/P1/P2; one P3 N-1 fixed; all 0.9.0 fixes intact).
-- [ ] **Phase 3 — Performance hot paths & caches.** P-A, P-B, P-C, P-E. Per-request cost
-  and cache behaviour on the render/serve paths. Dominant P1 P4 P6.
+- [x] **Phase 3 — Performance hot paths & caches.** P-A, P-B, P-C, P-E. Per-request cost
+  and cache behaviour on the render/serve paths. Dominant P1 P4 P6. DONE 2026-07-24 (two
+  render P1s fixed + benchmarked ~30%; logout privacy leak fixed; two mutation-latency P2s
+  and the sorted-order-cache Tier-3 deferred with rationale below).
 - [ ] **Phase 4 — Performance at scale & contention.** P-D, P-F, P-G. Large-drive scaling,
   relay fan-out, lock/limiter/DB contention (incl. #6), full-store scans. Dominant P2 P5 P7.
 - [ ] **Phase 5 — Durability integrity & recovery.** U-A, U-C, U-D, U-F. Eventvault as
@@ -192,7 +198,17 @@ severity (P0/P1/P2/P3) · file:line · scenario · fix · verify verdict.
 
 - **P2·N-1 · S11 · D6 · A2/self · P3 · CONFIRMED + FIXED** · `actions.go`, `privatedelete.go` (`guards.go` checked-clean). 0.9.5 added `[h-error]` toast regions, and helm swaps any >=400 response body into them as `innerHTML` — a NEW render sink. Not exploitable today (the two paths that echoed `err.Error()` carry Go-internal strings; the toast is self-scoped to the requester's own authed page), but a foot-gun: any future >=400 handler echoing user input becomes DOM-XSS. FIX: the two variable-body error responses (ParseMultipartForm, deleteNode) now emit CONSTANT messages + a comment that `[h-error]` renders bodies as HTML; `requireSigner`'s `verb` verified to be a compile-time constant at every call site (no fix needed). FIXED.
 
-### Phases 3-6 + completeness critic — NOT STARTED.
+### Phase 3 (performance hot paths & caches — P-A/P-B/P-C/P-E) — DONE 2026-07-24. Three whole-surface lenses (render/hydrate, /list+serve, caches). The cache-BUILD tier is well-architected: no `d.mu` held across network I/O anywhere, single-flight hydrate, `kindCounts`/`serverCounts`/drive-nodes already memoized with a shrunken-fetch guard. All debt is in the per-request render path and per-mutation invalidation. Two render P1s fixed + benchmarked, one logout privacy P2 fixed, two mutation-latency P2s + the residual-quadratic Tier-3 deferred (user decision 2026-07-24):
+
+- **P1·R-F1 · P-A · P4 · CONFIRMED + FIXED** · `dashboard.go`. `nameBySha`/`typeBySha` (from `nameMap`/`typeMap`) were rebuilt from cached folders + pubMeta on EVERY render, though `kindCounts`/`serverCounts` beside them are memoized on the cache entry. FIX: added `nameBySha`/`typeBySha` to `hydrateEntry` + lazy memo inside `nameMap`/`typeMap` (verified all callers pass the cached folder list, so the shared per-pubkey memo is correct; maps are read-only). FIXED.
+- **P1·R-F2 · P-A · P1 · CONFIRMED + FIXED** · `dashboard.go`. `serveLibrary` materialized the FULL `fileItem` (two `url.Values.Encode` + a poster `fileExists` syscall each) for every in-scope item, sorted the whole slice, THEN paginated to `pageSize=72`; infinite scroll re-entered and rebuilt the whole slice per page → O(N) url.Encode+syscall per page, O(N²/72) to scroll. FIX: build only the cheap fields (name/kind/health/sort keys) + tally in the scope pass, then `fillDeferred` builds Move/Rename hrefs + thumbnail only for the sorted page window. Nuance found in verify: the durability tally needs per-item health across the whole scope, so ONLY the href/thumb formatting is deferrable, not the health pass; that residual O(N)/page keeps full-scroll quadratic (see Tier-3 deferral). MEASURED (ServeIndex bench, `renderbench_test.go`, warm cache): Page1 1k 8.3→6.1ms (−27%), 10k 68→49ms (−28%); FullScroll 1k 113→81ms (−29%), 10k 9.25→6.0s (−35%). FIXED.
+- **P2·C-F3 · P-E · P5 · CONFIRMED + FIXED** · `dashboard.go`. `Logout` forgot the drive KEY but left the plaintext it produced (decrypted private list + pubMeta in `d.cache`, plus the legacy Bloom list) resident for the process lifetime, contradicting the key-forgetting; a bunker re-login within `cacheTTL` could serve it. FIX: `Logout` now `invalidateCacheFor` + drops `legacyCache` for the pubkey. Left `deletedFolders` (no plaintext; clearing could resurrect a just-deleted folder post-login). FIXED.
+- **P2·C-F1 (metadata-only mutations force a blocking cross-server /list) · P-E · P4 · CONFIRMED, DEFERRED.** Every mutation (incl. metadata-only: folder rename/move/color/policy/merge, file rename/move, publish) hard-deletes `d.cache`, so the next paint takes the blocking (not SWR) path with a full signed `/list` per server (up to `renderTimeout`). Cheap fix (zero the cache `at` → SWR) removes the slow-relay block but shows the pre-mutation name for one paint; no-regression fix is the placement/drive cache split (cache raw pre-filter /list + re-run keepDriveBlobs/kindCounts/serverCounts on the drive half). DEFERRED: the slow-relay stall is a tail case, not the common path; revisit in Phase 4 or when large multi-server bunker setups are common.
+- **P2·C-F2 (drive-node cache dropped on every mutation despite the overlay) · P-B/P-E · P4 · CONFIRMED, DEFERRED.** `invalidateCacheFor` also drops `driveNodes`, forcing an O(N) relay refetch + O(N) NIP-44 re-decrypt of the whole node set on the next render, though the pending overlay (which carries creates, edits, AND `Deleted:true` tombstones) already reflects the change. Safe to keep the nodes, but `publish()` AND each handler both call `invalidateCacheFor`, so a clean capture needs a shared-helper change with a migration carve-out. DEFERRED with C-F1.
+- **P3s · CONFIRMED, DEFERRED** (log-only, low value / churn): render buffered-fallback serve holds ciphertext+plaintext resident (~2× file, `maxBlobFetch` 512 MiB decoupled from `MaxBlobSize`); `SegmentReader.load` re-allocs two 64 KiB buffers per segment (clean before/after, serve path); serial `FetchBlob` across servers with 60s/server; `correctedServers` per-item RLock (MEASURED negligible: ~28ms across a 10k full scroll, <0.5% — NOT worth folding); `library.Load` full-store scan across members per hydrate; `verified.seen` unbounded-by-time; `isPinned` linear scan; `tree.Path` seen-map per call.
+- **Tier-3 (sorted-order cache) · DEFERRED.** The only fix that kills the residual O(N²) scroll is memoizing the sorted per-view file list (materialize only the window). Most invasive change in the phase (new keyed cache + memory/eviction) and only matters for pathologically large SINGLE flat views (>~2k files in one folder/Kind/Private view; the root view shows only loose files). Benchmark verdict: not worth the churn for typical use.
+
+### Phases 4-6 + completeness critic — NOT STARTED.
 
 ## Deferred items already known (fold into the relevant phase)
 
@@ -204,6 +220,14 @@ severity (P0/P1/P2/P3) · file:line · scenario · fix · verify verdict.
 - Other 0.10.0 by-design/deferred notes to re-confirm: quota-check-after-spool (inherent
   to streaming), unbounded concurrent private serves (by design, bounded memory each),
   `StoreBlobStream` ignores ctx (harmless while the source is a pre-spooled multipart file).
+- **C-F1 + C-F2 (from Phase 3)** → Phase 4 (P-E/P-F) or a later minor. Metadata-only
+  mutations force a blocking cross-server `/list` + a full drive-node relay refetch +
+  O(N) re-decrypt (the overlay already carries the change). Fixes have tradeoffs (SWR
+  one-paint staleness, or the placement/drive cache split, or a shared-helper change with
+  a migration carve-out); deferred 2026-07-24 as the stall is a slow-relay tail case.
+- **Tier-3 sorted-order cache (from Phase 3)** → revisit if large single flat views (>~2k
+  files in one folder/Kind/Private view) become common. Kills the residual O(N²) scroll
+  but is the most invasive render change + adds a memory-bounded keyed cache.
 
 ## Sign-off criteria
 
