@@ -35,6 +35,7 @@ type Config struct {
 	TrustedProxies          []string `toml:"trusted_proxies"`            // CIDRs/IPs whose X-Forwarded-* headers are honored (e.g. a local Caddy)
 	MaxBlobSize             int64    `toml:"max_blob_size"`              // per-upload byte cap (also the per-upload memory ceiling: the server buffers the whole blob to hash it); 0 = default
 	MaxConcurrentUploads    int      `toml:"max_concurrent_uploads"`     // cap on simultaneous in-flight blob ingestions; peak memory is roughly this times max_blob_size, so tune down on small hosts; 0 = default
+	RequestTimeoutSec       int      `toml:"request_timeout_sec"`        // whole-request read+write deadline (seconds): a finite backstop against a slow client dribbling a body or draining a response when no reverse proxy bounds it. 0/unset = default (30 min, generous enough for a max-size upload/download on a slow link); negative = disabled (rely on the required reverse proxy). Header slowloris is bounded separately and always on.
 	RestrictServersToPublic bool     `toml:"restrict_servers_to_public"` // public instances: reject member server URLs that point at loopback/LAN/CGNAT (SSRF hardening); false (default) suits a self-hosted LAN/Tailscale setup
 	PeerQuota               int64    `toml:"peer_quota"`                 // per-peer default cap (bytes) on how much EACH authorized peer may back up here; 0 = unlimited. A per-peer quota (in [[peers]]) overrides it. NOTE: this is per-peer, so the total footprint scales with the peer count; use peer_backup_total for an aggregate ceiling.
 	PeerBackupTotal         int64    `toml:"peer_backup_total"`          // aggregate cap (bytes) across ALL authorized peers' backups combined; 0 = no aggregate limit. Bounds the total disk peer backups can ever consume, regardless of how many peers are authorized.
@@ -74,6 +75,13 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.MaxConcurrentUploads <= 0 {
 		cfg.MaxConcurrentUploads = 8
+	}
+	if cfg.RequestTimeoutSec == 0 {
+		// 30 min: bounds a stuck slow-body/slow-read connection to a finite window while
+		// still accommodating a max-size (~200 MB) upload or download on a slow link. No
+		// handler streams a long-lived response, so this is safe. The required reverse
+		// proxy should set a tighter bound; negative disables this in-process backstop.
+		cfg.RequestTimeoutSec = 1800
 	}
 	// Background scrub keeps the HEAD-verified placement overlay fresh, so sidebar
 	// and durability counts stay correct on their own (a server's /list under-

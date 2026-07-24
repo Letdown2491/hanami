@@ -164,14 +164,21 @@ func main() {
 
 	log.Printf("hanami → http://%s  (dashboard + blossom · members: %d, public reads: %v)",
 		cfg.ListenAddr, cfg.MemberCount(), cfg.AllowPublicReads)
-	// ReadHeaderTimeout kills slowloris; IdleTimeout reaps idle keep-alives. Read
-	// and write are left open, large uploads/downloads and the sign long-poll need
-	// them; connection-level abuse is the reverse proxy's job.
+	// ReadHeaderTimeout kills header slowloris; IdleTimeout reaps idle keep-alives.
+	// ReadTimeout/WriteTimeout bound the whole request (slow body / slow response read)
+	// to request_timeout_sec, a finite backstop against a client dribbling bytes when no
+	// reverse proxy bounds it; it's generous (30 min default) because a max-size transfer
+	// on a slow link is legitimate and no handler streams a long-lived response. The
+	// required reverse proxy should still set a tighter connection-level bound.
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           handler,
 		ReadHeaderTimeout: 15 * time.Second,
 		IdleTimeout:       120 * time.Second,
+	}
+	if cfg.RequestTimeoutSec > 0 {
+		srv.ReadTimeout = time.Duration(cfg.RequestTimeoutSec) * time.Second
+		srv.WriteTimeout = time.Duration(cfg.RequestTimeoutSec) * time.Second
 	}
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {

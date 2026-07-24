@@ -26,6 +26,13 @@ All notable changes to hanami are documented here. The format is based on
   overshoot. The raw Blossom `/upload` wire path keeps its existing pre-check, so a member
   deliberately racing the direct API can still overshoot their own quota by a bounded
   amount (roughly the concurrent-upload limit times the max upload size).
+- **A finite whole-request timeout by default.** The server now applies a configurable
+  read and write deadline (`request_timeout_sec`, default 30 minutes) so a slow client
+  dribbling a request body or draining a response can no longer hold a connection
+  indefinitely when no reverse proxy bounds it. It is generous because a max-size upload or
+  download on a slow link is legitimate and no handler streams a long-lived response; the
+  required reverse proxy should still set a tighter connection-level bound. Set it negative
+  to disable.
 
 ## [0.11.0] - 2026-07-24
 
