@@ -325,6 +325,12 @@ func (d *Dashboard) View(w http.ResponseWriter, r *http.Request) {
 	case "image", "video", "audio":
 		mediaKind = kind
 	}
+	// A public SVG can't render via /blob (octet-stream, the wire-XSS guard) nor the
+	// raster thumbnailer; /thumb serves it inline under a strict CSP, so point the image
+	// preview there. (Private SVGs decrypt-serve via /app/private-blob, set above.)
+	if !private && mediaKind == "image" && (typ == "image/svg+xml" || strings.HasSuffix(strings.ToLower(name), ".svg")) {
+		mediaURL = "/thumb?sha=" + sha
+	}
 	// PDFs render inline via the browser's own viewer (served through the proxy).
 	if typ == "application/pdf" || strings.HasSuffix(strings.ToLower(name), ".pdf") {
 		mediaKind = "pdf"

@@ -48,6 +48,31 @@ func (d *Dashboard) thumbPath(sha string) string {
 	return filepath.Join(d.cfg.DataDir, "thumbs", sha+".jpg")
 }
 
+// looksLikeSVG reports whether data is (or starts as) an SVG document: XML with an
+// <svg> element near the start. Sniffed from the bytes (not a declared type), so a
+// mislabeled file is judged by its actual content. Used to serve SVGs as inline
+// images rather than push them through the raster thumbnailer, which can't decode them.
+func looksLikeSVG(data []byte) bool {
+	n := len(data)
+	if n > 1024 {
+		n = 1024
+	}
+	return bytes.Contains(bytes.ToLower(data[:n]), []byte("<svg"))
+}
+
+// serveSVG streams an SVG for inline <img> rendering. SVG is XML and can carry active
+// content (scripts, external references), so it goes out as image/svg+xml under a strict
+// CSP + sandbox that renders the vector art but neuters scripts and external loads,
+// safe both inside an <img> and if the URL is opened directly. Only the thumbnail /
+// preview paths use this; the wire download path stays octet-stream (the F10 XSS guard).
+func serveSVG(w http.ResponseWriter, data []byte) {
+	w.Header().Set("content-type", "image/svg+xml")
+	w.Header().Set("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	w.Header().Set("x-content-type-options", "nosniff")
+	w.Header().Set("cache-control", "private, max-age=3600")
+	_, _ = w.Write(data)
+}
+
 // ClearThumbCache deletes the on-disk thumbnail cache (regenerated on demand).
 func (d *Dashboard) ClearThumbCache(w http.ResponseWriter, r *http.Request) {
 	// The thumbnail cache is shared instance state: owner-only.
@@ -115,6 +140,12 @@ func (d *Dashboard) Thumb(w http.ResponseWriter, r *http.Request) {
 	data, err := blossom.FetchBlob(r.Context(), d.store, sess.Servers, sha, sess.Signer)
 	if err != nil {
 		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	// SVG isn't a raster format, so the decoder below can't read it. Serve it inline as
+	// an image instead, under a strict CSP so any embedded script/external ref is inert.
+	if looksLikeSVG(data) {
+		serveSVG(w, data)
 		return
 	}
 	src, err := decodeImageCapped(data)

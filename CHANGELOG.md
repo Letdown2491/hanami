@@ -42,6 +42,11 @@ plus operator-facing hardening. No breaking changes: the config format, event ki
 - A member purge no longer briefly freezes the whole instance; signing out no longer
   leaves your decrypted file list in memory; a per-render full-table scan was removed;
   and a backup peer that under-reports its list no longer shows as "perpetually behind".
+- **SVG images now show thumbnails and previews.** They were routed through the raster
+  thumbnailer (which can't decode SVG) and showed a broken image; they now render inline
+  as images under a strict `Content-Security-Policy` that renders the vector art but
+  neuters any embedded script or external reference. (Public SVGs; private-file SVGs are
+  a follow-up.)
 
 ### Security
 - Closed a cross-tenant upload-starvation denial-of-service and hardened a NIP-46 bunker
