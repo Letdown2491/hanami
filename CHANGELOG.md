@@ -18,6 +18,21 @@ config format, event kinds (30630/30078), and data-dir layout are unchanged.
   bunker-crash availability note), cross-linked from SECURITY.md. The point-in-time review
   logs moved to `docs/reviews/`.
 
+### Changed
+- **First-run onboarding**, from a review of the fresh self-hosting-operator journey:
+  - The sign-in page explains how to get a Nostr signer (nsec.app, Amber, Alby, nos2x),
+    surfaces NIP-07 errors instead of a silently-vanishing spinner, and bounds the bunker
+    connect to ~25s so a wrong relay shows a message instead of hanging.
+  - A single-server instance no longer reports its one copy as green "All synced": the seal
+    line, durability modal, and settings now say "1 copy, add a server" and nudge a second
+    location, rather than reassuring an operator who has zero redundancy.
+  - Private is always visible in the sidebar (not hidden until you have a private file), the
+    empty state links the quick guide, and the first-upload result teaches the next step
+    instead of dead-ending.
+  - Setup docs make `owner_npub` the one required field (the README no longer builds an
+    instance with no admin), the Docker plaintext-HTTP warning is documented as expected,
+    and the config placeholder fails loudly if left unedited.
+
 ### Fixed
 - **Your own server is no longer treated as a second, remote copy.** When your instance's
   own URL is also in your NIP-65 server list, the "Copy to servers" pickers no longer offer
