@@ -6,6 +6,48 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-07-24
+
+A whole-codebase security, performance, and durability audit (`docs/audit-0.11.0.md`)
+plus operator-facing hardening. No breaking changes: the config format, event kinds
+(30630/30078), and data-dir layout are unchanged.
+
+### Added
+- **Graceful shutdown.** On `SIGTERM`/`SIGINT` hanami drains in-flight requests and
+  checkpoints its databases before exiting, so a clean stop leaves a self-contained,
+  backup-safe `data_dir` (previously the SQLite write-ahead logs were left dirty).
+- **A backup guide** (`## Back up your data` in DEPLOY.md): the exact files to back up,
+  why to stop hanami first (or use a snapshot), and a stopped-container Docker recipe.
+- **A valid NIP-11 relay information document**: the owner's pubkey (hex), the running
+  version, a description, and a banner/icon, so relay explorers show hanami correctly.
+
+### Changed
+- **Faster uploads and edits.** Publishing a change now returns as soon as the first
+  relay accepts it (and finishes the rest in the background) instead of blocking on the
+  slowest relay, so a slow relay no longer stalls every folder/file action.
+- **Faster library rendering on large drives**: memoized per-render derivations and
+  page-window materialization cut a typical render by roughly 30%.
+- **Stronger power-loss durability**: the drive-index vault and the share database now
+  use `synchronous=FULL`, and blob writes fsync before the atomic rename.
+- **Reads no longer starve uploads**: thumbnails, views, private reads, copy, and mirror
+  use a separate concurrency limiter, so a slow remote fetch can't block uploads.
+
+### Fixed
+- **Drive-key fork guard.** hanami no longer risks minting a second drive key (which
+  would orphan your existing files) after an inconclusive relay read; it now requires a
+  relay to authoritatively confirm no key exists before creating one.
+- **Corrupt vault self-heal.** A corrupt drive-index vault is now sidelined and rebuilt
+  (relays and peers reseed it) instead of silently dropping to a non-durable in-memory
+  vault on every restart.
+- A member purge no longer briefly freezes the whole instance; signing out no longer
+  leaves your decrypted file list in memory; a per-render full-table scan was removed;
+  and a backup peer that under-reports its list no longer shows as "perpetually behind".
+
+### Security
+- Closed a cross-tenant upload-starvation denial-of-service and hardened a NIP-46 bunker
+  crash path (a bad bunker response now yields a survivable restart, not a hung unit).
+  Full findings and the coverage record are in `docs/audit-0.11.0.md`.
+
 ## [0.10.0] - 2026-07-23
 
 Implements the encrypted-drive NIP's private-blob format and streams private files
@@ -697,7 +739,8 @@ desktop window shrunk down.
   official reference vectors, and private-blob / envelope decryption verified
   against WebCrypto golden vectors, so on-wire formats stay byte-compatible.
 
-[Unreleased]: https://github.com/Letdown2491/hanami/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/Letdown2491/hanami/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.11.0
 [0.10.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.10.0
 [0.9.7]: https://github.com/Letdown2491/hanami/releases/tag/v0.9.7
 [0.9.6]: https://github.com/Letdown2491/hanami/releases/tag/v0.9.6
