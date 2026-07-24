@@ -303,7 +303,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
             {{if .CanWrite}}<div class="srow-ctl"><button class="btn-go2" type="button" h-get="/durability" h-target="#modal" h-swap="inner">Check &amp; repair…</button></div>{{end}}
           </div>
           {{if .CanWrite}}<div class="srow">
-            <div class="srow-main"><div class="srow-label">Aim to keep every file on</div><div class="srow-desc">A target of how many places each file should live. It's capped at what you actually have (built-in store + your servers + backup peers), so a file on every place you have reads as safe. A higher target means more copies and more local disk.</div></div>
+            <div class="srow-main"><div class="srow-label">Aim to keep every file on</div><div class="srow-desc">A target of how many places each file should live. It's capped at what you actually have (built-in store + your servers + backup peers), so a file on every place you have reads as safe. A higher target means more copies and more local disk.{{if gt .Target .LocationCount}} Right now you have {{.LocationCount}} location{{if ne .LocationCount 1}}s{{end}}, so the effective target is {{.LocationCount}} until you add more servers or peers.{{end}}</div></div>
             <div class="srow-ctl">{{if .IsAdmin}}<form method="post" action="/settings/durability" h-boost="false"><select class="sselect" name="target" data-autosubmit aria-label="Redundancy target">{{range .TargetOptions}}<option value="{{.}}"{{if eq . $.Target}} selected{{end}}>{{.}} location{{if ne . 1}}s{{end}}</option>{{end}}</select></form>{{else}}<span class="srow-val">{{.Target}} location{{if ne .Target 1}}s{{end}}</span>{{end}}</div>
           </div>
           <div class="srow">

@@ -17,7 +17,7 @@ const durabilityModalHTML = `
   {{else}}
     <div class="dura-top">
       {{template "dura-meter" .Health}}
-      <p class="dura-headline"><b>{{.Health.Healthy}}</b> of <b>{{.Health.Total}}</b> file{{if ne .Health.Total 1}}s{{end}} meet your {{.Health.Target}}-copy target.</p>
+      {{if .Health.SingleLocation}}<p class="dura-headline">Your <b>{{.Health.Total}}</b> file{{if ne .Health.Total 1}}s{{end}} exist in only one place. Add a Blossom server or backup peer to keep a second copy.</p>{{else}}<p class="dura-headline"><b>{{.Health.Healthy}}</b> of <b>{{.Health.Total}}</b> file{{if ne .Health.Total 1}}s{{end}} meet your {{.Health.Target}}-copy target.</p>{{end}}
     </div>
     <div class="dura-grid">
       <div class="dura-row"><span class="hdot" style="background:var(--good)"></span><b>{{.Health.Healthy}}</b> healthy <span class="dura-sub">≥ {{.Health.Target}} copies</span></div>
@@ -37,6 +37,9 @@ const durabilityModalHTML = `
     {{if .Scrub.Running}}
       <span class="modal-note" style="margin-right:auto">Running in the background…</span>
       <a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Close</a>
+    {{else if and .CanRepair .Health.SingleLocation}}
+      <span class="modal-note" style="margin-right:auto">Add a Blossom server or backup peer to enable repair.</span>
+      <a class="btn-go" href="/blank" h-get h-target="#modal" h-swap="inner">Close</a>
     {{else if .CanRepair}}
       <a class="btn-ghost" href="/blank" h-get h-target="#modal" h-swap="inner">Close</a>
       <button class="btn-go" type="button" h-post="/app/repair{{if .Scope}}?{{.Scope}}{{end}}" h-target="#modal" h-swap="inner">Check &amp; repair now</button>

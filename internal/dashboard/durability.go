@@ -141,3 +141,10 @@ func (s durabilitySummary) Total() int { return s.Healthy + s.AtRisk + s.Critica
 
 // AllSafe reports whether every file meets the target.
 func (s durabilitySummary) AllSafe() bool { return s.AtRisk+s.Critical+s.Missing == 0 }
+
+// SingleLocation reports that the built-in store is the only place files can live: no
+// remote Blossom servers and no synced backup peers, so the achievable target is 1. Every
+// file then trivially "meets" the target, but one copy is not redundancy (a single disk
+// failure loses everything), so the UI must not paint this as safely synced. It is the
+// signal to nudge the operator to add a second location rather than reassure them.
+func (s durabilitySummary) SingleLocation() bool { return s.Target <= 1 }
