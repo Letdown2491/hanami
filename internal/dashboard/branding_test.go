@@ -53,7 +53,6 @@ func TestIconBannerServeEmbedded(t *testing.T) {
 	}
 }
 
-
 func relayInfoOf(t *testing.T, d *Dashboard) relayInfo {
 	t.Helper()
 	rr := httptest.NewRecorder()
