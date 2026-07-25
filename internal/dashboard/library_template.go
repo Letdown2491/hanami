@@ -8,7 +8,10 @@ package dashboard
 // wallpaperStyleBlock paints the user's chosen image as the desktop behind the
 // floating window (a subtle vignette lifts the window's shadow). Injected into
 // every full-page shell that carries a WallpaperSha, so the backdrop is consistent
-// across the library and settings.
+// across the library and settings. Painted on a fixed, full-bleed body::before
+// (z-index:-1, above the base color, below the window) rather than a
+// background-attachment:fixed on body, which some browsers intermittently drop on
+// scroll/compositing changes (the backdrop would vanish until a reload).
 // acctMenuHTML is the avatar dropdown shared by the library, settings, and help
 // toolbars, so its links (Help / Settings / Sign out) stay defined in one place.
 // Shared links is a first-class sidebar view now, not a dropdown entry. The host
@@ -26,7 +29,7 @@ const acctMenuHTML = `<details class="ab-pop up-pop acctmenu" h-dismiss>
         </div>
       </details>`
 
-const wallpaperStyleBlock = `{{if .WallpaperSha}}<style>body{background-image:radial-gradient(circle at 50% 38%,rgba(0,0,0,0) 0%,rgba(0,0,0,.22) 100%),url("/wallpaper?sha={{.WallpaperSha}}");background-size:cover,cover;background-position:center center,center center;background-attachment:fixed,fixed;background-repeat:no-repeat,no-repeat}</style>{{end}}`
+const wallpaperStyleBlock = `{{if .WallpaperSha}}<style>body::before{content:"";position:fixed;inset:0;z-index:-1;background-image:radial-gradient(circle at 50% 38%,rgba(0,0,0,0) 0%,rgba(0,0,0,.22) 100%),url("/wallpaper?sha={{.WallpaperSha}}");background-size:cover,cover;background-position:center center,center center;background-repeat:no-repeat,no-repeat}</style>{{end}}`
 
 var libraryHTML = htmlHead(styleCSS+finderCSS) + wallpaperStyleBlock + `
 {{if .BrowserSign}}<meta name="hanami-browser-signer" content="1">{{end}}
