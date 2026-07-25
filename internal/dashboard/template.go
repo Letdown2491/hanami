@@ -163,7 +163,7 @@ var signInHTML = htmlHead(styleCSS) + `
   <div class="signin-status bunker-status" aria-live="polite" hidden><span class="spin"></span>Connecting, approve the request in your signer app…</div>
 
   <div class="login-err" role="alert" h-error>{{.Error}}</div>
-  <div class="login-fine">Sign in with your NIP-07 extension (Alby, nos2x, …) or a NIP-46 bunker. Only members of this server can sign in.</div>
+  <div class="login-fine">Only members of this server can sign in.</div>
   <details class="login-help"><summary>New to Nostr? How to sign in</summary>
     <p>hanami never sees your key, a Nostr signer holds it and signs for you. No signer yet? Set one up with <a href="https://github.com/letdown2491/signet" target="_blank" rel="noopener noreferrer">Signet</a>, or use Amber, Alby, or nos2x. Create or import your key there, then sign in here with the same signer.</p>
   </details>
