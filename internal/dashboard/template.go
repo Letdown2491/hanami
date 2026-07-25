@@ -53,7 +53,9 @@ footer{margin-top:2.5rem;color:var(--muted);font-family:var(--mono);font-size:.7
 .login{min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:1.5rem}
 .login-card{width:100%;max-width:380px;display:flex;flex-direction:column;gap:1.05rem;
   padding:2.1rem 1.9rem;background:var(--panel);border:1px solid var(--line);border-radius:16px;
-  box-shadow:0 24px 60px -28px rgba(0,0,0,.45)}
+  overflow:hidden;box-shadow:0 24px 60px -28px rgba(0,0,0,.45)}
+.login-banner{height:118px;margin:-2.1rem -1.9rem 0;
+  background:var(--line) url(/banner) center/cover no-repeat}
 .login-head{margin-bottom:.15rem}
 .login-mark{font-family:var(--serif);font-weight:600;font-size:2.1rem;letter-spacing:-.01em}
 .login-mark .seal{color:var(--accent);font-size:.42em;vertical-align:.5em;margin-left:.12em}
@@ -133,6 +135,7 @@ const helmFoot = `<script src="/helm.js" defer></script>
 
 var signInHTML = htmlHead(styleCSS) + `
 <div class="login"><div class="login-card">
+  <div class="login-banner" aria-hidden="true"></div>
   <div class="login-head">
     <div class="login-mark">hanami<span class="seal">▪</span></div>
     <div class="login-sub">your private media library, on servers you control</div>

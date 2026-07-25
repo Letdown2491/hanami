@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -163,6 +164,9 @@ type Dashboard struct {
 	reconcileInflight map[string]bool         // "<pubkey>|nodes" / "<pubkey>|appdata" -> a background relay reconcile is running (single-flight), so vault-first renders don't each spawn a relay sweep
 	quotaMu           sync.Mutex              // guards reservedBytes
 	reservedBytes     map[string]int64        // pubkey -> bytes reserved by in-flight uploads, so concurrent uploads see each other's usage and can't each pass a stale committed-only quota check (bounded TOCTOU)
+	bannerMu          sync.Mutex              // guards the lazily-fetched sign-in banner cache
+	bannerBytes       []byte                  // cached instance-banner image bytes, proxied so the sign-in card can show it under img-src 'self'
+	bannerType        string                  // cached banner content-type
 	reseedMu          sync.Mutex              // guards reseededAt
 	reseededAt        map[string]time.Time    // "pubkey|kind:dtag" -> last relay reseed, throttles perpetual re-broadcast of a lost event
 	driveKeyGen       sync.Mutex              // serializes drive-key create-on-first-use so two writers can't mint divergent keys
@@ -2470,6 +2474,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	// decides sign-in vs library itself), and the modal-clear blank.
 	mux.HandleFunc("/favicon.svg", d.Favicon)
 	mux.HandleFunc("/favicon.ico", d.Favicon)
+	mux.HandleFunc("/banner", d.Banner) // public: the sign-in card's banner strip
 	mux.HandleFunc("/blank", d.Blank)
 
 	// Protected: every data/settings/mutation route requires a valid session
@@ -2692,6 +2697,53 @@ const (
 	relayIcon   = "https://i.nostr.build/jscNN7xr4b3g6zmy.png"
 	relayBanner = "https://i.nostr.build/WgxUAFV1NtmC9HnT.jpg"
 )
+
+// Banner proxies the instance banner image from hanami's own origin so the sign-in card
+// can show it under the strict img-src 'self' CSP without allowing external images, and so
+// it keeps working if the upstream host hiccups (the bytes are cached after the first
+// fetch). Public: the sign-in page is pre-auth. A missing/failed banner just 404s and the
+// card's CSS falls back to a plain color strip.
+func (d *Dashboard) Banner(w http.ResponseWriter, r *http.Request) {
+	d.bannerMu.Lock()
+	if d.bannerBytes == nil {
+		if b, ct := fetchImageBytes(relayBanner); b != nil {
+			d.bannerBytes, d.bannerType = b, ct
+		}
+	}
+	b, ct := d.bannerBytes, d.bannerType
+	d.bannerMu.Unlock()
+	if b == nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	_, _ = w.Write(b)
+}
+
+// fetchImage GETs an image URL with a timeout and a size cap, returning its bytes and
+// content-type, or nil on any failure (a missing banner just hides the strip). The URL is
+// a fixed hanami-branding constant, so no SSRF screen is needed.
+func fetchImageBytes(url string) ([]byte, string) {
+	if url == "" {
+		return nil, ""
+	}
+	cl := &http.Client{Timeout: 8 * time.Second}
+	resp, err := cl.Get(url)
+	if err != nil {
+		return nil, ""
+	}
+	defer resp.Body.Close()
+	ct := resp.Header.Get("Content-Type")
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(ct, "image/") {
+		return nil, ""
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 5<<20)) // 5 MB cap
+	if err != nil {
+		return nil, ""
+	}
+	return b, ct
+}
 
 // relayInfo is hanami's NIP-11 relay information document. Unlike go-nostr's nip11 struct,
 // the optional fields carry omitempty, so an unset pubkey/contact/icon/banner is ABSENT
