@@ -22,6 +22,15 @@ All notable changes to hanami are documented here. The format is based on
   `/list` unauthed first (most servers serve it publicly) and signs only when a server
   actually returns 401/403, so the common case makes no signing request at all, far fewer
   round-trips to the browser signer (and, ahead of the mobile app, far fewer signer prompts).
+  A `/list` that can't sign because no browser is connected (an auth-requiring server at a
+  page-load boundary) is now silent, it falls back to HEAD-based durability, so it no longer
+  spams the log as a failure.
+- **A wallpaper (or any preference) no longer silently reverts to an older value.** Setting a
+  preference updates the browser immediately and then persists it in the background, which
+  requires signing via the NIP-07 bridge. If that sign hit a momentary bridge gap (a reload
+  or hard-refresh restarting the poll loop), the write was dropped, so the durable copy kept
+  the old value and a later background refresh reverted to it. The background write now
+  retries through a transient signer gap, so the change actually persists.
 
 ## [0.12.2] - 2026-07-25
 

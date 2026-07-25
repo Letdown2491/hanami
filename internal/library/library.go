@@ -10,12 +10,14 @@ package library
 
 import (
 	"context"
+	"errors"
 	"log"
 	"sort"
 	"sync"
 
 	"hanami/internal/blobstore"
 	"hanami/internal/blossom"
+	"hanami/internal/browsersign"
 	"hanami/internal/signer"
 )
 
@@ -111,7 +113,11 @@ func Load(ctx context.Context, local *blobstore.Store, servers []string, pubkey 
 		go func(i int, server string) {
 			defer wg.Done()
 			blobs, err := blossom.ListServer(ctx, server, pubkey, s)
-			if err != nil {
+			if err != nil && !errors.Is(err, browsersign.ErrNoBrowser) {
+				// A no-browser signer is expected graceful degradation (an auth-requiring
+				// server listed at a load boundary, before the NIP-07 poll loop is up): the
+				// server just falls back to HEAD-based durability, so don't log it as a
+				// failure. Genuine errors (HTTP/timeout/etc.) are still worth surfacing.
 				log.Printf("hanami: /list %s failed: %v", server, err)
 			}
 			results[i] = listing{server: server, blobs: blobs, ok: err == nil}

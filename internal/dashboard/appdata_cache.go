@@ -22,6 +22,16 @@ const appdataTTL = 60 * time.Second
 // the relay. Covers rapid same-second writes (unlike a created_at compare).
 const appdataWriteProtect = 15 * time.Second
 
+// appdataWriteTimeout bounds a background app-data write (its cold-cache fetch plus the
+// publish retries below). Generous enough to outlast a page reload / hard-refresh restarting
+// the NIP-07 poll loop, so the write's sign lands rather than being dropped.
+const appdataWriteTimeout = 20 * time.Second
+
+// appdataPublishAttempts is how many times a background write re-tries the publish (sign +
+// NIP-44 encrypt + relay) before deferring to a later write/read, so a momentary signer gap
+// can't silently drop the write and let a hydrate revert the value.
+const appdataPublishAttempts = 4
+
 // appEntry is one user's cached value for a namespace. ok distinguishes "a doc
 // exists on relays" from "absent" (absent falls back to the local cookie).
 type appEntry[T any] struct {
@@ -223,7 +233,7 @@ func (c *appdataCache[T]) writeSynced(w http.ResponseWriter, r *http.Request, tr
 	_, warm := c.update(sess.Pubkey, transform)
 	gen := c.d.appdataEpoch(sess.Pubkey)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), appdataWriteTimeout)
 		defer cancel()
 		if !warm {
 			c.loadCtx(ctx, sess) // fetch authoritative into the cache
@@ -234,15 +244,36 @@ func (c *appdataCache[T]) writeSynced(w http.ResponseWriter, r *http.Request, tr
 				return // cold fetch didn't warm the cache; a later write/read retries
 			}
 		}
-		// Publish the LATEST cumulative value, so overlapping writes converge on relays
-		// to the same final state instead of each publishing its own partial event.
-		n, ok, _ := c.peek(sess.Pubkey)
-		if !ok {
-			return
-		}
+		// Publish the LATEST cumulative value (so overlapping writes converge to the same
+		// final state), and RETRY: the publish must sign + NIP-44 encrypt via the signer, and
+		// a NIP-07 browser bridge can be momentarily down (a reload/hard-refresh right after
+		// the write restarts its poll loop). Without the retry a transient gap SILENTLY drops
+		// the write, the cookie/cache show the new value but the durable vault keeps the old
+		// one, and a later hydrate reverts to it (the "wallpaper switched back" bug). The
+		// event is replaceable, so republishing the latest value each attempt is idempotent.
 		enc, _ := c.d.appdataCrypto(ctx, sess)
-		if ev, err := appdata.Event(c.ns, enc, c.toPayload(n)); err == nil {
-			_ = c.d.publish(ctx, sess, ev)
+		for attempt := 0; attempt < appdataPublishAttempts; attempt++ {
+			if attempt > 0 {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(time.Duration(attempt) * time.Second):
+				}
+			}
+			if c.d.appdataEpoch(sess.Pubkey) != gen {
+				return // logged out mid-retry
+			}
+			n, ok, _ := c.peek(sess.Pubkey)
+			if !ok {
+				return
+			}
+			ev, err := appdata.Event(c.ns, enc, c.toPayload(n))
+			if err != nil {
+				continue // encrypt (signer) blipped; retry
+			}
+			if err := c.d.publish(ctx, sess, ev); err == nil {
+				return // durably vaulted + on relays
+			}
 		}
 	}()
 }
