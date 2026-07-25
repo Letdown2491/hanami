@@ -305,6 +305,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 	d.shareOn.Store(true)   // sharing on by default; a persisted override can disable it
 	d.loadDurabilityPrefs() // saved overrides win over the config defaults
 	d.loadInstancePrefs()   // public-read + sharing overrides (persisted)
+	d.loadProfiles()        // last-good avatars/names, so the header survives a restart or a flaky kind:0 fetch
 	// The sign-in card banner (and /icon, for operators who self-host NIP-11) is served from
 	// our own origin as embedded bytes, so there's no external image host to depend on and no
 	// fetch-under-lock in the request path.

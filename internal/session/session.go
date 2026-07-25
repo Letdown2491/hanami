@@ -70,6 +70,14 @@ type entry struct {
 // multi-device use; a 9th... (17th) sign-in evicts that pubkey's oldest session.
 const maxSessionsPerPubkey = 16
 
+// discoverAttempts / discoverRetryDelay bound how hard background discovery retries when the
+// Blossom server list comes back empty (a transient relay miss), so a flaky sign-in still
+// resolves the user's servers instead of leaving the session empty. Small and background.
+const (
+	discoverAttempts   = 3
+	discoverRetryDelay = 2 * time.Second
+)
+
 // Manager owns the set of live sessions, keyed by cookie token.
 type Manager struct {
 	mu            sync.RWMutex
@@ -202,9 +210,51 @@ func (m *Manager) SetRelays(token string, relays []string) {
 // install adds a session to the set. p is its persistable form, or nil.
 func (m *Manager) install(s *Session, p *Persisted) {
 	m.mu.Lock()
+	// Seed a fresh session's server/relay list from another live session for the SAME pubkey
+	// when it would otherwise be empty. A sign-in whose discovery is slow or fails (unreachable
+	// relays, a transient QuerySingle miss) then still opens with the user's known locations
+	// instead of empty, which would show "1 copy / add a server" and skip cross-server
+	// durability. Discovery still runs (and can update them); this only fills an empty start.
+	if len(s.Servers) == 0 || len(s.Relays) == 0 {
+		srv, rel := m.knownForLocked(s.Pubkey)
+		if len(s.Servers) == 0 && len(srv) > 0 {
+			s.Servers = srv
+			if p != nil {
+				p.Servers = append([]string(nil), srv...)
+			}
+		}
+		if len(s.Relays) == 0 && len(rel) > 0 {
+			s.Relays = rel
+			if p != nil {
+				p.Relays = append([]string(nil), rel...)
+			}
+		}
+	}
 	m.evictOldestForLocked(s.Pubkey, maxSessionsPerPubkey-1) // make room for the new one
 	m.sessions[s.Token] = &entry{sess: s, persisted: p, created: time.Now()}
 	m.mu.Unlock()
+}
+
+// knownForLocked returns the most recently-created live session's non-empty servers/relays
+// for pubkey, so a new session of the same key can inherit them. Caller holds m.mu.
+func (m *Manager) knownForLocked(pubkey string) (servers, relays []string) {
+	var best *entry
+	for _, e := range m.sessions {
+		if e.sess == nil || e.sess.Pubkey != pubkey {
+			continue
+		}
+		if len(e.sess.Servers) == 0 && len(e.sess.Relays) == 0 {
+			continue
+		}
+		if best == nil || e.created.After(best.created) {
+			best = e
+		}
+	}
+	if best != nil {
+		servers = append([]string(nil), best.sess.Servers...)
+		relays = append([]string(nil), best.sess.Relays...)
+	}
+	return servers, relays
 }
 
 // evictOldestForLocked trims the sessions for pubkey down to at most keep, dropping
@@ -257,9 +307,22 @@ func (m *Manager) discoverAsync(token, pubkey string) {
 	m.mu.Unlock()
 	go func() {
 		defer close(done)
-		// Detached context: the request that triggered sign-in may be long gone;
-		// the discoverer bounds its own time.
-		servers, relays := m.discover(context.Background(), pubkey)
+		// Detached context: the request that triggered sign-in may be long gone; the
+		// discoverer bounds its own time. Retry while the Blossom server list comes back
+		// empty: it's resolved via a first-to-answer QuerySingle that a slow/unreachable
+		// relay can transiently miss, and an empty result is exactly what left a session with
+		// no servers ("1 copy / add a server") on a flaky sign-in. A user who genuinely has no
+		// kind:10063 just retries a bounded number of times in the background, harmless.
+		var servers, relays []string
+		for attempt := 0; attempt < discoverAttempts; attempt++ {
+			if attempt > 0 {
+				time.Sleep(discoverRetryDelay)
+			}
+			servers, relays = m.discover(context.Background(), pubkey)
+			if len(servers) > 0 {
+				break
+			}
+		}
 		changed := false
 		m.mu.Lock()
 		if e := m.sessions[token]; e != nil && e.sess.Pubkey == pubkey {

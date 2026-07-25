@@ -30,7 +30,16 @@ All notable changes to hanami are documented here. The format is based on
   requires signing via the NIP-07 bridge. If that sign hit a momentary bridge gap (a reload
   or hard-refresh restarting the poll loop), the write was dropped, so the durable copy kept
   the old value and a later background refresh reverted to it. The background write now
-  retries through a transient signer gap, so the change actually persists.
+  retries through a transient signer gap, so the change actually persists. (The write also now
+  logs when it ultimately can't persist, instead of failing silently.)
+- **A flaky sign-in no longer shows "1 copy, add a server" or a generic avatar.** Your Blossom
+  servers (kind:10063), relays (kind:10002), and profile (kind:0) are resolved over relays via
+  a first-to-answer lookup that a slow or unreachable relay can transiently miss, which left a
+  new session with no servers (durability then counted only the built-in store) and no profile
+  picture. Three fixes: a new session inherits the servers/relays already known for the same
+  key instead of starting empty; background discovery retries when the server list comes back
+  empty; and a resolved profile is persisted (and a transient empty kind:0 fetch no longer
+  blanks an already-resolved avatar), so the header survives a restart or a discovery outage.
 
 ## [0.12.2] - 2026-07-25
 
