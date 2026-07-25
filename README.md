@@ -170,6 +170,10 @@ redundancy_target = 3
 # max_blob_size = 100000000          # per-upload byte cap (default 100 MB)
 # max_concurrent_uploads = 8         # cap on in-flight ingestions (peak memory ≈ this × max_blob_size)
 # restrict_servers_to_public = false # true = reject member server URLs on loopback/LAN/CGNAT (public instances)
+# request_timeout_sec = 1800         # whole-request read+write deadline; 0/unset = 30 min, negative = off (rely on your reverse proxy)
+# bootstrap_relays = ["wss://relay.primal.net", "wss://purplepag.es", "wss://nos.lol"]  # relays used only to find a user's NIP-65 relay list; set to ones your host can reach
+# icon_path = "/etc/hanami/icon.png"      # override the built-in instance icon (sign-in card + NIP-11)
+# banner_path = "/etc/hanami/banner.jpg"  # override the built-in instance banner
 
 # Federation peers (private backup tier; also addable live in Settings → Peers):
 # peer_quota = 10000000000            # global cap (bytes, 10 GB here) on what a peer may back up here; 0 = unlimited
@@ -209,6 +213,20 @@ redundancy_target = 3
   without a manual repair). `0`/unset uses a sensible default; a negative value
   disables it. This is only the seed default: the owner can change the interval,
   or turn it off, live in Settings > Storage (persisted, no restart).
+- **`bootstrap_relays`**: the relays used only to find a signed-in user's NIP-65
+  relay list (kind:10002); once found, reads go to the user's own relays, and a
+  user's discovered servers/relays persist across restarts. Set this to relays
+  your host can actually reach that hold your list, so discovery doesn't depend on
+  hardcoded relays that may be dead or unreachable from where hanami runs. Unset
+  uses a built-in default.
+- **`icon_path`** / **`banner_path`**: point these at your own image files to
+  replace the built-in hanami icon and banner (shown on the sign-in card and
+  advertised in the NIP-11 relay info at `/icon` and `/banner`). Unset uses the
+  built-ins. The content-type is sniffed from the file, not the extension.
+- **`request_timeout_sec`**: a finite whole-request read+write deadline so no
+  reverse proxy is strictly required to bound a slow client. `0`/unset is 30
+  minutes (generous for a large upload/download on a slow link); a negative value
+  disables it to rely on your reverse proxy.
 - For a public instance set `allowed_hosts` and `trusted_proxies` and put it
   behind a TLS-terminating reverse proxy, see
   [deploy/PUBLIC-DEPLOYMENT.md](deploy/PUBLIC-DEPLOYMENT.md). Otherwise bind to

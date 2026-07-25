@@ -23,7 +23,8 @@ config format, event kinds (30630/30078), and data-dir layout are unchanged.
   - The sign-in page explains how to get a Nostr signer (Signet, Amber, Alby, nos2x),
     surfaces NIP-07 errors instead of a silently-vanishing spinner, and bounds the bunker
     connect to ~25s so a wrong relay shows a message instead of hanging. It also shows the
-    instance banner as a header strip (proxied through hanami so it stays CSP-clean).
+    instance banner as a header strip, served from the instance's own origin so it stays
+    CSP-clean.
   - A single-server instance no longer reports its one copy as green "All synced": the seal
     line, durability modal, and settings now say "1 copy, add a server" and nudge a second
     location, rather than reassuring an operator who has zero redundancy.
@@ -33,6 +34,11 @@ config format, event kinds (30630/30078), and data-dir layout are unchanged.
   - Setup docs make `owner_npub` the one required field (the README no longer builds an
     instance with no admin), the Docker plaintext-HTTP warning is documented as expected,
     and the config placeholder fails loudly if left unedited.
+- **Instance branding is operator-configurable and self-hosted.** The icon and banner ship
+  embedded (no external image host), are served from the instance's own origin at `/icon`
+  and `/banner`, and the NIP-11 relay info advertises those instead of a shared URL, so each
+  deployment brands itself. Point `icon_path` / `banner_path` at your own image files to
+  replace the built-ins; the content-type is sniffed from the file, not the extension.
 
 ### Fixed
 - **Your own server is no longer treated as a second, remote copy.** When your instance's
@@ -51,6 +57,16 @@ config format, event kinds (30630/30078), and data-dir layout are unchanged.
   point discovery at relays you can reach that hold your list, no code change or relay
   swapping. Together with the persisted server/relay list, discovery survives a relay
   outage instead of blanking.
+- **A "single copy" warning no longer fires when you actually have redundancy.** The
+  "add a server" nudge now keys on how many distinct locations you can reach (built-in store
+  + remote servers + synced peers), not on a redundancy target you deliberately lowered, so
+  a multi-server instance set to keep one copy is no longer told it has only one place. The
+  Settings storage count now includes synced backup peers too, matching the durability panel.
+- **Concurrent sign-in/discovery can no longer corrupt the session file.** Persisting the
+  discovered server/relay list turned session saves into a background, per-session operation,
+  so a restart (or several sign-ins at once) could write the file simultaneously and leave it
+  unparseable, logging everyone out on the next start. Saves are now serialized and each
+  writes a unique temp file before the atomic rename, and an unchanged list skips the write.
 
 ### Security
 - **A co-owner can no longer shift another owner's file metadata.** On a multi-tenant

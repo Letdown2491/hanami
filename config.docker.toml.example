@@ -45,3 +45,20 @@ redundancy_target = 3
 # (180); a negative value disables it (repair on demand only). Needs a live
 # signing session (e.g. a persistent bunker) to repair while you're away.
 # scrub_interval_min = 180
+
+# Relays used only to find a signed-in user's NIP-65 relay list (kind:10002);
+# once found, reads go to the user's own relays. Set these to relays THIS
+# container can actually reach that hold your list, so discovery doesn't depend on
+# hardcoded relays that may be unreachable from your host. Unset uses a default.
+# bootstrap_relays = ["wss://relay.primal.net", "wss://purplepag.es", "wss://nos.lol"]
+
+# Finite whole-request read+write deadline in seconds. 0 or unset is 30 minutes
+# (generous for a large upload/download on a slow link); negative disables it to
+# rely on your reverse proxy's connection bound.
+# request_timeout_sec = 1800
+
+# Branding: replace the built-in icon/banner (sign-in card + NIP-11) with your own
+# images. Mount them into the container and point these at the in-container paths.
+# The content-type is sniffed from the file, not the extension.
+# icon_path = "/etc/hanami/icon.png"
+# banner_path = "/etc/hanami/banner.jpg"
