@@ -125,6 +125,7 @@ func (d *Dashboard) scopedHealth(ctx context.Context, sess *session.Session, r *
 	folderList, priv, lib := d.cachedView(ctx, sess)
 	lib = d.withUnindexed(ctx, sess, lib) // loose blobs are protected too
 	sum.Target = d.effectiveTarget(sess)
+	sum.Locations = d.locationCount(sess)
 	nameBySha := d.nameMap(ctx, sess, folderList)
 	typeBySha := d.typeMap(ctx, sess)
 	privateShas := make(map[string]bool, len(priv.Entries))
@@ -278,7 +279,7 @@ func sniffType(data []byte) string {
 func (d *Dashboard) libraryHealth(ctx context.Context, sess *session.Session) durabilitySummary {
 	_, priv, lib := d.cachedView(ctx, sess)
 	lib = d.withUnindexed(ctx, sess, lib) // loose blobs count toward durability too
-	sum := durabilitySummary{Target: d.effectiveTarget(sess)}
+	sum := durabilitySummary{Target: d.effectiveTarget(sess), Locations: d.locationCount(sess)}
 	live := make(map[string]bool, len(lib.Items))
 	for i := range lib.Items {
 		it := &lib.Items[i]

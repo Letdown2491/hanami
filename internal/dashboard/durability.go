@@ -126,11 +126,12 @@ func healthState(copies, target int) string {
 
 // durabilitySummary tallies the current view's files by health, for the header.
 type durabilitySummary struct {
-	Target   int
-	Healthy  int
-	AtRisk   int
-	Critical int
-	Missing  int
+	Target    int
+	Locations int // achievable distinct locations (built-in + remote servers + synced peers); SingleLocation tests this, NOT the clamped Target
+	Healthy   int
+	AtRisk    int
+	Critical  int
+	Missing   int
 }
 
 // AtRiskTotal is everything below the target (the repairable set).
@@ -143,8 +144,9 @@ func (s durabilitySummary) Total() int { return s.Healthy + s.AtRisk + s.Critica
 func (s durabilitySummary) AllSafe() bool { return s.AtRisk+s.Critical+s.Missing == 0 }
 
 // SingleLocation reports that the built-in store is the only place files can live: no
-// remote Blossom servers and no synced backup peers, so the achievable target is 1. Every
-// file then trivially "meets" the target, but one copy is not redundancy (a single disk
-// failure loses everything), so the UI must not paint this as safely synced. It is the
-// signal to nudge the operator to add a second location rather than reassure them.
-func (s durabilitySummary) SingleLocation() bool { return s.Target <= 1 }
+// remote Blossom servers and no synced backup peers. Every file then trivially "meets" the
+// target, but one copy is not redundancy (a single disk failure loses everything), so the
+// UI must not paint this as safely synced. Keyed on the achievable Locations, NOT the
+// clamped Target: a user with servers who deliberately sets target=1 has real redundancy
+// and must not be told they have only one copy.
+func (s durabilitySummary) SingleLocation() bool { return s.Locations <= 1 }

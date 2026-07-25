@@ -1362,7 +1362,7 @@ func (d *Dashboard) syncedPeerCopies() int {
 // session's configured servers (not the hydrated listing), so it's stable regardless of
 // which servers happened to answer this render.
 func (d *Dashboard) effectiveTarget(sess *session.Session) int {
-	dest := 1 + len(d.remoteServers(sess.Servers)) + d.syncedPeerCopies()
+	dest := d.locationCount(sess)
 	t := d.redundancyTarget()
 	if t > dest {
 		t = dest
@@ -1371,6 +1371,16 @@ func (d *Dashboard) effectiveTarget(sess *session.Session) int {
 		t = 1
 	}
 	return t
+}
+
+// locationCount is how many distinct places a file can live for this member: the built-in
+// store (+1), their declared remote Blossom servers, and synced backup peers. It is the
+// SINGLE source of truth for "how many locations do I have": effectiveTarget clamps to it,
+// the Settings storage card shows it, and durabilitySummary.SingleLocation tests it. Keeping
+// these three off one function stops them drifting (they used to disagree about peers and
+// about configured-vs-achievable, which produced false "you have only one copy" claims).
+func (d *Dashboard) locationCount(sess *session.Session) int {
+	return 1 + len(d.remoteServers(sess.Servers)) + d.syncedPeerCopies()
 }
 
 // classifyPub decides whether a public library item belongs in the current view
@@ -1892,7 +1902,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	// them all); the private loop gets it via copyCount.
 	target := d.effectiveTarget(sess)
 	peerCopies := d.syncedPeerCopies()
-	viewSummary := durabilitySummary{Target: target}
+	viewSummary := durabilitySummary{Target: target, Locations: d.locationCount(sess)}
 	atRoot := server == "" && path == "" && query == "" && kind == ""
 	// A private file's ciphertext is content-addressed like any blob, so it can
 	// surface in the public listing (notably once stored in the built-in server,

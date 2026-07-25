@@ -289,3 +289,15 @@ func TestServerHoldsSlashInsensitive(t *testing.T) {
 		t.Error("serverHolds should not match a different server")
 	}
 }
+
+// SingleLocation must key on the ACHIEVABLE location count, not the clamped Target: a user
+// with several servers who deliberately sets redundancy target=1 has real redundancy and
+// must not be told they have only one copy.
+func TestSingleLocationUsesAchievableNotTarget(t *testing.T) {
+	if (durabilitySummary{Target: 1, Locations: 3}).SingleLocation() {
+		t.Error("target=1 with 3 locations must not read as single-location")
+	}
+	if !(durabilitySummary{Target: 1, Locations: 1}).SingleLocation() {
+		t.Error("one location must read as single-location")
+	}
+}

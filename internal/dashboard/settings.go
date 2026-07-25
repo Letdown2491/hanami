@@ -313,10 +313,10 @@ func (d *Dashboard) ServeSettings(w http.ResponseWriter, r *http.Request) {
 	// Durability counts are loaded lazily (see /settings/durability-mini): computing them
 	// needs the whole-library hydrate, which on a slow bunker would otherwise block the
 	// entire settings page from painting.
-	locations := len(d.remoteServers(sess.Servers))
-	if d.cfg.IsMember(sess.Pubkey) {
-		locations++ // the built-in store counts as a location
-	}
+	// The same "how many locations" the durability engine clamps to (built-in + remote
+	// servers + synced peers), so the Settings count and the "effective target" note agree
+	// with the durability panel instead of omitting peers.
+	locations := d.locationCount(sess)
 	theme := themeAttr(r)
 	themeChoice := theme
 	if themeChoice == "" {
