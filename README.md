@@ -120,9 +120,9 @@ Open <http://127.0.0.1:8787> and sign in with your NIP-07 browser extension or a
 npubs to `members` to let others in.
 
 **New to Nostr?** You need a key and a signer that holds it. Create one with a browser
-extension ([Alby](https://getalby.com), nos2x) or a bunker app
-([nsec.app](https://nsec.app) in a browser, Amber on Android), copy your `npub1…` into
-`owner_npub`, and sign in with that same signer. hanami never sees your secret key.
+extension ([Alby](https://getalby.com), nos2x) or a bunker signer
+([Signet](https://github.com/letdown2491/signet), Amber on Android), copy your `npub1…`
+into `owner_npub`, and sign in with that same signer. hanami never sees your secret key.
 
 ## Docker
 

@@ -20,7 +20,7 @@ config format, event kinds (30630/30078), and data-dir layout are unchanged.
 
 ### Changed
 - **First-run onboarding**, from a review of the fresh self-hosting-operator journey:
-  - The sign-in page explains how to get a Nostr signer (nsec.app, Amber, Alby, nos2x),
+  - The sign-in page explains how to get a Nostr signer (Signet, Amber, Alby, nos2x),
     surfaces NIP-07 errors instead of a silently-vanishing spinner, and bounds the bunker
     connect to ~25s so a wrong relay shows a message instead of hanging.
   - A single-server instance no longer reports its one copy as green "All synced": the seal
