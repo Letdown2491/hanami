@@ -57,10 +57,7 @@ func New(cfg *config.Config, store *blobstore.Store) (*khatru.Relay, *blossom.Bl
 			// upload unlimited new bytes past their quota. 0 quota = unlimited. Members
 			// use their per-member quota; an authorized peer (not a member) uses the
 			// per-peer / global peer-backup cap.
-			quota := cfg.MemberQuota(auth.PubKey)
-			if !cfg.IsMember(auth.PubKey) {
-				quota = cfg.PeerQuotaFor(auth.PubKey)
-			}
+			quota := cfg.QuotaFor(auth.PubKey)
 			if store.OverQuota(auth.PubKey, "", int64(size), quota) {
 				return true, "storage quota exceeded", 413
 			}

@@ -312,15 +312,11 @@ func (s *Store) OverQuota(pubkey, sha string, addBytes, quota int64) bool {
 	if quota <= 0 {
 		return false
 	}
-	var owned int
-	if err := s.db.QueryRow(`SELECT 1 FROM blob_owners WHERE sha=? AND pubkey=?`, sha, pubkey).Scan(&owned); err == nil {
-		return false // already an owner
+	if s.IsOwner(sha, pubkey) {
+		return false // already an owner: re-storing adds nothing
 	}
-	var used int64
-	if err := s.db.QueryRow(`
-		SELECT coalesce(sum(b.size),0)
-		FROM blob_owners o JOIN blobs b ON b.sha=o.sha
-		WHERE o.pubkey=?`, pubkey).Scan(&used); err != nil {
+	used, err := s.UsedBytes(pubkey)
+	if err != nil {
 		return true // fail closed: if we can't confirm usage, don't grant more
 	}
 	return used+addBytes > quota

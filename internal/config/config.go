@@ -403,3 +403,13 @@ func (c *Config) MemberQuota(pubkey string) int64 {
 	}
 	return c.members.Quota(pubkey)
 }
+
+// QuotaFor resolves the byte quota for a principal (0 = unlimited): a member's own quota,
+// or an authorized peer's backup quota. The single home for the member-vs-peer rule, so the
+// wire /upload path and the dashboard upload funnels can't drift apart on it.
+func (c *Config) QuotaFor(pubkey string) int64 {
+	if c.IsMember(pubkey) {
+		return c.MemberQuota(pubkey)
+	}
+	return c.PeerQuotaFor(pubkey)
+}

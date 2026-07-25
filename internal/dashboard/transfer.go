@@ -224,17 +224,6 @@ var errNotStored = errors.New("server accepted the copy but the blob isn't retri
 // past their quota. Its message is user-facing (surfaced via okNote).
 var errQuotaExceeded = errors.New("storage quota exceeded")
 
-// quotaFor resolves the byte quota for a principal: a member's own quota, or an
-// authorized peer's backup quota (0 = unlimited). /mirror funnels a peer's node key
-// through the same store paths, and MemberQuota returns 0 for a non-member, so a peer
-// must be charged its PeerQuotaFor instead of bypassing quota entirely.
-func (d *Dashboard) quotaFor(pubkey string) int64 {
-	if d.cfg.IsMember(pubkey) {
-		return d.cfg.MemberQuota(pubkey)
-	}
-	return d.cfg.PeerQuotaFor(pubkey)
-}
-
 // reserveQuota atomically checks pubkey's quota against committed usage PLUS the bytes
 // other in-flight uploads have already reserved, and, if there's room, reserves addBytes
 // and returns a release to call once the write commits or fails. Holding quotaMu across
@@ -244,7 +233,7 @@ func (d *Dashboard) quotaFor(pubkey string) int64 {
 // release is idempotent.
 func (d *Dashboard) reserveQuota(pubkey, sha string, addBytes int64) (bool, func()) {
 	noop := func() {}
-	quota := d.quotaFor(pubkey)
+	quota := d.cfg.QuotaFor(pubkey)
 	if quota <= 0 { // unlimited
 		return true, noop
 	}
@@ -255,10 +244,10 @@ func (d *Dashboard) reserveQuota(pubkey, sha string, addBytes int64) (bool, func
 	}
 	used, err := d.store.UsedBytes(pubkey)
 	if err != nil {
-		return false, nil // fail closed: can't confirm usage, don't grant more
+		return false, noop // fail closed: can't confirm usage, don't grant more
 	}
 	if used+d.reservedBytes[pubkey]+addBytes > quota {
-		return false, nil
+		return false, noop
 	}
 	d.reservedBytes[pubkey] += addBytes
 	var once sync.Once
