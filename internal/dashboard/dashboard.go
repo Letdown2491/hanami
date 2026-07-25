@@ -202,6 +202,8 @@ type Dashboard struct {
 	repairSeen map[string]bool      // shas queued for repair-on-read (dedup); size-capped, see repairOnRead
 	repairSem  chan struct{}        // bounds concurrent repair-on-read HEAD-probe storms (a burst of first-views)
 
+	drivePubSem chan struct{} // bounds concurrent background drive-node relay publishes (a bulk move/import fans out one per node)
+
 	profileMu sync.Mutex
 	profiles  map[string]profEntry // pubkey -> cached kind:0 profile (header chip)
 	profFetch map[string]bool      // single-flight guard for profile fetches
@@ -285,6 +287,7 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		appdataGen:           map[string]uint64{},
 		repairSeen:           map[string]bool{},
 		repairSem:            make(chan struct{}, repairConcurrency),
+		drivePubSem:          make(chan struct{}, drivePublishConcurrency),
 		scrubByPK:            map[string]*scrubRun{},
 		migrateBy:            map[string]migrateStatus{},
 		profiles:             map[string]profEntry{},

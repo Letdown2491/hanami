@@ -8,6 +8,16 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [0.12.2] - 2026-07-25
 
+### Changed
+- **Drive changes apply instantly; relay publishing moved to the background.** Moving,
+  adopting, renaming, deleting, or foldering a file (anything that updates the encrypted
+  drive index) now returns the moment the change is written to the local durable store, then
+  publishes to your relays in the background, instead of blocking on a relay round-trip per
+  file. A bulk move of many files that could take ~45s is now near-instant. The change is
+  still durable when it is made (the local vault is the system of record and reseeds relays),
+  and a momentarily unreachable relay no longer stalls or fails the operation, it just
+  catches up.
+
 ### Fixed
 - **The desktop wallpaper no longer intermittently disappears.** It was painted with
   `background-attachment: fixed`, which some browsers drop after a scroll or compositing

@@ -166,6 +166,32 @@ func TestRestoreLatchOnlyOnDefinitive(t *testing.T) {
 	}
 }
 
+// A drive-node publish captures the event in the vault SYNCHRONOUSLY and returns without
+// waiting on relays, so a move / adopt / rename isn't blocked (or failed) by a slow or
+// unreachable relay: the local change is durable the moment publishVaultedAsync returns, and
+// the relay push happens in the background (here the pool is nil, so it just no-ops). This is
+// what keeps a bulk move from paying a relay round-trip per node.
+func TestPublishVaultedAsyncVaultsSyncSkipsRelayWait(t *testing.T) {
+	sessions := session.NewManager(func(context.Context, string) ([]string, []string) { return nil, nil })
+	d, _ := testDash(t, sessions) // pool is nil => relays unreachable
+	sk := nostr.GeneratePrivateKey()
+	pk, _ := nostr.GetPublicKey(sk)
+	sgn, _ := signer.NewLocal(sk)
+	sess := &session.Session{Pubkey: pk, Signer: sgn, Relays: []string{"wss://r"}}
+
+	ev := nostr.Event{Kind: drive.NodeKind, CreatedAt: 100, Tags: nostr.Tags{{"d", "node1"}}, Content: "ciphertext"}
+	if err := d.publishVaultedAsync(context.Background(), sess, ev); err != nil {
+		t.Fatalf("an unreachable relay must not fail the mutation: %v", err)
+	}
+	got, err := d.vault.Get(pk, drive.NodeKind, "node1")
+	if err != nil || got == nil {
+		t.Fatalf("event should be vaulted synchronously, got %+v (err %v)", got, err)
+	}
+	if got.Sig == "" || got.PubKey != pk {
+		t.Errorf("vaulted event should be signed and author-stamped: sig=%q pk=%q", got.Sig, got.PubKey)
+	}
+}
+
 // monotonicStamp keeps a node's created_at strictly increasing, so a same-second
 // create+delete can't tie (which would let a re-fetched content event resurrect the
 // tombstone).

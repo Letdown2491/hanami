@@ -415,36 +415,15 @@ func (d *Dashboard) putNode(ctx context.Context, sess *session.Session, id strin
 			ev.CreatedAt = monotonicStamp(ev.CreatedAt, prev.CreatedAt)
 		}
 	}
-	if err := d.publishRetry(ctx, sess, ev); err != nil {
+	// Sign + capture in the vault synchronously (so a bad signer surfaces here and the
+	// change is durable locally at once), then push to relays in the background: the move /
+	// adopt / rename returns as soon as the node is vaulted + overlaid, not after a relay
+	// round-trip. The vault reseed carries it to relays regardless.
+	if err := d.publishVaultedAsync(ctx, sess, ev); err != nil {
 		return err
 	}
 	d.stashPending(sess.Pubkey, id, n, ev.CreatedAt)
 	return nil
-}
-
-// publishRetry publishes with a few backoff retries, so a transient signer/relay
-// failure (notably a browser (NIP-07) signer timing out mid-bulk-import) doesn't
-// abort the whole operation. Each attempt re-signs a fresh event; safe for the
-// replaceable 30630 nodes and NIP-09 deletes. Aborts immediately if the context is
-// cancelled.
-func (d *Dashboard) publishRetry(ctx context.Context, sess *session.Session, ev nostr.Event) error {
-	var err error
-	for attempt := 0; attempt < 3; attempt++ {
-		if attempt > 0 {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(time.Duration(attempt) * time.Second):
-			}
-		}
-		if err = d.publish(ctx, sess, ev); err == nil {
-			return nil
-		}
-		if ctx.Err() != nil {
-			return err
-		}
-	}
-	return err
 }
 
 // monotonicStamp returns a created_at strictly greater than a node's previous version:
