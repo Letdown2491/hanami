@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"sync"
 	"time"
@@ -241,7 +242,10 @@ func (c *appdataCache[T]) writeSynced(w http.ResponseWriter, r *http.Request, tr
 				return // logged out mid-fetch: don't persist the write or publish it
 			}
 			if _, ok := c.update(sess.Pubkey, transform); !ok {
-				return // cold fetch didn't warm the cache; a later write/read retries
+				// Cold fetch couldn't warm the cache (the vault/relay read or its NIP-44
+				// decrypt failed), so the transform has no authoritative base to fold onto.
+				log.Printf("appdata: %s write skipped: cold cache could not be warmed (fetch/decrypt failed); write not persisted", c.ns)
+				return
 			}
 		}
 		// Publish the LATEST cumulative value (so overlapping writes converge to the same
@@ -252,11 +256,15 @@ func (c *appdataCache[T]) writeSynced(w http.ResponseWriter, r *http.Request, tr
 		// one, and a later hydrate reverts to it (the "wallpaper switched back" bug). The
 		// event is replaceable, so republishing the latest value each attempt is idempotent.
 		enc, _ := c.d.appdataCrypto(ctx, sess)
+		var lastErr error
+		var stage string // which op failed on the last attempt: "encrypt" | "publish" | "timeout"
+	retry:
 		for attempt := 0; attempt < appdataPublishAttempts; attempt++ {
 			if attempt > 0 {
 				select {
 				case <-ctx.Done():
-					return
+					lastErr, stage = ctx.Err(), "timeout"
+					break retry
 				case <-time.After(time.Duration(attempt) * time.Second):
 				}
 			}
@@ -269,11 +277,20 @@ func (c *appdataCache[T]) writeSynced(w http.ResponseWriter, r *http.Request, tr
 			}
 			ev, err := appdata.Event(c.ns, enc, c.toPayload(n))
 			if err != nil {
-				continue // encrypt (signer) blipped; retry
+				lastErr, stage = err, "encrypt" // NIP-44 encrypt (signer) failed; retry
+				continue
 			}
-			if err := c.d.publish(ctx, sess, ev); err == nil {
-				return // durably vaulted + on relays
+			if err := c.d.publish(ctx, sess, ev); err != nil {
+				lastErr, stage = err, "publish" // sign + relay; retry
+				continue
 			}
+			return // durably vaulted + on relays
+		}
+		// The write never reached the durable vault. Log it (previously silent, which is what
+		// made the "wallpaper reverts" bug hard to trace): the value shows in the cookie/cache
+		// now but a later hydrate will revert to the last persisted copy.
+		if lastErr != nil {
+			log.Printf("appdata: %s write did not persist after %d attempts (%s stage): %v", c.ns, appdataPublishAttempts, stage, lastErr)
 		}
 	}()
 }
