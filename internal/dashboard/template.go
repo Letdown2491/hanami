@@ -54,12 +54,12 @@ footer{margin-top:2.5rem;color:var(--muted);font-family:var(--mono);font-size:.7
 .login-card{width:100%;max-width:380px;display:flex;flex-direction:column;gap:1.05rem;
   padding:2.1rem 1.9rem;background:var(--panel);border:1px solid var(--line);border-radius:16px;
   overflow:hidden;box-shadow:0 24px 60px -28px rgba(0,0,0,.45)}
-.login-banner{height:118px;margin:-2.1rem -1.9rem 0;
-  background:var(--line) url(/banner) center/cover no-repeat}
+.login-banner{height:120px;margin:-2.1rem -1.9rem 0;
+  background:linear-gradient(to bottom,transparent 58%,var(--panel)),var(--line) url(/banner) center/cover no-repeat}
 .login-head{margin-bottom:.15rem}
 .login-mark{font-family:var(--serif);font-weight:600;font-size:2.1rem;letter-spacing:-.01em}
 .login-mark .seal{color:var(--accent);font-size:.42em;vertical-align:.5em;margin-left:.12em}
-.login-sub{color:var(--muted);font-family:var(--mono);font-size:.8rem;margin-top:.15rem}
+.login-sub{color:var(--muted);font-family:var(--sans);font-size:.85rem;margin-top:.25rem;line-height:1.45}
 .nip07btn{width:100%;font:inherit;font-weight:600;font-size:.95rem;padding:.72rem 1rem;border:1px solid var(--accent);
   border-radius:9px;background:var(--accent);color:#fff;cursor:pointer;transition:filter .12s,opacity .12s}
 .nip07btn:hover{filter:brightness(1.07)}
