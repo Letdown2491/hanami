@@ -81,6 +81,10 @@ func main() {
 	if cfg.RestrictServersToPublic {
 		discovery.SetRelayScreen(func(u string) bool { return netguard.ScreenURL(u, false) == nil })
 	}
+	// Bootstrap relays for NIP-65 discovery: an operator points these at relays their
+	// host can actually reach that hold their relay list, so discovery doesn't depend on
+	// the hardcoded defaults being alive/reachable from this box. Empty keeps the default.
+	discovery.SetBootstrapRelays(cfg.BootstrapRelays)
 
 	store, err := blobstore.Open(cfg.DataDir)
 	if err != nil {

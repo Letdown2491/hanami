@@ -25,11 +25,23 @@ const (
 )
 
 // BootstrapRelays are used only to discover the user's own NIP-65 relay list;
-// once found, all further reads go to the user's chosen relays.
+// once found, all further reads go to the user's chosen relays. The default is a
+// small well-known set; an operator overrides it (config bootstrap_relays) with
+// relays their host can actually reach that hold their relay list, so discovery
+// isn't hostage to a hardcoded relay dying or being unreachable from the host.
 var BootstrapRelays = []string{
 	"wss://relay.primal.net",
 	"wss://purplepag.es",
 	"wss://nos.lol",
+}
+
+// SetBootstrapRelays overrides the default bootstrap relay set with the operator's
+// configured list (deduped). An empty list keeps the built-in default. Set once at
+// startup, before any discovery runs.
+func SetBootstrapRelays(relays []string) {
+	if len(relays) > 0 {
+		BootstrapRelays = dedupe(relays)
+	}
 }
 
 // relayScreen, when set, filters user-declared (kind:10002) relay URLs before the

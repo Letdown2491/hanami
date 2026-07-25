@@ -89,6 +89,14 @@ redundancy_target = 3
 # ADDITIONAL hostnames beyond your service_url host.
 # allowed_hosts = ["hanami.example.com"]
 
+# Bootstrap relays: used ONLY to find a signed-in user's NIP-65 relay list (kind 10002);
+# once that's found, reads go to the user's own relays. Leave unset for a built-in default.
+# Set this to relays THIS host can actually reach that hold your relay list, so discovery
+# doesn't depend on hardcoded relays that may be dead or unreachable from your server (e.g.
+# a network path to some relay provider goes down). Your own relays are reused after the
+# first successful discovery.
+# bootstrap_relays = ["wss://relay.primal.net", "wss://purplepag.es", "wss://nos.lol"]
+
 # IPs/CIDRs whose X-Forwarded-Proto is trusted (so the Secure cookie flag is set
 # correctly behind TLS-terminating Caddy). Loopback is trusted automatically.
 # trusted_proxies = ["127.0.0.1", "::1"]

@@ -44,6 +44,12 @@ config format, event kinds (30630/30078), and data-dir layout are unchanged.
   empty discovery result (a slow or unreachable relay) never overwrites a good list. Before,
   a relay hiccup at startup could wipe your servers until the next successful discovery,
   which hid them from the sidebar and settings and made durability look broken.
+- **Bootstrap relays are configurable** (`bootstrap_relays`). The relays hanami uses to
+  discover your NIP-65 relay list are no longer a fixed hardcoded set: if the defaults are
+  dead or unreachable from your host (say a network path to a relay provider goes down),
+  point discovery at relays you can reach that hold your list, no code change or relay
+  swapping. Together with the persisted server/relay list, discovery survives a relay
+  outage instead of blanking.
 
 ### Security
 - **A co-owner can no longer shift another owner's file metadata.** On a multi-tenant
