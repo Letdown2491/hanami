@@ -177,7 +177,7 @@ type Dashboard struct {
 	icon              imageAsset              // this instance's icon bytes (operator override or built-in), served from /icon
 	banner            imageAsset              // this instance's banner bytes (operator override or built-in), served from /banner
 	reseedMu          sync.Mutex              // guards reseededAt
-	reseededAt        map[string]time.Time    // "pubkey|kind:dtag" -> last relay reseed, throttles perpetual re-broadcast of a lost event
+	reseededAt        map[string]time.Time    // "pubkey|kind:dtag" -> next time a relay reseed of this event is ELIGIBLE (short retry window on failure, full cooldown once a relay accepted)
 	driveKeyGen       sync.Mutex              // serializes drive-key create-on-first-use so two writers can't mint divergent keys
 
 	hydrateMu       sync.Mutex                        // guards hydrateInflight
@@ -202,7 +202,9 @@ type Dashboard struct {
 	repairSeen map[string]bool      // shas queued for repair-on-read (dedup); size-capped, see repairOnRead
 	repairSem  chan struct{}        // bounds concurrent repair-on-read HEAD-probe storms (a burst of first-views)
 
-	drivePubSem chan struct{} // bounds concurrent background drive-node relay publishes (a bulk move/import fans out one per node)
+	drivePubMu    sync.Mutex           // guards drivePubQueue
+	drivePubQueue map[string]drivePush // key -> latest signed version of a node awaiting relay push (coalesced; see publish.go)
+	drivePubOrder chan string          // FIFO of queued keys, drained by drivePublishConcurrency workers; bounds distinct pending nodes
 
 	profileMu sync.Mutex
 	profiles  map[string]profEntry // pubkey -> cached kind:0 profile (header chip)
@@ -287,7 +289,8 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		appdataGen:           map[string]uint64{},
 		repairSeen:           map[string]bool{},
 		repairSem:            make(chan struct{}, repairConcurrency),
-		drivePubSem:          make(chan struct{}, drivePublishConcurrency),
+		drivePubQueue:        map[string]drivePush{},
+		drivePubOrder:        make(chan string, drivePubDepth),
 		scrubByPK:            map[string]*scrubRun{},
 		migrateBy:            map[string]migrateStatus{},
 		profiles:             map[string]profEntry{},
@@ -300,6 +303,10 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 		shareGrants:          map[string]shareGrant{},
 	}
 	d.hydrate = d.poolHydrate
+	// Background workers draining the coalescing drive-publish queue (see publish.go).
+	for i := 0; i < drivePublishConcurrency; i++ {
+		go d.drivePubWorker()
+	}
 	d.redTarget.Store(int64(cfg.RedundancyTarget))
 	d.scrubMin.Store(int64(cfg.ScrubIntervalMin))
 	d.shareOn.Store(true)   // sharing on by default; a persisted override can disable it

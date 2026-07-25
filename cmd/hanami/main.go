@@ -112,7 +112,12 @@ func main() {
 		defer cancel()
 		res := discovery.ResolveServers(ctx, pool, pubkey)
 		return res.Servers, res.Relays
-	}).WithPersistence(session.NewFileStore(filepath.Join(cfg.DataDir, "session.json")))
+	}).WithPersistence(session.NewFileStore(filepath.Join(cfg.DataDir, "session.json"))).
+		// Membership is re-verified whenever a PERSISTED session is (re)installed (restart
+		// restore, pending bunker retry), so removing a member also voids their on-disk
+		// session, not just their live one. Reads current config state, so runtime
+		// removals count.
+		WithMemberCheck(cfg.IsMember)
 
 	relay, _ := server.New(cfg, store)
 	dash := dashboard.New(cfg, store, sessions, pool)

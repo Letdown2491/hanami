@@ -177,3 +177,29 @@ func TestListServerCursorIgnoredCap(t *testing.T) {
 		t.Errorf("loop should stop after the first repeated page, made %d calls", calls)
 	}
 }
+
+// A server that once demanded auth is REMEMBERED: the next ListServer call sends the token
+// upfront (one request), instead of paying a wasted unauthed round-trip every refresh.
+func TestListServerRemembersAuthRequired(t *testing.T) {
+	unauthed := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			unauthed++
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(makeDescriptors(1))
+	}))
+	defer srv.Close()
+
+	sgn, _ := signer.NewLocal(nostr.GeneratePrivateKey())
+	if _, err := ListServer(context.Background(), srv.URL, "pk", sgn); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ListServer(context.Background(), srv.URL, "pk", sgn); err != nil {
+		t.Fatal(err)
+	}
+	if unauthed != 1 {
+		t.Fatalf("only the FIRST call should probe unauthed; got %d unauthed requests", unauthed)
+	}
+}

@@ -9,7 +9,45 @@ All notable changes to hanami are documented here. The format is based on
 ## [0.12.4] - 2026-07-25
 
 Full audits of both remote-signer flows (NIP-07 browser bridge, NIP-46 bunker), closing
-every drop window found. No data or event-kind changes.
+every drop window found, plus a four-lens review (performance / security / DRY /
+philosophy) of everything shipped since 0.12.0, with its confirmed findings fixed. No data
+or event-kind changes.
+
+### Security
+- **Removing a member now also voids their on-disk session.** Membership is re-verified
+  whenever a persisted session is (re)installed (restart restore, and the new pending
+  bunker-restore retry), and removal evicts pending restores too, so a member removed while
+  their bunker was reconnecting can no longer be silently reinstalled by a later successful
+  retry.
+- **A stuck bunker session's stored credential now expires.** A bunker entry that keeps
+  failing to reconnect is retried across restarts for 7 days, then dropped, so an abandoned
+  bunker doesn't leave its key-equivalent client secret on disk indefinitely. The data-dir
+  file inventory (session.json, profiles.json) is now documented in the threat model.
+
+### Fixed
+- **Relay reseeding retries promptly during an outage.** The per-event reseed cooldown was
+  charged before publishing, unverified, so during a relay outage each failed reseed
+  silently deferred the next real attempt by 10 minutes. The full cooldown is now charged
+  only once a relay accepts; failures retry on a short window, so a recovering relay is
+  repopulated promptly.
+- **Stale signing jobs are no longer replayed to the next browser.** A queued sign whose
+  waiter had already timed out could be handed to the next page's signer loop, burning
+  extension work (possibly an approval prompt) on a result nobody was waiting for. Jobs now
+  carry their deadline and expired ones are skipped.
+- **Concurrent settings changes can no longer corrupt a prefs file.** The remaining
+  fixed-temp-name persistence paths (durability prefs, instance prefs, peers, profiles) now
+  share the same unique-temp atomic writer the session file already used.
+
+### Changed
+- **Background drive publishing is now a bounded, coalescing queue.** Instead of one
+  background goroutine per mutation, pushes drain through a fixed worker pool, and a node
+  edited again while a previous version still waits is replaced in place (drive nodes are
+  replaceable events, only the newest version matters). A large import against a hanging
+  relay stays flat on memory and converges to the newest state; overflow falls back to the
+  durable-store reseed.
+- **Auth-requiring Blossom servers are remembered.** After a server first answers `/list`
+  with 401, later refreshes send the cached token upfront instead of paying a wasted
+  unauthed request every time.
 
 ### Fixed
 - **NIP-07: the signer no longer looks disconnected mid-session.** UI readiness (the

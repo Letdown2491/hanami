@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"hanami/internal/netguard"
@@ -46,6 +47,28 @@ const (
 // BUD-11 token and retry (auth-on-401) instead of failing. It is never surfaced past
 // ListServer, which either retries successfully or returns the underlying error.
 var errListAuthRequired = errors.New("list requires authorization")
+
+// listAuthNeeded remembers which servers demanded authorization for /list, so later calls
+// send the (cached) token upfront instead of paying a wasted unauthed round-trip on every
+// refresh. Deliberately never unlearned: worst case a server that stops requiring auth
+// keeps receiving a valid token, which is harmless. Process-lifetime, tiny (one bool per
+// distinct server base URL).
+var (
+	listAuthNeededMu sync.Mutex
+	listAuthNeeded   = map[string]bool{}
+)
+
+func rememberListAuth(base string) {
+	listAuthNeededMu.Lock()
+	listAuthNeeded[base] = true
+	listAuthNeededMu.Unlock()
+}
+
+func listAuthRemembered(base string) bool {
+	listAuthNeededMu.Lock()
+	defer listAuthNeededMu.Unlock()
+	return listAuthNeeded[base]
+}
 
 // guardedClient routes every outbound call to a user-supplied server URL through
 // the shared SSRF guard: it blocks link-local/cloud-metadata (the high-value
@@ -136,9 +159,20 @@ func ListServer(ctx context.Context, server, pubkey string, s signer.Signer, cli
 	// makes NO signer call. Only if a server actually demands authorization (401/403) do we
 	// sign a BUD-11 token, once, below. Signing on demand instead of upfront is what stops a
 	// burst of durability /list calls from hammering the NIP-07 browser bridge (or prompting
-	// a NIP-55 signer on mobile) for servers that never needed a token.
+	// a NIP-55 signer on mobile) for servers that never needed a token. A server that 401'd
+	// once is REMEMBERED (listAuthNeeded), so later calls send the (cached) token upfront
+	// instead of paying a guaranteed-wasted unauthed round-trip on every refresh.
 	authHeader := ""
 	triedAuth := false
+	if s != nil && listAuthRemembered(base) {
+		actx, cancel := context.WithTimeout(ctx, listTimeout)
+		auth, aerr := ListAuthHeader(actx, s, base) // cached per (signer, server); re-signs only near expiry
+		cancel()
+		if aerr != nil {
+			return nil, aerr
+		}
+		authHeader, triedAuth = auth, true
+	}
 
 	var all []BlobDescriptor
 	seen := map[string]bool{}
@@ -150,10 +184,15 @@ func ListServer(ctx context.Context, server, pubkey string, s signer.Signer, cli
 			// signer+server) and retry the first page authed.
 			if page == 0 && !triedAuth && s != nil && errors.Is(err, errListAuthRequired) {
 				triedAuth = true
+				rememberListAuth(base) // send the token upfront next time
 				actx, cancel := context.WithTimeout(ctx, listTimeout)
 				auth, aerr := ListAuthHeader(actx, s, base)
 				cancel()
 				if aerr != nil {
+					// Surfaced as the signer error (not the server's 401): the actionable
+					// problem is that we couldn't sign the token. NOTE: the GET auth-on-401
+					// path (FetchBlob) deliberately differs, returning the original HTTP
+					// error there, because for a fetch the server's answer is the story.
 					return nil, aerr
 				}
 				authHeader = auth

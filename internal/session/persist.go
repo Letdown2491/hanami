@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
+	"hanami/internal/atomicfile"
 )
 
 // Persisted is the on-disk sign-in state, written so a restart keeps the user
@@ -27,6 +29,12 @@ type Persisted struct {
 	// Token is the session cookie value, persisted so a restart (or bunker
 	// auto-reconnect) keeps the operator's existing browser cookie valid.
 	Token string `json:"token,omitempty"`
+	// FailedSince (unix seconds) is set when a bunker session's restore first fails
+	// transiently, and cleared on a successful (re)connect. It bounds how long a
+	// never-reconnecting bunker entry, which carries the key-equivalent client secret
+	// above, is kept and retried before being dropped (see pendingMaxAge): an outage is
+	// survived, an abandoned bunker doesn't leave a live credential on disk forever.
+	FailedSince int64 `json:"failed_since,omitempty"`
 	// Servers and Relays are the last successfully-discovered Blossom server list
 	// (kind:10063) and relay list (kind:10002). Persisted so a restart restores them
 	// immediately, before re-discovery runs, so a transient relay failure at startup
@@ -58,26 +66,11 @@ func (f *FileStore) SaveAll(ps []Persisted) error {
 	if err != nil {
 		return err
 	}
+	// The mutex serializes writers so saves land in call order; atomicfile's unique temp
+	// additionally guarantees no interleaving even if serialization is ever bypassed.
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	tmp, err := os.CreateTemp(dir, ".session-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName) // harmless no-op after a successful rename; cleans up on error
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, f.path)
+	return atomicfile.WriteFile(f.path, data)
 }
 
 // LoadAll reads the persisted sessions, or (nil, nil) if none exist. It accepts

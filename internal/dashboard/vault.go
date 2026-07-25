@@ -14,10 +14,15 @@ import (
 	"hanami/internal/session"
 )
 
-// reseedCooldown throttles re-broadcasting one event to relays, so a node genuinely
-// lost from every relay (relays that keep rejecting it) doesn't get republished on
-// every cold load forever.
-const reseedCooldown = 10 * time.Minute
+// reseedCooldown throttles re-broadcasting one event to relays AFTER a relay accepted it,
+// so a healthy steady state doesn't republish on every cold load. reseedRetry is the much
+// shorter window charged when NO relay accepted (an outage): the next render may try again
+// soon, so a recovering relay is repopulated promptly instead of waiting out the full
+// cooldown per failed attempt.
+const (
+	reseedCooldown = 10 * time.Minute
+	reseedRetry    = 30 * time.Second
+)
 
 // fetchAppDataVaulted returns app-data namespaces vault-first: the durable local copy is
 // authoritative for the paint (instant, offline-capable, and signer-free), and the relays
@@ -280,15 +285,24 @@ func (d *Dashboard) reseedRelays(sess *session.Session, evs []nostr.Event) {
 		return
 	}
 	now := time.Now()
-	var due []nostr.Event
+	type item struct {
+		key string
+		ev  nostr.Event
+	}
+	var due []item
 	d.reseedMu.Lock()
 	for _, ev := range evs {
 		k := sess.Pubkey + "|" + strconv.Itoa(ev.Kind) + ":" + ev.Tags.GetD()
-		if last, ok := d.reseededAt[k]; ok && now.Sub(last) < reseedCooldown {
+		if next, ok := d.reseededAt[k]; ok && now.Before(next) {
 			continue
 		}
-		d.reseededAt[k] = now
-		due = append(due, ev)
+		// Charge only the SHORT retry window now; the full cooldown is charged below,
+		// on an ACCEPTED publish. Charging the full cooldown up front, unverified, meant
+		// that during a relay outage each failed reseed silently deferred the next real
+		// attempt by the whole cooldown, hollowing out the durability mechanism the async
+		// drive publish leans on.
+		d.reseededAt[k] = now.Add(reseedRetry)
+		due = append(due, item{key: k, ev: ev})
 	}
 	d.reseedMu.Unlock()
 	if len(due) == 0 {
@@ -297,9 +311,17 @@ func (d *Dashboard) reseedRelays(sess *session.Session, evs []nostr.Event) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		for _, ev := range due {
-			for res := range d.pool.PublishMany(ctx, sess.Relays, ev) {
-				_ = res // best-effort; a relay that rejects (older/duplicate) is fine
+		for _, it := range due {
+			accepted := false
+			for res := range d.pool.PublishMany(ctx, sess.Relays, it.ev) {
+				if res.Error == nil {
+					accepted = true // a relay took (or already had a newer copy of) the event
+				}
+			}
+			if accepted {
+				d.reseedMu.Lock()
+				d.reseededAt[it.key] = time.Now().Add(reseedCooldown)
+				d.reseedMu.Unlock()
 			}
 		}
 	}()

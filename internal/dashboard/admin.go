@@ -41,12 +41,9 @@ func (d *Dashboard) MembersRemove(w http.ResponseWriter, r *http.Request) {
 		_, _ = d.store.ReleaseAllFor(r.Context(), pk)
 		d.invalidateCache()
 	}
-	// Evict the removed member's live session(s) so access ends immediately.
-	for _, s := range d.sessions.Sessions() {
-		if s.Pubkey == pk {
-			d.sessions.Disconnect(s.Token)
-		}
-	}
+	// Evict the removed member's live session(s) AND any pending bunker restore, so access
+	// ends immediately and a background restore retry can't reinstall it afterwards.
+	d.sessions.EvictPubkey(pk)
 	http.Redirect(w, r, "/settings?p=members", http.StatusSeeOther)
 }
 

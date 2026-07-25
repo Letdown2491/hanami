@@ -51,6 +51,22 @@ for identity.
   with raw HTML disabled under its own strict CSP and a sandboxed iframe.
 - **At-rest hardening**: the data directory is created 0700 and secrets 0600.
 
+### What the data directory holds
+
+Beyond blobs and the SQLite stores, three sidecar files matter to this model:
+
+- `session.json` (0600): persisted sign-ins. A bunker entry's `client_secret_hex` is a
+  **key-equivalent bearer credential** (it can resume signing without re-approval): treat
+  the file as key material, never back it up to untrusted storage. A bunker session whose
+  restore keeps failing (its bunker unreachable) is retried across restarts but dropped
+  after 7 days, so an abandoned bunker does not leave a live credential behind forever.
+- `profiles.json` (0600): a cache of resolved kind:0 profiles (name/picture/NIP-05), so
+  avatars survive restarts and relay outages. The contents are public Nostr data, but the
+  file records *which* pubkeys this instance has resolved — members and share recipients —
+  which is relationship metadata; it lives inside the same trust boundary as the share
+  database, which already records recipients.
+- `durability.json` / instance prefs: operator runtime settings; no secrets.
+
 ## Known limitations
 
 These are real and, where inherent, will not be "fixed" so much as understood.

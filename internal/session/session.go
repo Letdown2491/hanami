@@ -87,6 +87,7 @@ type Manager struct {
 	discover      Discoverer
 	persist       *FileStore                    // optional
 	browserSigner func(pubkey string) SignerAny // builds a NIP-07 browser-bridge signer (optional)
+	memberOK      func(pubkey string) bool      // membership predicate consulted before a persisted session is (re)installed; nil = allow (tests)
 }
 
 // SignerAny is the signer.Signer shape, declared structurally so the session
@@ -118,6 +119,41 @@ func NewManager(discover Discoverer) *Manager {
 func (m *Manager) WithPersistence(fs *FileStore) *Manager {
 	m.persist = fs
 	return m
+}
+
+// WithMemberCheck installs the membership predicate consulted before a PERSISTED session is
+// (re)installed: a restart, or a pending bunker restore's background retry, must not
+// resurrect access for a pubkey removed from the whitelist while its session sat on disk.
+// (Live-session sign-ins are membership-checked by their handlers; this closes the
+// restore-time gap. The predicate reads current config state, so runtime removals count.)
+func (m *Manager) WithMemberCheck(f func(pubkey string) bool) *Manager {
+	m.memberOK = f
+	return m
+}
+
+func (m *Manager) allowed(pubkey string) bool {
+	return m.memberOK == nil || m.memberOK(pubkey)
+}
+
+// EvictPubkey ends every live session AND pending bunker restore for pubkey (used when a
+// member is removed, so a restore retry can't reinstall access afterwards), then persists.
+func (m *Manager) EvictPubkey(pubkey string) {
+	m.mu.Lock()
+	for tok, e := range m.sessions {
+		if e.sess != nil && e.sess.Pubkey == pubkey {
+			if e.sess.cancel != nil {
+				e.sess.cancel()
+			}
+			delete(m.sessions, tok)
+		}
+	}
+	for tok, p := range m.pending {
+		if p.Pubkey == pubkey {
+			delete(m.pending, tok)
+		}
+	}
+	m.mu.Unlock()
+	m.saveAll()
 }
 
 // snapshot copies a session so callers read Servers/Relays/PassKey safely while
@@ -484,8 +520,8 @@ func (m *Manager) Restore(ctx context.Context, pool *nostr.SimplePool) error {
 		pp := p
 		switch p.Kind {
 		case "nip07": // authenticated identity (client-side signer)
-			if !nostr.IsValidPublicKey(p.Pubkey) {
-				continue
+			if !nostr.IsValidPublicKey(p.Pubkey) || !m.allowed(p.Pubkey) {
+				continue // invalid, or removed from the whitelist while persisted: drop
 			}
 			m.install(&Session{Pubkey: p.Pubkey, Signer: m.newBrowserSigner(p.Pubkey), Token: p.Token, Servers: pp.Servers, Relays: pp.Relays}, &pp)
 			m.discoverAsync(p.Token, p.Pubkey)
@@ -497,8 +533,17 @@ func (m *Manager) Restore(ctx context.Context, pool *nostr.SimplePool) error {
 			// Bunker restores run CONCURRENTLY (one slow/silent bunker must not delay the
 			// other sessions' restore) and a TRANSIENT failure keeps the persisted entry
 			// (as pending) and retries in the background, so a bunker or relay that is
-			// momentarily down at startup can't permanently sign the user out. Only a
-			// permanently-broken entry (malformed URL / non-pubkey host) is pruned.
+			// momentarily down at startup can't permanently sign the user out. Pruned only
+			// when permanently broken (malformed URL / non-pubkey host), no longer a
+			// member, or unreachable past pendingMaxAge (the entry carries a key-equivalent
+			// client secret, so an abandoned bunker must not keep one on disk forever).
+			if !m.allowed(pp.Pubkey) {
+				continue
+			}
+			if pp.FailedSince > 0 && time.Since(time.Unix(pp.FailedSince, 0)) > pendingMaxAge {
+				log.Printf("session: dropping bunker session for %s…: unreachable since %s", short(pp.Pubkey), time.Unix(pp.FailedSince, 0).Format("2006-01-02"))
+				continue
+			}
 			m.mu.Lock()
 			m.pending[pp.Token] = pp
 			m.mu.Unlock()
@@ -515,6 +560,7 @@ func (m *Manager) Restore(ctx context.Context, pool *nostr.SimplePool) error {
 						errMu.Unlock()
 						return
 					}
+					m.markPendingFailed(pp.Token) // start (or continue) the age-cap clock
 					log.Printf("session: bunker restore for %s… failed (%v); keeping the session and retrying in the background", short(pp.Pubkey), err)
 					go m.retryBunkerRestore(pp, pool)
 				}
@@ -537,6 +583,14 @@ func (m *Manager) restoreBunker(ctx context.Context, pp Persisted, pool *nostr.S
 		cancel()
 		return err
 	}
+	// Re-verify membership with the CURRENT whitelist right before install: the owner may
+	// have removed this member while the restore (or its background retry) was connecting,
+	// and a successful handshake must not mint access for a removed member.
+	if !m.allowed(bs.PublicKey()) {
+		cancel()
+		m.dropPending(pp.Token)
+		return nil
+	}
 	m.mu.Lock()
 	if _, still := m.pending[pp.Token]; !still {
 		// Disconnected (or already restored) while we were connecting: don't resurrect.
@@ -546,10 +600,27 @@ func (m *Manager) restoreBunker(ctx context.Context, pp Persisted, pool *nostr.S
 	}
 	delete(m.pending, pp.Token)
 	m.mu.Unlock()
+	pp.FailedSince = 0 // reconnected: reset the age-cap clock
 	m.install(&Session{Pubkey: bs.PublicKey(), Signer: bs, Token: pp.Token, cancel: cancel, Servers: pp.Servers, Relays: pp.Relays}, &pp)
 	m.discoverAsync(pp.Token, bs.PublicKey())
 	m.saveAll()
 	return nil
+}
+
+// pendingMaxAge bounds how long a transiently-failing bunker session is kept and retried
+// across restarts before being dropped: long enough to ride out a real outage, short enough
+// that an abandoned bunker doesn't leave its key-equivalent client secret on disk forever.
+const pendingMaxAge = 7 * 24 * time.Hour
+
+// markPendingFailed stamps the age-cap clock on a pending entry's FIRST failure (later
+// failures keep the original timestamp, so the cap measures total unreachable time).
+func (m *Manager) markPendingFailed(token string) {
+	m.mu.Lock()
+	if p, ok := m.pending[token]; ok && p.FailedSince == 0 {
+		p.FailedSince = time.Now().Unix()
+		m.pending[token] = p
+	}
+	m.mu.Unlock()
 }
 
 // bunkerRestoreRetryDelays is the background retry schedule after a transient restore

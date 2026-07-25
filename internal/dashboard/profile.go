@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"hanami/internal/atomicfile"
 	"hanami/internal/discovery"
 	"hanami/internal/session"
 )
@@ -62,18 +63,27 @@ func (d *Dashboard) fetchProfile(pk string, relays []string) {
 // kind:0 relay miss) blank one we already resolved: the last-good name/picture is kept, so
 // the header avatar doesn't drop to the generic identicon on a flaky fetch. A newly-resolved
 // non-empty profile is also persisted so it survives a restart or a later empty discovery.
+// The disk write happens OUTSIDE profileMu (every render and avatar request contends on that
+// lock, and a disk stall must not block them) and only when the profile actually changed
+// (a picture-less member refetches every profileRetry; rewriting an identical file each time
+// would be pure churn).
 func (d *Dashboard) storeProfile(pk string, prof discovery.Profile) {
 	d.profileMu.Lock()
-	defer d.profileMu.Unlock()
 	delete(d.profFetch, pk)
 	prev := d.profiles[pk]
 	if prof.Picture == "" && prof.Name == "" && prev.ok && (prev.prof.Picture != "" || prev.prof.Name != "") {
 		d.profiles[pk] = profEntry{prof: prev.prof, at: time.Now(), ok: true} // keep last-good
+		d.profileMu.Unlock()
 		return
 	}
 	d.profiles[pk] = profEntry{prof: prof, at: time.Now(), ok: true}
-	if prof.Picture != "" || prof.Name != "" {
-		d.persistProfilesLocked()
+	var snap map[string]persistedProfile
+	if (prof.Picture != "" || prof.Name != "") && prof != prev.prof {
+		snap = d.profileSnapshotLocked()
+	}
+	d.profileMu.Unlock()
+	if snap != nil {
+		d.persistProfiles(snap)
 	}
 }
 
@@ -111,11 +121,11 @@ func (d *Dashboard) loadProfiles() {
 	d.profileMu.Unlock()
 }
 
-// persistProfilesLocked writes the resolved, non-empty profiles to disk. Caller holds
-// profileMu. Atomic write so a crash can't truncate the file.
-func (d *Dashboard) persistProfilesLocked() {
+// profileSnapshotLocked copies the resolved, non-empty profiles for persistence. Caller
+// holds profileMu; the actual marshal + disk write happen after unlock (persistProfiles).
+func (d *Dashboard) profileSnapshotLocked() map[string]persistedProfile {
 	if d.cfg.DataDir == "" {
-		return
+		return nil
 	}
 	m := make(map[string]persistedProfile, len(d.profiles))
 	for pk, e := range d.profiles {
@@ -124,14 +134,17 @@ func (d *Dashboard) persistProfilesLocked() {
 		}
 		m[pk] = persistedProfile{Name: e.prof.Name, Picture: e.prof.Picture, NIP05: e.prof.NIP05}
 	}
+	return m
+}
+
+// persistProfiles writes a snapshot to disk, atomically and concurrency-safely (unique
+// temp per write; concurrent persists race only over which complete copy wins).
+func (d *Dashboard) persistProfiles(m map[string]persistedProfile) {
 	b, err := json.Marshal(m)
 	if err != nil {
 		return
 	}
-	tmp := d.profilesPath() + ".tmp"
-	if os.WriteFile(tmp, b, 0o600) == nil {
-		_ = os.Rename(tmp, d.profilesPath())
-	}
+	_ = atomicfile.WriteFile(d.profilesPath(), b)
 }
 
 // profileForPubkey is profileFor for an arbitrary pubkey we have no session for

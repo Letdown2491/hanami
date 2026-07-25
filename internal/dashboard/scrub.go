@@ -20,10 +20,10 @@ const (
 	// blob's first view may probe every server), so a burst of distinct-file views
 	// can't spawn an unbounded probe storm the way the capped scrub can't.
 	repairConcurrency = 8
-	// drivePublishConcurrency bounds simultaneous BACKGROUND drive-node relay publishes.
-	// Drive mutations vault synchronously then push to relays off the request (see
-	// publishVaultedAsync); a bulk move or import fans out one push per node, so cap how
-	// many hit the relays at once while the request returns instantly regardless.
+	// drivePublishConcurrency is how many workers drain the coalescing drive-publish
+	// queue (see publish.go): drive mutations vault synchronously then queue the relay
+	// push, so at most this many pushes hit the relays at once while requests return
+	// instantly regardless.
 	drivePublishConcurrency = 8
 	// repairSeenCap bounds the repair-on-read dedup map so it can't grow without limit
 	// over a long-lived process (one entry per (member,sha) ever viewed). At the cap it

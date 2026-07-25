@@ -82,7 +82,7 @@ var helpHTML = htmlHead(styleCSS+finderCSS+settingsCSS+helpCSS) + wallpaperStyle
           <div class="scard-h">Good to know</div>
           <div class="hrow"><p>hanami never holds your secret key. Your signer keeps it and approves each action.</p></div>
           <div class="hrow"><p>Your drive, the encrypted index of your files and folders, and your server list live on your Nostr relays, not on any single server, so your library follows your identity between instances.</p></div>
-          <div class="hrow"><p>Your preferences, pinned favorites, and Blossom-server names sync to your account too, so a new device inherits them once you sign in.</p></div>
+          <div class="hrow"><p>Your preferences, pinned favorites, and Blossom-server names sync to your account too, so a new device inherits them once you sign in. Preference changes apply here instantly and sync in the background; if your signer or relays are briefly unreachable the sync retries, and in the rare case it can't complete, a preference can fall back to its last synced value on a later refresh, just set it again.</p></div>
         </div>
 
       {{else if eq .Pane "signin"}}

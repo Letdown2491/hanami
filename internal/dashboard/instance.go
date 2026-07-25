@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+
+	"hanami/internal/atomicfile"
 )
 
 // Instance-level sharing policy that the owner adjusts at runtime and that must
@@ -51,12 +53,9 @@ func (d *Dashboard) persistInstance() {
 	sh := d.shareOn.Load()
 	prefs.SharingEnabled = &sh
 	b, _ := json.Marshal(prefs)
-	p := d.instancePrefsPath()
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return
-	}
-	_ = os.Rename(tmp, p)
+	// Atomic + concurrency-safe (unique temp per write; see atomicfile): two concurrent
+	// settings toggles must not interleave a shared temp file.
+	_ = atomicfile.WriteFile(d.instancePrefsPath(), b)
 }
 
 // sharingOn reports whether share links may be created and served.

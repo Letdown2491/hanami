@@ -47,9 +47,10 @@ type Result struct {
 }
 
 type job struct {
-	req    Request
-	pubkey string // the session this job belongs to; only its browser may serve it
-	done   chan Result
+	req     Request
+	pubkey  string // the session this job belongs to; only its browser may serve it
+	done    chan Result
+	expires time.Time // do()'s deadline: past it the waiter is gone, so the job must not be handed to a browser
 }
 
 // pkQueue is one member's pending jobs plus how many of their browsers are polling.
@@ -57,6 +58,17 @@ type pkQueue struct {
 	incoming chan *job
 	pollers  atomic.Int32
 	lastPoll atomic.Int64 // unix nanos of the most recent poll activity; tells "browser in its poll loop, momentarily busy/between cycles" from "no browser"
+}
+
+// live is THE liveness rule, shared by job admission (available) and UI readiness
+// (Connected) so they can never disagree: a poller is present now, or one was active
+// within pollFreshness (between poll cycles, or busy performing a job).
+func (q *pkQueue) live() bool {
+	if q.pollers.Load() > 0 {
+		return true
+	}
+	last := q.lastPoll.Load()
+	return last > 0 && time.Since(time.Unix(0, last)) < pollFreshness
 }
 
 // Hub routes NIP-07 signing/decrypt jobs to the polling browser that owns the
@@ -101,14 +113,7 @@ func (h *Hub) Polling(pubkey string) bool { return h.queue(pubkey).pollers.Load(
 // to decide a job may queue, exposed so UI readiness checks (the reconnect banner, drive
 // gating) agree with it: the raw Polling() count is legitimately 0 in those windows, so
 // keying UI state on it made random renders treat a healthy signer as disconnected.
-func (h *Hub) Connected(pubkey string) bool {
-	q := h.queue(pubkey)
-	if q.pollers.Load() > 0 {
-		return true
-	}
-	last := q.lastPoll.Load()
-	return last > 0 && time.Since(time.Unix(0, last)) < pollFreshness
-}
+func (h *Hub) Connected(pubkey string) bool { return h.queue(pubkey).live() }
 
 // do enqueues a request for pubkey's browser and blocks for its result (bounded
 // by signTimeout or ctx).
@@ -130,7 +135,11 @@ func (h *Hub) do(ctx context.Context, pubkey string, req Request) (Result, error
 	}
 
 	req.ID = strconv.FormatUint(h.seq.Add(1), 10)
-	j := &job{req: req, pubkey: pubkey, done: make(chan Result, 1)}
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		deadline = time.Now().Add(signTimeout)
+	}
+	j := &job{req: req, pubkey: pubkey, done: make(chan Result, 1), expires: deadline}
 	h.mu.Lock()
 	h.jobs[req.ID] = j
 	h.mu.Unlock()
@@ -161,10 +170,7 @@ func (h *Hub) do(ctx context.Context, pubkey string, req Request) (Result, error
 // the job should queue and wait for it. Otherwise it falls to awaitPoller's short grace
 // (the first-render race) and, failing that, reports not-connected.
 func (h *Hub) available(ctx context.Context, q *pkQueue) bool {
-	if q.pollers.Load() > 0 {
-		return true
-	}
-	if last := q.lastPoll.Load(); last > 0 && time.Since(time.Unix(0, last)) < pollFreshness {
+	if q.live() {
 		return true
 	}
 	return h.awaitPoller(ctx, q)
@@ -210,11 +216,21 @@ func (h *Hub) Next(ctx context.Context, pubkey string) (Request, bool) {
 		q.lastPoll.Store(time.Now().UnixNano())
 		q.pollers.Add(-1)
 	}()
-	select {
-	case j := <-q.incoming:
-		return j.req, true
-	case <-ctx.Done():
-		return Request{}, false
+	for {
+		select {
+		case j := <-q.incoming:
+			// Skip a job whose waiter already timed out (its do() returned): handing it
+			// over would make the next browser burn extension work, possibly an approval
+			// prompt, on a sign whose result Deliver would just discard. This is how
+			// jobs queued while no browser was around (e.g. right after a tab closed
+			// inside the freshness window) drain instead of replaying later.
+			if time.Now().After(j.expires) {
+				continue
+			}
+			return j.req, true
+		case <-ctx.Done():
+			return Request{}, false
+		}
 	}
 }
 

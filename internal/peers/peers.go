@@ -20,6 +20,8 @@ import (
 	"sync"
 
 	"github.com/nbd-wtf/go-nostr/nip19"
+
+	"hanami/internal/atomicfile"
 )
 
 // Peer is one federation peer (another instance). At least one of URL / Npub is
@@ -264,11 +266,7 @@ func (s *Store) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return atomicfile.WriteFile(s.path, b)
 }
 
 // clean normalizes a peer's URL + npub, caches the decoded hex pubkey, and trims

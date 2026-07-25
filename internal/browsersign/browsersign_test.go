@@ -182,3 +182,22 @@ func TestHubPerPubkeyIsolation(t *testing.T) {
 	default:
 	}
 }
+
+// A job whose waiter already timed out is never handed to a browser: the next poll skips
+// it (no wasted extension work / approval prompts for a result nobody is waiting on).
+func TestNextSkipsExpiredJobs(t *testing.T) {
+	hub := NewHub()
+	pk := "pkexpire"
+
+	// A sign whose do() gives up in 50ms leaves its (expired) job in the queue.
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	_ = hub.NewSigner(pk).SignEvent(ctx, &nostr.Event{Kind: 1}) // errors; job may linger
+	cancel()
+	time.Sleep(80 * time.Millisecond) // ensure the deadline has passed
+
+	nctx, ncancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer ncancel()
+	if req, ok := hub.Next(nctx, pk); ok {
+		t.Fatalf("an expired job must not be handed to the browser, got %+v", req)
+	}
+}
