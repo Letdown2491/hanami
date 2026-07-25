@@ -6,6 +6,15 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-07-25
+
+### Fixed
+- **The desktop wallpaper no longer intermittently disappears.** It was painted with
+  `background-attachment: fixed`, which some browsers drop after a scroll or compositing
+  change (a page reload brought it back). It is now painted on a fixed, full-bleed layer
+  behind the window, so it repaints reliably and stays put. No change to how a wallpaper is
+  set or stored.
+
 ## [0.12.1] - 2026-07-25
 
 A follow-up to 0.12.0's branding change. No breaking changes to data or event kinds; the
@@ -868,7 +877,8 @@ desktop window shrunk down.
   official reference vectors, and private-blob / envelope decryption verified
   against WebCrypto golden vectors, so on-wire formats stay byte-compatible.
 
-[Unreleased]: https://github.com/Letdown2491/hanami/compare/v0.12.1...HEAD
+[Unreleased]: https://github.com/Letdown2491/hanami/compare/v0.12.2...HEAD
+[0.12.2]: https://github.com/Letdown2491/hanami/releases/tag/v0.12.2
 [0.12.1]: https://github.com/Letdown2491/hanami/releases/tag/v0.12.1
 [0.12.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.12.0
 [0.11.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.11.0
