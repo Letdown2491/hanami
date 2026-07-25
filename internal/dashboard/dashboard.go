@@ -562,9 +562,16 @@ func (d *Dashboard) signerReady(sess *session.Session) bool {
 // cachedView's signature.
 func (d *Dashboard) publicMeta(ctx context.Context, sess *session.Session) map[string]privatelist.FileMeta {
 	d.cachedView(ctx, sess) // ensure the cache (and its pubMeta) is warm
+	return d.pubMetaCached(sess.Pubkey)
+}
+
+// pubMetaCached returns the cached pubMeta WITHOUT warming the cache, for a caller that has
+// already warmed the view this request (serveLibrary calls cachedView up front), so the
+// per-render node-metadata lookup doesn't pay a second cachedView round-trip + lock.
+func (d *Dashboard) pubMetaCached(pubkey string) map[string]privatelist.FileMeta {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if c, ok := d.cache[sess.Pubkey]; ok {
+	if c, ok := d.cache[pubkey]; ok {
 		return c.pubMeta
 	}
 	return nil
