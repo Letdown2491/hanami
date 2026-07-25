@@ -6,6 +6,12 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-07-25
+
+A follow-up to 0.12.0's branding change. No breaking changes to data or event kinds; the
+only config change is that the short-lived `icon_path` / `banner_path` keys are gone (they
+were new in 0.12.0 and served only the sign-in-card image).
+
 ### Fixed
 - **NIP-11 icon/banner no longer point at your own server.** 0.12.0 advertised the relay
   document's icon/banner as `service_url + /icon|/banner`, which made relay-directory
@@ -862,7 +868,8 @@ desktop window shrunk down.
   official reference vectors, and private-blob / envelope decryption verified
   against WebCrypto golden vectors, so on-wire formats stay byte-compatible.
 
-[Unreleased]: https://github.com/Letdown2491/hanami/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/Letdown2491/hanami/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/Letdown2491/hanami/releases/tag/v0.12.1
 [0.12.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.12.0
 [0.11.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.11.0
 [0.10.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.10.0
