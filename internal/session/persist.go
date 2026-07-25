@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync"
 )
 
 // Persisted is the on-disk sign-in state, written so a restart keeps the user
@@ -38,25 +39,45 @@ type Persisted struct {
 // FileStore persists the session to a JSON file.
 type FileStore struct {
 	path string
+	mu   sync.Mutex // serializes SaveAll: discoverAsync now persists from one goroutine per session, so restore/sign-in bursts write concurrently
 }
 
 // NewFileStore stores the session at path.
 func NewFileStore(path string) *FileStore { return &FileStore{path: path} }
 
-// SaveAll atomically writes the set of persisted sessions as a JSON array.
+// SaveAll atomically writes the set of persisted sessions as a JSON array. Concurrent
+// callers are serialized (mu) and each writes to a UNIQUE temp file before the atomic
+// rename, so two simultaneous saves can't interleave into a shared temp and corrupt the
+// file (which would drop every session on the next startup).
 func (f *FileStore) SaveAll(ps []Persisted) error {
-	if err := os.MkdirAll(filepath.Dir(f.path), 0o700); err != nil {
+	dir := filepath.Dir(f.path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(ps, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp := f.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	tmp, err := os.CreateTemp(dir, ".session-*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, f.path)
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName) // harmless no-op after a successful rename; cleans up on error
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, f.path)
 }
 
 // LoadAll reads the persisted sessions, or (nil, nil) if none exist. It accepts

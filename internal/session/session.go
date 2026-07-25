@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -266,11 +267,14 @@ func (m *Manager) discoverAsync(token, pubkey string) {
 			// unreachable relay), not an intentionally-empty list, so never let it blank a
 			// good one. Only a non-empty discovery updates the session and the persisted
 			// last-good copy. A real "I removed all my servers" edit goes through SetServers.
-			if len(servers) > 0 {
+			// Only a non-empty AND actually-different result mutates + re-persists, so a
+			// discovery that returns the same list (the steady state) doesn't rewrite the
+			// session file on every Resync/restore.
+			if len(servers) > 0 && !slices.Equal(e.sess.Servers, servers) {
 				e.sess.Servers = servers
 				changed = true
 			}
-			if len(relays) > 0 {
+			if len(relays) > 0 && !slices.Equal(e.sess.Relays, relays) {
 				e.sess.Relays = relays
 				changed = true
 			}

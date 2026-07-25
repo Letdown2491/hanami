@@ -2,9 +2,11 @@ package session_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -36,6 +38,33 @@ func TestFileStoreRoundTrip(t *testing.T) {
 	}
 	if ps, _ := fs.LoadAll(); ps != nil {
 		t.Fatal("expected nil after clear")
+	}
+}
+
+// Concurrent SaveAll writes (as when Restore fans out one persisting discovery per
+// session, or several sign-ins race) must not corrupt the file: each write goes to a
+// unique temp before the atomic rename, serialized under the store mutex, so LoadAll after
+// the burst still parses.
+func TestFileStoreConcurrentSaveAll(t *testing.T) {
+	fs := session.NewFileStore(filepath.Join(t.TempDir(), "session.json"))
+	var wg sync.WaitGroup
+	for i := 0; i < 24; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			ps := []session.Persisted{{Kind: "bunker", Pubkey: fmt.Sprintf("pk%02d", i), Servers: []string{"https://s1", "https://s2"}}}
+			if err := fs.SaveAll(ps); err != nil {
+				t.Errorf("SaveAll: %v", err)
+			}
+		}(i)
+	}
+	wg.Wait()
+	got, err := fs.LoadAll()
+	if err != nil {
+		t.Fatalf("LoadAll after concurrent writes: %v (file corrupted)", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("expected one entry (last writer wins), got %d", len(got))
 	}
 }
 
