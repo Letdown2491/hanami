@@ -6,6 +6,35 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.12.4] - 2026-07-25
+
+Full audits of both remote-signer flows (NIP-07 browser bridge, NIP-46 bunker), closing
+every drop window found. No data or event-kind changes.
+
+### Fixed
+- **NIP-07: the signer no longer looks disconnected mid-session.** UI readiness (the
+  reconnect banner, drive gating) keyed on the instantaneous poller count, which is
+  legitimately zero between poll cycles and while the extension performs a job, so random
+  renders flashed the banner or took the degraded path. Readiness now uses the same
+  recent-activity rule the signing hub itself applies.
+- **NIP-07: signing keeps up during navigations and approval prompts.** The page's signing
+  loop now handles jobs concurrently with polling (an extension approval prompt no longer
+  stops the heartbeat), posts results so they survive a page unload (keepalive + one retry),
+  and fails any still-unanswered job fast when the page navigates, so the daemon retries
+  against the next page instead of stalling out its 45s job timeout. The loop also waits
+  briefly for a late-injecting extension, and the Help page now runs it too (sitting on Help
+  used to leave the signer offline).
+- **NIP-46: a silent bunker can no longer hang operations.** Bunker round-trips had no time
+  bound of their own, they blocked until the caller gave up, which for a dashboard mutation
+  meant the ~30-minute request timeout and for session restore meant forever. Every bunker
+  call is now capped (45s, matching the browser bridge) and the restore handshake at 30s.
+- **NIP-46: a bunker outage at startup no longer signs you out.** A failed bunker restore
+  used to be pruned from disk, so a momentary relay or bunker hiccup while hanami started
+  meant a full re-approval. The session is now kept, retried in the background (15s to 4m
+  backoff), and preserved across restarts until it reconnects; only a permanently-broken
+  entry (malformed URL) is pruned. Restores also run concurrently, so one slow bunker no
+  longer delays other sessions.
+
 ## [0.12.3] - 2026-07-25
 
 ### Fixed
@@ -922,7 +951,8 @@ desktop window shrunk down.
   official reference vectors, and private-blob / envelope decryption verified
   against WebCrypto golden vectors, so on-wire formats stay byte-compatible.
 
-[Unreleased]: https://github.com/Letdown2491/hanami/compare/v0.12.3...HEAD
+[Unreleased]: https://github.com/Letdown2491/hanami/compare/v0.12.4...HEAD
+[0.12.4]: https://github.com/Letdown2491/hanami/releases/tag/v0.12.4
 [0.12.3]: https://github.com/Letdown2491/hanami/releases/tag/v0.12.3
 [0.12.2]: https://github.com/Letdown2491/hanami/releases/tag/v0.12.2
 [0.12.1]: https://github.com/Letdown2491/hanami/releases/tag/v0.12.1
