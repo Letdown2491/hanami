@@ -6,6 +6,23 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.12.3] - 2026-07-25
+
+### Fixed
+- **"Browser signer not connected" no longer fires during normal use.** The NIP-07 signing
+  bridge is a single browser poll loop, so concurrent or rapid sign requests (notably a burst
+  of cross-server `/list` authorizations for the durability view) raced the one poller and
+  fast-failed whenever it was momentarily busy signing another job or between poll cycles.
+  Signs now queue for the returning poller when the browser has polled recently, instead of
+  failing, so they succeed (serially) rather than erroring. The graceful fallback for a
+  genuinely absent browser (a closed tab, or the first render before the loop starts) is
+  unchanged.
+- **Listing external servers rarely needs the signer now.** hanami signed a BUD-11 `/list`
+  token upfront for every declared Blossom server on every durability pass. It now tries
+  `/list` unauthed first (most servers serve it publicly) and signs only when a server
+  actually returns 401/403, so the common case makes no signing request at all, far fewer
+  round-trips to the browser signer (and, ahead of the mobile app, far fewer signer prompts).
+
 ## [0.12.2] - 2026-07-25
 
 ### Changed
@@ -887,7 +904,8 @@ desktop window shrunk down.
   official reference vectors, and private-blob / envelope decryption verified
   against WebCrypto golden vectors, so on-wire formats stay byte-compatible.
 
-[Unreleased]: https://github.com/Letdown2491/hanami/compare/v0.12.2...HEAD
+[Unreleased]: https://github.com/Letdown2491/hanami/compare/v0.12.3...HEAD
+[0.12.3]: https://github.com/Letdown2491/hanami/releases/tag/v0.12.3
 [0.12.2]: https://github.com/Letdown2491/hanami/releases/tag/v0.12.2
 [0.12.1]: https://github.com/Letdown2491/hanami/releases/tag/v0.12.1
 [0.12.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.12.0
