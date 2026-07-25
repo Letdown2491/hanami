@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -40,6 +41,11 @@ const (
 	// (far beyond any real library) but finite.
 	maxListTotal = 500_000
 )
+
+// errListAuthRequired marks a /list page that returned 401/403, so ListServer can sign a
+// BUD-11 token and retry (auth-on-401) instead of failing. It is never surfaced past
+// ListServer, which either retries successfully or returns the underlying error.
+var errListAuthRequired = errors.New("list requires authorization")
 
 // guardedClient routes every outbound call to a user-supplied server URL through
 // the shared SSRF guard: it blocks link-local/cloud-metadata (the high-value
@@ -126,16 +132,13 @@ func reason(res *http.Response) string {
 // accelerator.
 func ListServer(ctx context.Context, server, pubkey string, s signer.Signer, client ...*http.Client) ([]BlobDescriptor, error) {
 	base := trimBase(server)
+	// Try unauthed first: most Blossom servers serve /list publicly, so the common case
+	// makes NO signer call. Only if a server actually demands authorization (401/403) do we
+	// sign a BUD-11 token, once, below. Signing on demand instead of upfront is what stops a
+	// burst of durability /list calls from hammering the NIP-07 browser bridge (or prompting
+	// a NIP-55 signer on mobile) for servers that never needed a token.
 	authHeader := ""
-	if s != nil {
-		actx, cancel := context.WithTimeout(ctx, listTimeout)
-		auth, err := ListAuthHeader(actx, s, base) // cached per (signer, server); re-signs only near expiry
-		cancel()
-		if err != nil {
-			return nil, err
-		}
-		authHeader = auth
-	}
+	triedAuth := false
 
 	var all []BlobDescriptor
 	seen := map[string]bool{}
@@ -143,6 +146,20 @@ func ListServer(ctx context.Context, server, pubkey string, s signer.Signer, cli
 	for page := 0; page < maxListPages; page++ {
 		batch, err := listPage(ctx, base, pubkey, cursor, authHeader, client...)
 		if err != nil {
+			// The server requires authorization to list: sign a token ONCE (cached per
+			// signer+server) and retry the first page authed.
+			if page == 0 && !triedAuth && s != nil && errors.Is(err, errListAuthRequired) {
+				triedAuth = true
+				actx, cancel := context.WithTimeout(ctx, listTimeout)
+				auth, aerr := ListAuthHeader(actx, s, base)
+				cancel()
+				if aerr != nil {
+					return nil, aerr
+				}
+				authHeader = auth
+				page-- // redo page 0, now with the token
+				continue
+			}
 			if page == 0 {
 				return nil, err // the first page failing is a real error
 			}
@@ -196,6 +213,11 @@ func listPage(ctx context.Context, base, pubkey, cursor, authHeader string, clie
 		return nil, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+		// Distinguishable so ListServer can sign a BUD-11 token and retry (auth-on-401),
+		// rather than treating a server that just wants authorization as a hard failure.
+		return nil, fmt.Errorf("%w: HTTP %d · %s", errListAuthRequired, res.StatusCode, reason(res))
+	}
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("HTTP %d · %s", res.StatusCode, reason(res))
 	}

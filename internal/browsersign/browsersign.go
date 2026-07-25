@@ -22,6 +22,13 @@ import (
 // giving up (e.g. the tab was closed).
 const signTimeout = 45 * time.Second
 
+// pollFreshness is how recently the browser must have polled for a MOMENTARY gap
+// with no active poller (between poll cycles, or while it's busy performing another
+// job) to still count as connected: the sign job is then queued for the returning
+// poller instead of fast-failing. It must exceed the caller's long-poll wait
+// (signPollWait, 25s in the dashboard) so a live-but-idle browser never looks gone.
+const pollFreshness = 30 * time.Second
+
 // Request is a job handed to the browser.
 type Request struct {
 	ID    string       `json:"id"`
@@ -49,6 +56,7 @@ type job struct {
 type pkQueue struct {
 	incoming chan *job
 	pollers  atomic.Int32
+	lastPoll atomic.Int64 // unix nanos of the most recent poll activity; tells "browser in its poll loop, momentarily busy/between cycles" from "no browser"
 }
 
 // Hub routes NIP-07 signing/decrypt jobs to the polling browser that owns the
@@ -95,11 +103,15 @@ func (h *Hub) do(ctx context.Context, pubkey string, req Request) (Result, error
 	defer cancel()
 	q := h.queue(pubkey)
 
-	// If pubkey's browser isn't polling, don't hang: wait a short grace (covering
-	// the gap between poll cycles) then fail fast. This is what stops a page render
-	// that needs a signature from deadlocking against the browser still loading
-	// that same page.
-	if !h.awaitPoller(ctx, q) {
+	// Only fast-fail when the browser really isn't there. A poller present now, or one
+	// that polled within pollFreshness (it's in its loop but momentarily between cycles
+	// or busy signing another job), counts as connected: the job is queued below and waits
+	// for the returning poller, so concurrent/rapid signs (e.g. a burst of external /list
+	// auths) no longer race the single poll loop and fail. Only a browser that hasn't
+	// polled recently (tab closed, or the first-render race before the loop starts) falls
+	// to the short grace and then ErrNoBrowser, so a render that needs a signature still
+	// degrades gracefully instead of deadlocking.
+	if !h.available(ctx, q) {
 		return Result{}, ErrNoBrowser
 	}
 
@@ -128,6 +140,20 @@ func (h *Hub) do(ctx context.Context, pubkey string, req Request) (Result, error
 	case <-ctx.Done():
 		return Result{}, errors.New("browser signer timed out")
 	}
+}
+
+// available reports whether pubkey's browser can take a job: a poller is present now,
+// or one polled within pollFreshness (in its loop, momentarily busy/between cycles) so
+// the job should queue and wait for it. Otherwise it falls to awaitPoller's short grace
+// (the first-render race) and, failing that, reports not-connected.
+func (h *Hub) available(ctx context.Context, q *pkQueue) bool {
+	if q.pollers.Load() > 0 {
+		return true
+	}
+	if last := q.lastPoll.Load(); last > 0 && time.Since(time.Unix(0, last)) < pollFreshness {
+		return true
+	}
+	return h.awaitPoller(ctx, q)
 }
 
 // awaitPoller returns true as soon as a browser is polling q, or false after a
@@ -159,7 +185,13 @@ func (h *Hub) awaitPoller(ctx context.Context, q *pkQueue) bool {
 func (h *Hub) Next(ctx context.Context, pubkey string) (Request, bool) {
 	q := h.queue(pubkey)
 	q.pollers.Add(1)
-	defer q.pollers.Add(-1)
+	q.lastPoll.Store(time.Now().UnixNano())
+	defer func() {
+		// Record the poll boundary BEFORE dropping the count, so a do() that observes
+		// pollers==0 immediately after sees a fresh lastPoll (and queues, not fast-fails).
+		q.lastPoll.Store(time.Now().UnixNano())
+		q.pollers.Add(-1)
+	}()
 	select {
 	case j := <-q.incoming:
 		return j.req, true

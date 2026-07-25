@@ -7,7 +7,74 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/nbd-wtf/go-nostr"
+
+	"hanami/internal/signer"
 )
+
+// A public /list server (serves unauthed) is listed WITHOUT ever signing: the request
+// carries no Authorization header even when a signer is available, so the signer is never
+// touched. This is what keeps a burst of durability /list calls off the NIP-07 bridge
+// (or a NIP-55 signer on mobile).
+func TestListServerNoAuthWhenPublic(t *testing.T) {
+	sawAuth := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			sawAuth = true
+		}
+		_ = json.NewEncoder(w).Encode(makeDescriptors(3))
+	}))
+	defer srv.Close()
+
+	sgn, _ := signer.NewLocal(nostr.GeneratePrivateKey())
+	got, err := ListServer(context.Background(), srv.URL, "pk", sgn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("got %d, want 3", len(got))
+	}
+	if sawAuth {
+		t.Error("a public /list server must be listed without an Authorization header (no upfront sign)")
+	}
+}
+
+// A server that requires authorization (401 unauthed) triggers auth-on-401: ListServer
+// signs a BUD-11 token and retries, succeeding on the authed attempt.
+func TestListServerAuthOn401(t *testing.T) {
+	authed := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		authed = true
+		_ = json.NewEncoder(w).Encode(makeDescriptors(2))
+	}))
+	defer srv.Close()
+
+	sgn, _ := signer.NewLocal(nostr.GeneratePrivateKey())
+	got, err := ListServer(context.Background(), srv.URL, "pk", sgn)
+	if err != nil {
+		t.Fatalf("auth-on-401 retry should succeed: %v", err)
+	}
+	if len(got) != 2 || !authed {
+		t.Fatalf("expected the authed retry to return 2 (authed=%v, got %d)", authed, len(got))
+	}
+}
+
+// A server that requires auth but no signer is available is a plain error (nothing to
+// retry with), not a silent empty list.
+func TestListServerAuthRequiredNoSigner(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	if _, err := ListServer(context.Background(), srv.URL, "pk", nil); err == nil {
+		t.Error("a 401 with no signer should surface an error")
+	}
+}
 
 func makeDescriptors(n int) []BlobDescriptor {
 	out := make([]BlobDescriptor, n)

@@ -69,6 +69,47 @@ func TestHubTimesOutWithoutBrowser(t *testing.T) {
 	}
 }
 
+// A sign that arrives while the single poller is momentarily absent (busy with another
+// job, or between poll cycles) is QUEUED for the returning poller instead of fast-failing,
+// as long as the browser polled recently. Here the poller comes back after 500ms, well past
+// the 300ms no-poller grace, yet the sign still succeeds because a poll happened just before.
+// Regression for the "browser signer not connected" storm when concurrent external-server
+// /list auths raced the one poll loop.
+func TestHubQueuesForRecentPoller(t *testing.T) {
+	sk := nostr.GeneratePrivateKey()
+	pk, _ := nostr.GetPublicKey(sk)
+	hub := NewHub()
+	sgn := hub.NewSigner(pk)
+
+	// One poll cycle registers recent activity, then returns with no job (pollers back to
+	// 0): exactly the state while the browser is between cycles or busy signing elsewhere.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	hub.Next(ctx, pk)
+	cancel()
+
+	// The poller only returns after 500ms, past the 300ms grace. The old fast-fail would
+	// have returned ErrNoBrowser before this.
+	go func() {
+		time.Sleep(500 * time.Millisecond)
+		req, ok := hub.Next(context.Background(), pk)
+		if !ok {
+			return
+		}
+		ev := req.Event
+		ev.PubKey = pk
+		_ = ev.Sign(sk)
+		hub.Deliver(pk, Result{ID: req.ID, Event: ev})
+	}()
+
+	ev := &nostr.Event{Kind: 1, CreatedAt: nostr.Now(), Content: "queued"}
+	if err := sgn.SignEvent(context.Background(), ev); err != nil {
+		t.Fatalf("a recently-polled browser should queue the sign, not fast-fail: %v", err)
+	}
+	if ok, _ := ev.CheckSignature(); !ok {
+		t.Error("queued sign did not produce a valid signature")
+	}
+}
+
 // Per-member isolation: one member's job is only ever routed to that member's
 // poller, and a result posted under a different member's pubkey is ignored.
 func TestHubPerPubkeyIsolation(t *testing.T) {
