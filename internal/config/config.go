@@ -40,6 +40,8 @@ type Config struct {
 	RestrictServersToPublic bool     `toml:"restrict_servers_to_public"` // public instances: reject member server URLs that point at loopback/LAN/CGNAT (SSRF hardening); false (default) suits a self-hosted LAN/Tailscale setup
 	PeerQuota               int64    `toml:"peer_quota"`                 // per-peer default cap (bytes) on how much EACH authorized peer may back up here; 0 = unlimited. A per-peer quota (in [[peers]]) overrides it. NOTE: this is per-peer, so the total footprint scales with the peer count; use peer_backup_total for an aggregate ceiling.
 	PeerBackupTotal         int64    `toml:"peer_backup_total"`          // aggregate cap (bytes) across ALL authorized peers' backups combined; 0 = no aggregate limit. Bounds the total disk peer backups can ever consume, regardless of how many peers are authorized.
+	IconPath                string   `toml:"icon_path"`                  // optional: path to an image file to serve as this instance's icon (sign-in card + NIP-11); unset uses the built-in hanami icon
+	BannerPath              string   `toml:"banner_path"`                // optional: path to an image file to serve as this instance's banner (sign-in card + NIP-11); unset uses the built-in hanami banner
 
 	Peers []peers.Peer `toml:"peers"` // federation peers ([[peers]]); config-seeded, out of kind:10063 — see internal/peers
 

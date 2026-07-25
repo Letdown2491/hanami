@@ -13,10 +13,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
-	"io"
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"path/filepath"
 	"sort"
@@ -60,6 +60,17 @@ var signerJS []byte
 
 //go:embed assets/vidthumb.js
 var vidthumbJS []byte
+
+// Default hanami branding, embedded so every instance serves its own icon/banner from its
+// own origin (no external image host to depend on, no fetch-under-lock, works offline and
+// under the strict img-src 'self' CSP). Operators can override the bytes with icon_path /
+// banner_path in config; see (*Dashboard).iconAsset / bannerAsset.
+//
+//go:embed assets/icon.png
+var defaultIcon []byte
+
+//go:embed assets/banner.jpg
+var defaultBanner []byte
 
 // Hydrator fetches a user's folders and private library from their relays.
 // Injectable so the library view can be rendered offline in tests.
@@ -164,9 +175,8 @@ type Dashboard struct {
 	reconcileInflight map[string]bool         // "<pubkey>|nodes" / "<pubkey>|appdata" -> a background relay reconcile is running (single-flight), so vault-first renders don't each spawn a relay sweep
 	quotaMu           sync.Mutex              // guards reservedBytes
 	reservedBytes     map[string]int64        // pubkey -> bytes reserved by in-flight uploads, so concurrent uploads see each other's usage and can't each pass a stale committed-only quota check (bounded TOCTOU)
-	bannerMu          sync.Mutex              // guards the lazily-fetched sign-in banner cache
-	bannerBytes       []byte                  // cached instance-banner image bytes, proxied so the sign-in card can show it under img-src 'self'
-	bannerType        string                  // cached banner content-type
+	icon              imageAsset              // this instance's icon bytes (operator override or built-in), served from /icon
+	banner            imageAsset              // this instance's banner bytes (operator override or built-in), served from /banner
 	reseedMu          sync.Mutex              // guards reseededAt
 	reseededAt        map[string]time.Time    // "pubkey|kind:dtag" -> last relay reseed, throttles perpetual re-broadcast of a lost event
 	driveKeyGen       sync.Mutex              // serializes drive-key create-on-first-use so two writers can't mint divergent keys
@@ -293,6 +303,11 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 	d.shareOn.Store(true)   // sharing on by default; a persisted override can disable it
 	d.loadDurabilityPrefs() // saved overrides win over the config defaults
 	d.loadInstancePrefs()   // public-read + sharing overrides (persisted)
+	// Resolve the icon/banner ONCE: an operator override file if set and readable, else the
+	// embedded hanami default. Served from our own origin, so there's no external image host
+	// to depend on and no fetch-under-lock in the request path.
+	d.icon = resolveImageAsset(cfg.IconPath, defaultIcon)
+	d.banner = resolveImageAsset(cfg.BannerPath, defaultBanner)
 	// A configured data dir gets a persisted share DB; an empty one (degenerate
 	// configs, tests) uses an in-memory store so nothing is written to the cwd.
 	if cfg.DataDir == "" {
@@ -2492,6 +2507,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/favicon.svg", d.Favicon)
 	mux.HandleFunc("/favicon.ico", d.Favicon)
 	mux.HandleFunc("/banner", d.Banner) // public: the sign-in card's banner strip
+	mux.HandleFunc("/icon", d.Icon)     // public: this instance's icon (NIP-11, sign-in)
 	mux.HandleFunc("/blank", d.Blank)
 
 	// Protected: every data/settings/mutation route requires a valid session
@@ -2707,60 +2723,46 @@ func wantsNostr(r *http.Request) bool {
 	return strings.Contains(r.Header.Get("Accept"), "application/nostr+json")
 }
 
-// hanami's NIP-11 branding. icon/banner are the hanami-hosted image URLs (same for every
-// instance); leave "" until the images exist, and they're omitted (not emitted empty, which
-// would fail validators). The per-instance pubkey/version are filled in at serve time.
-const (
-	relayIcon   = "https://i.nostr.build/jscNN7xr4b3g6zmy.png"
-	relayBanner = "https://i.nostr.build/WgxUAFV1NtmC9HnT.jpg"
-)
+// imageAsset is a resolved icon/banner: the bytes to serve and their sniffed content-type.
+type imageAsset struct {
+	bytes []byte
+	ctype string
+}
 
-// Banner proxies the instance banner image from hanami's own origin so the sign-in card
-// can show it under the strict img-src 'self' CSP without allowing external images, and so
-// it keeps working if the upstream host hiccups (the bytes are cached after the first
-// fetch). Public: the sign-in page is pre-auth. A missing/failed banner just 404s and the
-// card's CSS falls back to a plain color strip.
-func (d *Dashboard) Banner(w http.ResponseWriter, r *http.Request) {
-	d.bannerMu.Lock()
-	if d.bannerBytes == nil {
-		if b, ct := fetchImageBytes(relayBanner); b != nil {
-			d.bannerBytes, d.bannerType = b, ct
+// resolveImageAsset builds an image asset from an operator override file if one is configured
+// and readable, otherwise the embedded default bytes. A configured-but-unreadable path logs
+// and falls back, so a bad path can't blank the branding. The content-type is sniffed from
+// the bytes (http.DetectContentType handles png/jpeg/gif), never trusted from an extension.
+func resolveImageAsset(path string, def []byte) imageAsset {
+	b := def
+	if path != "" {
+		if fb, err := os.ReadFile(path); err == nil && len(fb) > 0 {
+			b = fb
+		} else {
+			log.Printf("hanami: image override %q unreadable (%v); using the built-in default", path, err)
 		}
 	}
-	b, ct := d.bannerBytes, d.bannerType
-	d.bannerMu.Unlock()
-	if b == nil {
+	return imageAsset{bytes: b, ctype: http.DetectContentType(b)}
+}
+
+// serve writes the asset with a long cache lifetime. Public and pre-auth (the sign-in page
+// and NIP-11 consumers fetch these before signing in).
+func (a imageAsset) serve(w http.ResponseWriter, r *http.Request) {
+	if len(a.bytes) == 0 {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Content-Type", a.ctype)
 	w.Header().Set("Cache-Control", "public, max-age=86400")
-	_, _ = w.Write(b)
+	_, _ = w.Write(a.bytes)
 }
 
-// fetchImage GETs an image URL with a timeout and a size cap, returning its bytes and
-// content-type, or nil on any failure (a missing banner just hides the strip). The URL is
-// a fixed hanami-branding constant, so no SSRF screen is needed.
-func fetchImageBytes(url string) ([]byte, string) {
-	if url == "" {
-		return nil, ""
-	}
-	cl := &http.Client{Timeout: 8 * time.Second}
-	resp, err := cl.Get(url)
-	if err != nil {
-		return nil, ""
-	}
-	defer resp.Body.Close()
-	ct := resp.Header.Get("Content-Type")
-	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(ct, "image/") {
-		return nil, ""
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 5<<20)) // 5 MB cap
-	if err != nil {
-		return nil, ""
-	}
-	return b, ct
-}
+// Banner serves this instance's banner from our own origin so the sign-in card can show it
+// under the strict img-src 'self' CSP without allowing external images. Icon likewise backs
+// the NIP-11 icon. Both come from embedded bytes (or an operator override), so there's no
+// network fetch in the request path.
+func (d *Dashboard) Banner(w http.ResponseWriter, r *http.Request) { d.banner.serve(w, r) }
+func (d *Dashboard) Icon(w http.ResponseWriter, r *http.Request)   { d.icon.serve(w, r) }
 
 // relayInfo is hanami's NIP-11 relay information document. Unlike go-nostr's nip11 struct,
 // the optional fields carry omitempty, so an unset pubkey/contact/icon/banner is ABSENT
@@ -2782,6 +2784,13 @@ type relayInfo struct {
 // version tracks appVersion, so it updates automatically on every release bump.
 func (d *Dashboard) serveRelayInfo(w http.ResponseWriter, r *http.Request) {
 	owner, _ := d.cfg.OwnerPubkey() // hex; "" (omitted) if no owner is configured
+	// icon/banner are this instance's OWN hosted images (served from /icon and /banner off
+	// our service URL), so each deployment advertises its own branding and there's no shared
+	// external image host. Omitted if service_url is unset (validators reject a relative URL).
+	var icon, banner string
+	if base := strings.TrimRight(d.cfg.ServiceURL, "/"); base != "" {
+		icon, banner = base+"/icon", base+"/banner"
+	}
 	info := relayInfo{
 		Name:        "hanami",
 		Description: "Your own encrypted drive on Nostr + Blossom, self-hosted and shareable with people you trust.",
@@ -2791,8 +2800,8 @@ func (d *Dashboard) serveRelayInfo(w http.ResponseWriter, r *http.Request) {
 		SupportedNIPs: []int{1, 11, 40, 42, 70, 86},
 		Software:      "https://github.com/Letdown2491/hanami",
 		Version:       appVersion,
-		Icon:          relayIcon,
-		Banner:        relayBanner,
+		Icon:          icon,
+		Banner:        banner,
 	}
 	w.Header().Set("Content-Type", "application/nostr+json")
 	w.Header().Set("Access-Control-Allow-Origin", "*") // NIP-11 is public, non-credentialed
