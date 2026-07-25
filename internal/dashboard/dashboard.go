@@ -16,7 +16,6 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
 	"path/filepath"
 	"sort"
@@ -61,10 +60,10 @@ var signerJS []byte
 //go:embed assets/vidthumb.js
 var vidthumbJS []byte
 
-// Default hanami branding, embedded so every instance serves its own icon/banner from its
-// own origin (no external image host to depend on, no fetch-under-lock, works offline and
-// under the strict img-src 'self' CSP). Operators can override the bytes with icon_path /
-// banner_path in config; see (*Dashboard).iconAsset / bannerAsset.
+// hanami branding, embedded so the sign-in card serves its banner (and /icon) from its own
+// origin: no external image host to depend on, no fetch-under-lock, works offline and under
+// the sign-in page's strict img-src 'self' CSP. The public NIP-11 directory doc points at a
+// CDN instead (see serveRelayInfo), to keep relay-crawler traffic off the instance.
 //
 //go:embed assets/icon.png
 var defaultIcon []byte
@@ -303,11 +302,11 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 	d.shareOn.Store(true)   // sharing on by default; a persisted override can disable it
 	d.loadDurabilityPrefs() // saved overrides win over the config defaults
 	d.loadInstancePrefs()   // public-read + sharing overrides (persisted)
-	// Resolve the icon/banner ONCE: an operator override file if set and readable, else the
-	// embedded hanami default. Served from our own origin, so there's no external image host
-	// to depend on and no fetch-under-lock in the request path.
-	d.icon = resolveImageAsset(cfg.IconPath, defaultIcon)
-	d.banner = resolveImageAsset(cfg.BannerPath, defaultBanner)
+	// The sign-in card banner (and /icon, for operators who self-host NIP-11) is served from
+	// our own origin as embedded bytes, so there's no external image host to depend on and no
+	// fetch-under-lock in the request path.
+	d.icon = embeddedAsset(defaultIcon)
+	d.banner = embeddedAsset(defaultBanner)
 	// A configured data dir gets a persisted share DB; an empty one (degenerate
 	// configs, tests) uses an in-memory store so nothing is written to the cwd.
 	if cfg.DataDir == "" {
@@ -2729,19 +2728,9 @@ type imageAsset struct {
 	ctype string
 }
 
-// resolveImageAsset builds an image asset from an operator override file if one is configured
-// and readable, otherwise the embedded default bytes. A configured-but-unreadable path logs
-// and falls back, so a bad path can't blank the branding. The content-type is sniffed from
-// the bytes (http.DetectContentType handles png/jpeg/gif), never trusted from an extension.
-func resolveImageAsset(path string, def []byte) imageAsset {
-	b := def
-	if path != "" {
-		if fb, err := os.ReadFile(path); err == nil && len(fb) > 0 {
-			b = fb
-		} else {
-			log.Printf("hanami: image override %q unreadable (%v); using the built-in default", path, err)
-		}
-	}
+// embeddedAsset wraps embedded image bytes with a sniffed content-type (http.DetectContentType
+// handles png/jpeg/gif, so the type isn't trusted from a filename).
+func embeddedAsset(b []byte) imageAsset {
 	return imageAsset{bytes: b, ctype: http.DetectContentType(b)}
 }
 
@@ -2764,6 +2753,14 @@ func (a imageAsset) serve(w http.ResponseWriter, r *http.Request) {
 func (d *Dashboard) Banner(w http.ResponseWriter, r *http.Request) { d.banner.serve(w, r) }
 func (d *Dashboard) Icon(w http.ResponseWriter, r *http.Request)   { d.icon.serve(w, r) }
 
+// Default NIP-11 branding image URLs, CDN-hosted so relay-directory crawlers fetch them from
+// the CDN rather than the operator's own server (that was the point of not self-hosting the
+// public relay doc's images). Overridable per instance via nip11_icon_url / nip11_banner_url.
+const (
+	defaultNip11Icon   = "https://i.nostr.build/jscNN7xr4b3g6zmy.png"
+	defaultNip11Banner = "https://i.nostr.build/WgxUAFV1NtmC9HnT.jpg"
+)
+
 // relayInfo is hanami's NIP-11 relay information document. Unlike go-nostr's nip11 struct,
 // the optional fields carry omitempty, so an unset pubkey/contact/icon/banner is ABSENT
 // (valid) rather than an empty string (which NIP-11 validators reject).
@@ -2784,12 +2781,16 @@ type relayInfo struct {
 // version tracks appVersion, so it updates automatically on every release bump.
 func (d *Dashboard) serveRelayInfo(w http.ResponseWriter, r *http.Request) {
 	owner, _ := d.cfg.OwnerPubkey() // hex; "" (omitted) if no owner is configured
-	// icon/banner are this instance's OWN hosted images (served from /icon and /banner off
-	// our service URL), so each deployment advertises its own branding and there's no shared
-	// external image host. Omitted if service_url is unset (validators reject a relative URL).
-	var icon, banner string
-	if base := strings.TrimRight(d.cfg.ServiceURL, "/"); base != "" {
-		icon, banner = base+"/icon", base+"/banner"
+	// icon/banner point at a CDN by DEFAULT, not at this instance: the NIP-11 doc is polled
+	// by relay-directory crawlers (nostr.watch, clients), so self-hosting them would put that
+	// traffic on the operator's own server. Operators who want their own branding here (or who
+	// don't mind the traffic and want to point at their /icon) set nip11_icon_url / _banner_url.
+	icon, banner := defaultNip11Icon, defaultNip11Banner
+	if d.cfg.Nip11IconURL != "" {
+		icon = d.cfg.Nip11IconURL
+	}
+	if d.cfg.Nip11BannerURL != "" {
+		banner = d.cfg.Nip11BannerURL
 	}
 	info := relayInfo{
 		Name:        "hanami",

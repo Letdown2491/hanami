@@ -6,8 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -54,42 +53,43 @@ func TestIconBannerServeEmbedded(t *testing.T) {
 	}
 }
 
-// An operator icon_path override is served instead of the built-in, and an unreadable path
-// falls back to the default rather than blanking the branding.
-func TestIconOverrideAndFallback(t *testing.T) {
-	dir := t.TempDir()
-	custom := filepath.Join(dir, "logo.png")
-	// A tiny valid PNG header so http.DetectContentType reports image/png.
-	pngBytes := append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{0}, 32)...)
-	if err := os.WriteFile(custom, pngBytes, 0o600); err != nil {
-		t.Fatal(err)
-	}
 
-	if got := resolveImageAsset(custom, defaultIcon); !bytes.Equal(got.bytes, pngBytes) {
-		t.Error("a readable override path should be served, not the default")
-	}
-	if got := resolveImageAsset(filepath.Join(dir, "nope.png"), defaultIcon); !bytes.Equal(got.bytes, defaultIcon) {
-		t.Error("an unreadable override path should fall back to the embedded default")
-	}
-}
-
-// NIP-11 advertises this instance's OWN /icon and /banner off its service_url, so each
-// deployment brands itself with no shared external image host.
-func TestRelayInfoSelfHostedBranding(t *testing.T) {
-	d := brandingDashboard(t) // memberConfig sets service_url = http://local
+func relayInfoOf(t *testing.T, d *Dashboard) relayInfo {
+	t.Helper()
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/", nil)
 	req.Header.Set("Accept", "application/nostr+json")
 	d.serveRelayInfo(rr, req)
-
 	var info relayInfo
 	if err := json.Unmarshal(rr.Body.Bytes(), &info); err != nil {
 		t.Fatalf("decode NIP-11: %v", err)
 	}
-	if info.Icon != "http://local/icon" {
-		t.Errorf("icon = %q, want http://local/icon", info.Icon)
+	return info
+}
+
+// NIP-11 advertises CDN image URLs by DEFAULT, not the instance's own server, so relay-
+// directory crawlers don't put load on the operator. (It must NOT derive from service_url.)
+func TestRelayInfoBrandingDefaultsToCDN(t *testing.T) {
+	info := relayInfoOf(t, brandingDashboard(t)) // memberConfig sets service_url = http://local
+	if info.Icon != defaultNip11Icon {
+		t.Errorf("icon = %q, want the CDN default %q", info.Icon, defaultNip11Icon)
 	}
-	if info.Banner != "http://local/banner" {
-		t.Errorf("banner = %q, want http://local/banner", info.Banner)
+	if info.Banner != defaultNip11Banner {
+		t.Errorf("banner = %q, want the CDN default %q", info.Banner, defaultNip11Banner)
+	}
+	if strings.Contains(info.Icon, "local") || strings.Contains(info.Banner, "local") {
+		t.Error("NIP-11 branding must not derive from service_url (that would point crawlers at the operator)")
+	}
+}
+
+// nip11_icon_url / nip11_banner_url override the CDN defaults (e.g. an operator's own CDN, or
+// their /icon if they accept the crawler traffic).
+func TestRelayInfoBrandingOverride(t *testing.T) {
+	d := brandingDashboard(t)
+	d.cfg.Nip11IconURL = "https://my.cdn/i.png"
+	d.cfg.Nip11BannerURL = "https://my.cdn/b.jpg"
+	info := relayInfoOf(t, d)
+	if info.Icon != "https://my.cdn/i.png" || info.Banner != "https://my.cdn/b.jpg" {
+		t.Errorf("override not applied: icon=%q banner=%q", info.Icon, info.Banner)
 	}
 }

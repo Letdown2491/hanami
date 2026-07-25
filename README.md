@@ -172,8 +172,8 @@ redundancy_target = 3
 # restrict_servers_to_public = false # true = reject member server URLs on loopback/LAN/CGNAT (public instances)
 # request_timeout_sec = 1800         # whole-request read+write deadline; 0/unset = 30 min, negative = off (rely on your reverse proxy)
 # bootstrap_relays = ["wss://relay.primal.net", "wss://purplepag.es", "wss://nos.lol"]  # relays used only to find a user's NIP-65 relay list; set to ones your host can reach
-# icon_path = "/etc/hanami/icon.png"      # override the built-in instance icon (sign-in card + NIP-11)
-# banner_path = "/etc/hanami/banner.jpg"  # override the built-in instance banner
+# nip11_icon_url = "https://cdn.example/icon.png"    # image URL advertised in the public NIP-11 doc (defaults to a CDN so directory crawlers don't hit your server)
+# nip11_banner_url = "https://cdn.example/banner.jpg"
 
 # Federation peers (private backup tier; also addable live in Settings → Peers):
 # peer_quota = 10000000000            # global cap (bytes, 10 GB here) on what a peer may back up here; 0 = unlimited
@@ -219,10 +219,13 @@ redundancy_target = 3
   your host can actually reach that hold your list, so discovery doesn't depend on
   hardcoded relays that may be dead or unreachable from where hanami runs. Unset
   uses a built-in default.
-- **`icon_path`** / **`banner_path`**: point these at your own image files to
-  replace the built-in hanami icon and banner (shown on the sign-in card and
-  advertised in the NIP-11 relay info at `/icon` and `/banner`). Unset uses the
-  built-ins. The content-type is sniffed from the file, not the extension.
+- **`nip11_icon_url`** / **`nip11_banner_url`**: the image URLs advertised in the
+  public **NIP-11** relay document (what relay-directory crawlers like nostr.watch
+  read). These default to a **CDN**, not your own server, so those crawlers don't
+  put traffic on your instance. Set them to your own CDN if you want custom
+  directory branding, or to your `service_url` + `/icon` / `/banner` if you'd
+  rather self-host and accept the crawler traffic. (The sign-in card always shows
+  the built-in hanami banner, served same-origin as its CSP requires.)
 - **`request_timeout_sec`**: a finite whole-request read+write deadline so no
   reverse proxy is strictly required to bound a slow client. `0`/unset is 30
   minutes (generous for a large upload/download on a slow link); a negative value

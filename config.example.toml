@@ -97,12 +97,14 @@ redundancy_target = 3
 # first successful discovery.
 # bootstrap_relays = ["wss://relay.primal.net", "wss://purplepag.es", "wss://nos.lol"]
 
-# Branding: point these at your own image files to replace the built-in hanami icon and
-# banner (shown on the sign-in card and advertised in the NIP-11 relay info at /icon and
-# /banner). Leave unset to use the built-ins. Any image type your users' browsers render
-# works; the content-type is sniffed from the file, not the extension.
-# icon_path = "/etc/hanami/icon.png"
-# banner_path = "/etc/hanami/banner.jpg"
+# Branding for the PUBLIC NIP-11 relay doc, which relay-directory crawlers (nostr.watch,
+# clients) poll. These image URLs default to a CDN, NOT your own server, so those crawlers
+# don't put that traffic on your instance. Set your own CDN URLs for custom directory
+# branding, or your service_url + /icon /banner to self-host and accept the crawler traffic.
+# (The sign-in card always shows the built-in hanami banner, served same-origin as its
+# strict CSP requires.)
+# nip11_icon_url = "https://cdn.example/icon.png"
+# nip11_banner_url = "https://cdn.example/banner.jpg"
 
 # IPs/CIDRs whose X-Forwarded-Proto is trusted (so the Secure cookie flag is set
 # correctly behind TLS-terminating Caddy). Loopback is trusted automatically.

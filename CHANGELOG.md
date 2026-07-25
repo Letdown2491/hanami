@@ -6,6 +6,19 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+- **NIP-11 icon/banner no longer point at your own server.** 0.12.0 advertised the relay
+  document's icon/banner as `service_url + /icon|/banner`, which made relay-directory
+  crawlers (nostr.watch, clients) fetch those images from your instance instead of a CDN.
+  They now default to a CDN again and are overridable with `nip11_icon_url` /
+  `nip11_banner_url` (your own CDN for custom directory branding, or your `/icon` and
+  `/banner` if you'd rather self-host and accept the crawler traffic). The sign-in card still
+  serves its banner same-origin, as its strict CSP requires.
+- **Removed the `icon_path` / `banner_path` config** added in 0.12.0. The sign-in card always
+  shows the built-in hanami banner; NIP-11 directory branding is set with the `nip11_*_url`
+  keys above. (The keys were new in 0.12.0 and served only the sign-in-card image, which no
+  one needed to customize; dropping them keeps one obvious knob instead of two similar ones.)
+
 ## [0.12.0] - 2026-07-24
 
 The first release intended for public use: readiness hardening and honesty. A documented

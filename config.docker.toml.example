@@ -57,8 +57,9 @@ redundancy_target = 3
 # rely on your reverse proxy's connection bound.
 # request_timeout_sec = 1800
 
-# Branding: replace the built-in icon/banner (sign-in card + NIP-11) with your own
-# images. Mount them into the container and point these at the in-container paths.
-# The content-type is sniffed from the file, not the extension.
-# icon_path = "/etc/hanami/icon.png"
-# banner_path = "/etc/hanami/banner.jpg"
+# Branding for the public NIP-11 relay doc that relay-directory crawlers poll. These image
+# URLs default to a CDN (not your server) so crawlers don't hit your instance. Set your own
+# CDN URLs, or service_url + /icon /banner to self-host. (The sign-in card always shows the
+# built-in hanami banner, served same-origin as its CSP requires.)
+# nip11_icon_url = "https://cdn.example/icon.png"
+# nip11_banner_url = "https://cdn.example/banner.jpg"
