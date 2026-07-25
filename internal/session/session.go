@@ -15,6 +15,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"log"
 	"net/http"
 	"slices"
 	"sort"
@@ -82,6 +83,7 @@ const (
 type Manager struct {
 	mu            sync.RWMutex
 	sessions      map[string]*entry
+	pending       map[string]Persisted // bunker sessions whose restore failed transiently, kept (and re-persisted) while a background retry runs, so a bunker outage at startup can't permanently log the user out
 	discover      Discoverer
 	persist       *FileStore                    // optional
 	browserSigner func(pubkey string) SignerAny // builds a NIP-07 browser-bridge signer (optional)
@@ -109,7 +111,7 @@ func (m *Manager) newBrowserSigner(pubkey string) signer.Signer {
 
 // NewManager builds a Manager with the given (networked) discoverer.
 func NewManager(discover Discoverer) *Manager {
-	return &Manager{sessions: map[string]*entry{}, discover: discover}
+	return &Manager{sessions: map[string]*entry{}, pending: map[string]Persisted{}, discover: discover}
 }
 
 // WithPersistence enables saving/restoring sessions to disk.
@@ -286,11 +288,16 @@ func (m *Manager) saveAll() {
 		return
 	}
 	m.mu.RLock()
-	ps := make([]Persisted, 0, len(m.sessions))
+	ps := make([]Persisted, 0, len(m.sessions)+len(m.pending))
 	for _, e := range m.sessions {
 		if e.persisted != nil {
 			ps = append(ps, *e.persisted)
 		}
+	}
+	// Pending bunker restores are still real sign-ins: keep them on disk so a transient
+	// bunker outage at startup can't prune (permanently sign out) the session.
+	for _, p := range m.pending {
+		ps = append(ps, p)
 	}
 	m.mu.RUnlock()
 	_ = m.persist.SaveAll(ps)
@@ -471,6 +478,8 @@ func (m *Manager) Restore(ctx context.Context, pool *nostr.SimplePool) error {
 		return err
 	}
 	var firstErr error
+	var errMu sync.Mutex
+	var wg sync.WaitGroup
 	for _, p := range all {
 		pp := p
 		switch p.Kind {
@@ -485,23 +494,102 @@ func (m *Manager) Restore(ctx context.Context, pool *nostr.SimplePool) error {
 			// user signs in with a real signer instead of being trapped signer-less.
 			continue
 		case "bunker":
-			// Subscription on a process-lifetime context (cancelled on Disconnect);
-			// only the GetPublicKey handshake is bounded by the restore ctx.
-			bunkerCtx, cancel := context.WithCancel(context.Background())
-			bs, rErr := signer.RestoreBunker(bunkerCtx, ctx, p.ClientSecretHex, p.BunkerURL, pool)
-			if rErr != nil {
-				cancel()
-				if firstErr == nil {
-					firstErr = rErr
+			// Bunker restores run CONCURRENTLY (one slow/silent bunker must not delay the
+			// other sessions' restore) and a TRANSIENT failure keeps the persisted entry
+			// (as pending) and retries in the background, so a bunker or relay that is
+			// momentarily down at startup can't permanently sign the user out. Only a
+			// permanently-broken entry (malformed URL / non-pubkey host) is pruned.
+			m.mu.Lock()
+			m.pending[pp.Token] = pp
+			m.mu.Unlock()
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if err := m.restoreBunker(ctx, pp, pool); err != nil {
+					if errors.Is(err, signer.ErrInvalidBunker) {
+						m.dropPending(pp.Token) // permanent: never connectable, prune it
+						errMu.Lock()
+						if firstErr == nil {
+							firstErr = err
+						}
+						errMu.Unlock()
+						return
+					}
+					log.Printf("session: bunker restore for %s… failed (%v); keeping the session and retrying in the background", short(pp.Pubkey), err)
+					go m.retryBunkerRestore(pp, pool)
 				}
-				continue
-			}
-			m.install(&Session{Pubkey: bs.PublicKey(), Signer: bs, Token: p.Token, cancel: cancel, Servers: pp.Servers, Relays: pp.Relays}, &pp)
-			m.discoverAsync(p.Token, bs.PublicKey())
+			}()
 		}
 	}
-	m.saveAll() // prune dropped/failed entries from disk
+	wg.Wait()   // first attempts only; background retries continue past this
+	m.saveAll() // prunes dropped entries but KEEPS pending bunker restores
 	return firstErr
+}
+
+// restoreBunker attempts one bunker session restore; on success it installs the session,
+// clears its pending entry, and re-persists.
+func (m *Manager) restoreBunker(ctx context.Context, pp Persisted, pool *nostr.SimplePool) error {
+	// Subscription on a process-lifetime context (cancelled on Disconnect); the
+	// GetPublicKey handshake is bounded inside RestoreBunker.
+	bunkerCtx, cancel := context.WithCancel(context.Background())
+	bs, err := signer.RestoreBunker(bunkerCtx, ctx, pp.ClientSecretHex, pp.BunkerURL, pool)
+	if err != nil {
+		cancel()
+		return err
+	}
+	m.mu.Lock()
+	if _, still := m.pending[pp.Token]; !still {
+		// Disconnected (or already restored) while we were connecting: don't resurrect.
+		m.mu.Unlock()
+		cancel()
+		return nil
+	}
+	delete(m.pending, pp.Token)
+	m.mu.Unlock()
+	m.install(&Session{Pubkey: bs.PublicKey(), Signer: bs, Token: pp.Token, cancel: cancel, Servers: pp.Servers, Relays: pp.Relays}, &pp)
+	m.discoverAsync(pp.Token, bs.PublicKey())
+	m.saveAll()
+	return nil
+}
+
+// bunkerRestoreRetryDelays is the background retry schedule after a transient restore
+// failure. Even if every retry fails, the entry stays persisted (pending), so the NEXT
+// process start tries again; the user is never silently signed out by an outage.
+var bunkerRestoreRetryDelays = []time.Duration{15 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute}
+
+func (m *Manager) retryBunkerRestore(pp Persisted, pool *nostr.SimplePool) {
+	for _, delay := range bunkerRestoreRetryDelays {
+		time.Sleep(delay)
+		m.mu.RLock()
+		_, still := m.pending[pp.Token]
+		m.mu.RUnlock()
+		if !still {
+			return // disconnected meanwhile, or a concurrent path restored it
+		}
+		if err := m.restoreBunker(context.Background(), pp, pool); err == nil {
+			log.Printf("session: bunker restore for %s… succeeded on retry", short(pp.Pubkey))
+			return
+		} else if errors.Is(err, signer.ErrInvalidBunker) {
+			m.dropPending(pp.Token)
+			return
+		}
+	}
+	log.Printf("session: bunker restore for %s… still failing; will try again on the next restart", short(pp.Pubkey))
+}
+
+func (m *Manager) dropPending(token string) {
+	m.mu.Lock()
+	delete(m.pending, token)
+	m.mu.Unlock()
+	m.saveAll()
+}
+
+// short truncates a pubkey for logs.
+func short(pk string) string {
+	if len(pk) > 12 {
+		return pk[:12]
+	}
+	return pk
 }
 
 // Adopt installs a pre-built session directly (a local-key sign-in whose daemon
@@ -522,6 +610,7 @@ func (m *Manager) Disconnect(token string) {
 		e.sess.cancel() // end the bunker's response subscription
 	}
 	delete(m.sessions, token)
+	delete(m.pending, token) // a sign-out also cancels any pending bunker-restore retry
 	m.mu.Unlock()
 	m.saveAll()
 }

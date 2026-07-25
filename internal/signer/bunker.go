@@ -2,12 +2,32 @@ package signer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
+	"time"
 
 	"github.com/nbd-wtf/go-nostr"
 	"github.com/nbd-wtf/go-nostr/nip46"
 )
+
+// rpcTimeout caps every bunker round-trip (sign, NIP-44 encrypt/decrypt) regardless of the
+// caller's context: go-nostr's nip46 RPC has NO internal timeout, it blocks until the
+// response arrives or the caller's ctx expires. Several callers pass long-lived contexts (a
+// dashboard mutation is bounded only by the ~30-min request timeout), so a stalled bunker
+// hung them near-indefinitely. Mirrors the browser bridge's 45s signTimeout, so both remote
+// signers fail a dead round-trip on the same clock.
+const rpcTimeout = 45 * time.Second
+
+// HandshakeTimeout caps the session-restore GetPublicKey handshake. Restore may run on a
+// process-lifetime context, and a bunker that accepts the relay connection but never answers
+// would otherwise hang the restore forever. A var so tests can shrink it.
+var HandshakeTimeout = 30 * time.Second
+
+// ErrInvalidBunker marks a persisted bunker session that can NEVER connect (malformed URL,
+// non-pubkey host): a permanent failure callers may prune, unlike a transient network error
+// which they should keep and retry.
+var ErrInvalidBunker = errors.New("invalid persisted bunker url")
 
 // BunkerSigner signs via a remote NIP-46 bunker. hanami holds only an ephemeral
 // client key and relays signing / NIP-44 requests to the user's bunker, which
@@ -61,15 +81,17 @@ func RestoreBunker(subCtx, connectCtx context.Context, clientSecretHex, bunkerUR
 	if err != nil {
 		// Don't wrap the raw URL: a url.Error embeds it, and a bunker:// URI can carry
 		// a connect `secret=`, which would then land in the server log verbatim.
-		return nil, fmt.Errorf("invalid persisted bunker url")
+		return nil, ErrInvalidBunker
 	}
 	target := parsed.Host
 	if !nostr.IsValidPublicKey(target) {
-		return nil, fmt.Errorf("bunker url host %q is not a valid pubkey", target)
+		return nil, fmt.Errorf("%w: host %q is not a valid pubkey", ErrInvalidBunker, target)
 	}
 	relays := parsed.Query()["relay"]
 	client := nip46.NewBunker(subCtx, clientSecretHex, target, relays, pool, nil)
-	pk, err := client.GetPublicKey(connectCtx) // creates a session on the bunker; no connect needed
+	hctx, cancel := context.WithTimeout(connectCtx, HandshakeTimeout)
+	defer cancel()
+	pk, err := client.GetPublicKey(hctx) // creates a session on the bunker; no connect needed
 	if err != nil {
 		return nil, err
 	}
@@ -78,14 +100,26 @@ func RestoreBunker(subCtx, connectCtx context.Context, clientSecretHex, bunkerUR
 
 func (b *BunkerSigner) PublicKey() string { return b.pubkey }
 
+// bound caps a bunker round-trip at rpcTimeout (composed with, never extending, the
+// caller's own deadline), so no caller can be hung indefinitely by a silent bunker.
+func bound(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, rpcTimeout)
+}
+
 func (b *BunkerSigner) SignEvent(ctx context.Context, ev *nostr.Event) error {
+	ctx, cancel := bound(ctx)
+	defer cancel()
 	return b.client.SignEvent(ctx, ev)
 }
 
 func (b *BunkerSigner) NIP44Encrypt(ctx context.Context, peer, plaintext string) (string, error) {
+	ctx, cancel := bound(ctx)
+	defer cancel()
 	return b.client.NIP44Encrypt(ctx, peer, plaintext)
 }
 
 func (b *BunkerSigner) NIP44Decrypt(ctx context.Context, peer, ciphertext string) (string, error) {
+	ctx, cancel := bound(ctx)
+	defer cancel()
 	return b.client.NIP44Decrypt(ctx, peer, ciphertext)
 }
