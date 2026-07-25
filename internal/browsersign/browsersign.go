@@ -96,6 +96,20 @@ func (h *Hub) queue(pubkey string) *pkQueue {
 // Polling reports whether pubkey's browser is currently polling for work.
 func (h *Hub) Polling(pubkey string) bool { return h.queue(pubkey).pollers.Load() > 0 }
 
+// Connected reports whether pubkey's browser is live: polling right now, or active within
+// pollFreshness (between poll cycles, or busy performing a job). This is the rule do() uses
+// to decide a job may queue, exposed so UI readiness checks (the reconnect banner, drive
+// gating) agree with it: the raw Polling() count is legitimately 0 in those windows, so
+// keying UI state on it made random renders treat a healthy signer as disconnected.
+func (h *Hub) Connected(pubkey string) bool {
+	q := h.queue(pubkey)
+	if q.pollers.Load() > 0 {
+		return true
+	}
+	last := q.lastPoll.Load()
+	return last > 0 && time.Since(time.Unix(0, last)) < pollFreshness
+}
+
 // do enqueues a request for pubkey's browser and blocks for its result (bounded
 // by signTimeout or ctx).
 func (h *Hub) do(ctx context.Context, pubkey string, req Request) (Result, error) {
@@ -156,6 +170,10 @@ func (h *Hub) available(ctx context.Context, q *pkQueue) bool {
 	return h.awaitPoller(ctx, q)
 }
 
+// touch records browser activity for pubkey (a poll or a delivered result), feeding the
+// freshness window Connected/available key on.
+func (h *Hub) touch(pubkey string) { h.queue(pubkey).lastPoll.Store(time.Now().UnixNano()) }
+
 // awaitPoller returns true as soon as a browser is polling q, or false after a
 // short grace with none (fast-fail for render-time signing before the loop is up).
 func (h *Hub) awaitPoller(ctx context.Context, q *pkQueue) bool {
@@ -204,6 +222,7 @@ func (h *Hub) Next(ctx context.Context, pubkey string) (Request, bool) {
 // from the session that owns that job. Job ids are sequential/guessable, so this
 // stops one member from injecting a result for another member's pending job.
 func (h *Hub) Deliver(pubkey string, r Result) {
+	h.touch(pubkey) // a browser posting a result is alive, even if this job already timed out
 	h.mu.Lock()
 	j := h.jobs[r.ID]
 	h.mu.Unlock()

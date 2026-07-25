@@ -110,6 +110,34 @@ func TestHubQueuesForRecentPoller(t *testing.T) {
 	}
 }
 
+// Connected applies the recent-activity rule (not the instantaneous poller count): false
+// before any poll, true while polling, and STILL true just after a poll cycle ends (the
+// between-cycles / busy-signing window that made the raw Polling() count flash the
+// reconnect banner mid-session). A posted result also counts as activity.
+func TestConnectedUsesFreshness(t *testing.T) {
+	hub := NewHub()
+	pk := "pkconn"
+	if hub.Connected(pk) {
+		t.Error("never-polled pubkey must not read as connected")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	hub.Next(ctx, pk) // one poll cycle, then pollers back to 0
+	cancel()
+	if hub.Polling(pk) {
+		t.Fatal("precondition: poller count should be 0 between cycles")
+	}
+	if !hub.Connected(pk) {
+		t.Error("a recently-polled browser must read as connected between cycles")
+	}
+	// A delivered result refreshes the window too (the browser is alive even if the job
+	// it answers already timed out).
+	hub2 := NewHub()
+	hub2.Deliver("pkdeliver", Result{ID: "nosuch"})
+	if !hub2.Connected("pkdeliver") {
+		t.Error("a browser that just posted a result must read as connected")
+	}
+}
+
 // Per-member isolation: one member's job is only ever routed to that member's
 // poller, and a result posted under a different member's pubkey is ignored.
 func TestHubPerPubkeyIsolation(t *testing.T) {

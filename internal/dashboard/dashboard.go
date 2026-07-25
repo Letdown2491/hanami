@@ -572,7 +572,11 @@ func (d *Dashboard) signerReady(sess *session.Session) bool {
 	if !usesBrowserSigner(sess) {
 		return true
 	}
-	return d.signHub != nil && d.signHub.Polling(sess.Pubkey)
+	// Connected, not Polling: the raw poller count is legitimately 0 between poll cycles and
+	// while the browser is busy performing a job, and keying readiness on it made random
+	// renders flash the reconnect banner / take the degraded drive path mid-session. Connected
+	// applies the same recent-activity rule the hub itself uses to accept jobs.
+	return d.signHub != nil && d.signHub.Connected(sess.Pubkey)
 }
 
 // publicMeta returns the cached public metadata map, warming the view cache

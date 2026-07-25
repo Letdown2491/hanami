@@ -10,6 +10,7 @@ type helpData struct {
 	IsAdmin      bool
 	Theme        string
 	WallpaperSha string
+	BrowserSign  bool // session signs via the NIP-07 browser bridge → run signer.js (without this, sitting on Help left the signer offline)
 	AcctNpub     string
 	AcctNpubFull string
 	AvatarVer    string
@@ -44,6 +45,7 @@ func (d *Dashboard) ServeHelp(w http.ResponseWriter, r *http.Request) {
 		IsAdmin:      isAdmin,
 		Theme:        themeAttr(r),
 		WallpaperSha: d.effectivePrefs(r).Wallpaper,
+		BrowserSign:  usesBrowserSigner(sess),
 		AcctNpub:     npub,
 		AcctNpubFull: npubFull,
 		AvatarVer:    avatarVer,
