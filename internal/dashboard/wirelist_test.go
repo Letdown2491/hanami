@@ -84,6 +84,16 @@ func TestListInbound(t *testing.T) {
 	if rec := get(replayHdr, "/list/"+ownerPK); rec.Code != http.StatusUnauthorized {
 		t.Errorf("replayed cross-server token = %d, want 401", rec.Code)
 	}
+	// ...while a token naming this instance works. The full audience matrix
+	// (aliases, own .fips name, foreign IPs behind a matching Host) is in
+	// TestTokenAudienceThroughStack, which drives the real middleware chain.
+	ownHdr, err := blossom.AuthHeader(context.Background(), ownerSgn, "list", "http://local", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := get(ownHdr, "/list/"+ownerPK); rec.Code != http.StatusOK {
+		t.Errorf("token naming this instance = %d, want 200", rec.Code)
+	}
 	if rec := get(authHdr(ownerSgn), "/list/"+ownerPK+"?limit=abc"); rec.Code != http.StatusBadRequest {
 		t.Errorf("malformed limit = %d, want 400", rec.Code)
 	}

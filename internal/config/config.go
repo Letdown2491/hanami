@@ -6,6 +6,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,7 +31,7 @@ type Config struct {
 	AllowPublicReads        bool     `toml:"allow_public_reads"`         // if false, GET is member-gated too
 	RedundancyTarget        int      `toml:"redundancy_target"`          // durability: keep each file on ≥N locations
 	ScrubIntervalMin        int      `toml:"scrub_interval_min"`         // background durability scrub interval in minutes; 0/unset = default (keeps HEAD-verified placement fresh so counts are right without a manual repair); negative = disabled
-	AllowedHosts            []string `toml:"allowed_hosts"`              // extra Host-header values to accept (anti-DNS-rebinding); the ServiceURL host, localhost, and any IP literal are always allowed
+	AllowedHosts            []string `toml:"allowed_hosts"`              // extra Host-header values to accept (anti-DNS-rebinding); the ServiceURL host, localhost, and any IP literal are always allowed. ALSO the BUD-11 token audience, see IsOwnName
 	OwnerNpub               string   `toml:"owner_npub"`                 // the single operator allowed to sign into the dashboard; also an implicit member
 	TrustedProxies          []string `toml:"trusted_proxies"`            // CIDRs/IPs whose X-Forwarded-* headers are honored (e.g. a local Caddy)
 	MaxBlobSize             int64    `toml:"max_blob_size"`              // per-upload byte cap (also the per-upload memory ceiling: the server buffers the whole blob to hash it); 0 = default
@@ -264,6 +265,42 @@ func (c *Config) InstanceNpub() string {
 	}
 	np, _ := nip19.EncodePublicKey(c.instanceKey.PublicKey())
 	return np
+}
+
+// IsOwnName reports whether host (a bare lowercase hostname, already stripped of
+// any port) is a name that identifies THIS instance. It is the token-audience
+// question, deliberately NOT the same as hostGuard's Host-admission question:
+// hostGuard blanket-admits any IP literal and any `.fips` name because neither is
+// a DNS-rebinding vector, but admitting a Host says nothing about whose server a
+// signed token was meant for. Feeding hostGuard's wildcards into the audience
+// would let an attacker who advertises a Blossom server by IP or `.fips` name
+// replay a member's tokens here under a matching Host header.
+//
+// The set is: localhost, the service_url host, every allowed_hosts entry, and
+// this node's own mesh name (<npub>.fips). Callers additionally accept an IP
+// literal that is one of this machine's own bound addresses, which covers a peer
+// dialing a Tailscale or LAN address without configuration; a NAT'd instance
+// dialed at its public IP needs that IP in allowed_hosts.
+func (c *Config) IsOwnName(host string) bool {
+	if c == nil || host == "" {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	if u, err := url.Parse(c.ServiceURL); err == nil && u.Hostname() != "" &&
+		strings.EqualFold(u.Hostname(), host) {
+		return true
+	}
+	for _, h := range c.AllowedHosts {
+		if strings.EqualFold(strings.TrimSpace(h), host) {
+			return true
+		}
+	}
+	if np := c.InstanceNpub(); np != "" && strings.EqualFold(np+".fips", host) {
+		return true
+	}
+	return false
 }
 
 // AllowPublicReadsNow is the runtime-effective public-read policy: the settings

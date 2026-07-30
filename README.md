@@ -24,8 +24,7 @@ their Bloom origins.
   production-proven Blossom module [haven](https://github.com/barrydeen/haven) uses,
   over a content-addressed filesystem store, gated to a trusted allowlist of npubs.
   Passes the [blossom-compliance](https://github.com/hzrd149/blossom-compliance)
-  suite clean (BUD-01/02/04/05/06/11/12: upload / get / paginated list / delete /
-  mirror / media / upload requirements / auth).
+  suite clean; see [BUD support](#bud-support) for exactly what's implemented.
 - **Keyless sign-in**: a NIP-07 browser extension (Alby, nos2x, …) or a NIP-46
   bunker; your key never touches the daemon. Any whitelisted npub can sign in,
   the `owner_npub` is the admin. The session **persists** across restarts and
@@ -137,7 +136,7 @@ docker run -d --name hanami \
   -p 127.0.0.1:8787:8787 \
   -v hanami-data:/data \
   -v "$PWD/config.docker.toml:/etc/hanami/config.toml:ro" \
-  ghcr.io/letdown2491/hanami:latest         # or pin a version, e.g. :0.12.4
+  ghcr.io/letdown2491/hanami:latest         # or pin a version, e.g. :0.13.0
 ```
 
 Open <http://127.0.0.1:8787>. The image runs as a non-root user and stores blobs +
@@ -170,7 +169,7 @@ allow_public_reads = true
 redundancy_target = 3
 # scrub_interval_min = 180           # background durability scrub default; 0/unset = default, negative = off (owner can change it live in Settings)
 # max_blob_size = 100000000          # per-upload byte cap (default 100 MB)
-# max_concurrent_uploads = 8         # cap on in-flight ingestions (peak memory ≈ this × max_blob_size)
+# max_concurrent_uploads = 8         # cap on in-flight ingestions (peak memory ≈ this × max_blob_size, up to 2× while verifying a declared X-SHA-256); lower it on a small host
 # restrict_servers_to_public = false # true = reject member server URLs on loopback/LAN/CGNAT (public instances)
 # request_timeout_sec = 1800         # whole-request read+write deadline; 0/unset = 30 min, negative = off (rely on your reverse proxy)
 # bootstrap_relays = ["wss://relay.primal.net", "wss://purplepag.es", "wss://nos.lol"]  # relays used only to find a user's NIP-65 relay list; set to ones your host can reach
@@ -271,6 +270,33 @@ On each box:
 A containerized sidecar starter (identity injected from hanami's key file) is in
 [deploy/fips-sidecar/](deploy/fips-sidecar/): experimental, verify against your
 FIPS release.
+
+## BUD support
+
+hanami passes the [blossom-compliance](https://github.com/hzrd149/blossom-compliance)
+suite clean, with every remaining skip an optional feature it reports honestly instead of
+faking. The current run's numbers and how to reproduce one are in
+[docs/blossom-compliance.md](docs/blossom-compliance.md).
+
+| BUD | Status | Notes |
+| --- | --- | --- |
+| **01** Server basics | Yes | `GET`/`HEAD /<sha256>[.ext]`, range requests, CORS, `X-Reason`. `Sunset` is parsed as a client but never emitted: hanami doesn't expire blobs. |
+| **02** Upload | Yes | `PUT /upload` + blob descriptors. A declared `X-SHA-256` is verified against the bytes (409 on mismatch). |
+| **03** User server list | Yes | Reads and writes `kind:10063`, priority-ordered, and heals retrieval across the list. |
+| **04** Mirror | Yes | `PUT /mirror` inbound, SSRF-screened (metadata and link-local denied, post-resolution, redirects re-validated; private ranges too under `restrict_servers_to_public`) and size-bounded, hash-verified against the token's `x` tag; also mirrors outbound to your other servers. |
+| **05** Media | Yes, identity | `PUT`/`HEAD /media` store the original bytes unchanged. hanami transcodes nothing, so the unchanged sha in the descriptor is the honest signal that nothing was optimized. This wire endpoint strips no EXIF; the dashboard's own upload path has an optional metadata stripper. |
+| **06** Upload requirements | Yes | `HEAD /upload` answers truthfully before you send bytes: 411, 400, or 413. |
+| **07** Paid upload/download | n/a | hanami never charges for uploads or reads, so there is nothing to pay. |
+| **08** NIP-94 metadata | No | The descriptor carries no `nip94` field and no standalone `kind:1063` is published. Planned. |
+| **09** Blob report | No | `PUT /report` answers 501. hanami has no moderation queue, and pretending to accept reports is worse than refusing. |
+| **10** `blossom:` URI | Yes | The view modal offers a `blossom:<sha>?as=…&xs=…&sz=…` link alongside the direct URL. |
+| **11** Nostr authorization | Yes | `kind:24242` tokens, per-verb `t` tags, `x`/`server` scoping. A token naming a server this instance doesn't answer to is rejected as a replay. |
+| **12** Blob management | Yes | `GET /list/<pubkey>` with `cursor`+`limit` pagination, plus `since`/`until`/`offset`; `DELETE` requires the token to name the blob. |
+
+One caveat that the score doesn't show: hanami is **members-only**, so compliance means a
+whitelisted npub's client works, not that any stranger's client can upload. An
+unwhitelisted client gets a truthful 403, which is why running the suite against a live
+instance without whitelisting its test key scores about 33% by design.
 
 ## Test
 

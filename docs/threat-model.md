@@ -46,9 +46,15 @@ for identity.
 - **Browser-origin safety**: session cookies are HttpOnly, Secure over HTTPS, and
   SameSite=Lax; dashboard mutations are POST-only behind a same-origin CSRF guard. The
   Blossom wire mutations (PUT/DELETE) are CSRF-exempt by design: they never consult
-  cookies, every mutation is gated on a per-request BUD-11 signature (bound to this
-  server's hostname, so tokens signed for another server can't be replayed here), and
-  spec-following clients need the protocol's own 401 to know to attach auth. Any
+  cookies, every mutation is gated on a per-request BUD-11 signature, and spec-following
+  clients need the protocol's own 401 to know to attach auth. A token is additionally
+  bound to its audience: one whose `server` tag names none of this instance's own names
+  (`service_url`, `allowed_hosts`, this node's `<npub>.fips`, or one of the machine's own
+  IP addresses) is refused, so a hostile Blossom server in a member's own server list
+  can't replay their signed tokens here. The audience is deliberately computed from this
+  instance's identity rather than from the request's `Host` header, which is admitted for
+  any IP literal or `.fips` name and so proves nothing about who a token was meant for.
+  Any
   scriptable blob type is forced to `application/octet-stream` with an attachment
   disposition on the raw wire, so a member's uploaded HTML/JS cannot execute on the
   dashboard origin.
@@ -137,10 +143,19 @@ These are real and, where inherent, will not be "fixed" so much as understood.
 - **Run behind a TLS reverse proxy** that sets a request timeout. hanami bounds header
   slowloris itself and applies a generous whole-request timeout (`request_timeout_sec`,
   default 30 minutes) as a backstop, but tight connection-level timeouts are the proxy's
-  job.
+  job. Request headers are capped at 32 KB, so an oversized auth token can't be used to
+  burn CPU on signature verification before the membership check rejects it.
+- **Size `max_concurrent_uploads` against the host's RAM.** Each in-flight ingestion
+  buffers a whole blob to hash it, so peak memory is roughly
+  `max_concurrent_uploads × max_blob_size`, and up to twice that while verifying an
+  upload that declares `X-SHA-256` (the bytes are held once for verification and once by
+  the storage layer). The defaults (8 × 100 MB) assume a host with several GB free; on a
+  small VPS, lower the concurrency rather than the blob size.
 - Keep the data directory permissions restrictive (hanami hardens them to 0700 on start).
 - Set `service_url` and, if fronted by a proxy, `allowed_hosts` and `trusted_proxies`
-  correctly.
+  correctly. `allowed_hosts` also defines the Blossom token audience, so a federation
+  peer that reaches this instance under a name other than `service_url` must be listed
+  there.
 
 ## Reporting
 

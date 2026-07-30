@@ -25,9 +25,14 @@ import (
 //     khatru's 404, member gate before a slot is held, X-SHA-256
 //     verification), HEAD /upload (BUD-06 header validation), DELETE (401
 //     before khatru's nil-deref on a missing token), GET/HEAD /<sha> (stored
-//     XSS neutralisation, HEAD member gate when reads are private). Pass-
-//     through keeps khatru's RejectUpload quota/peer-cap policy single-sourced
-//     in internal/server.
+//     XSS neutralisation, member gate when reads are private). Pass-through
+//     keeps khatru's RejectUpload quota/peer-cap policy single-sourced in
+//     internal/server.
+//
+// Token AUDIENCE (rejecting a token signed for another server) is enforced here
+// on every one of those paths, because khatru's Reject* hooks get no request and
+// so cannot ask whether a name identifies this instance. If you add a wire path,
+// audience-check it here; internal/server's memberGate will not do it for you.
 //
 // Plus CORS for the whole surface (BUD-01; browser Blossom clients fetch
 // cross-origin, no credentials involved, so the wildcard stays safe). The
@@ -87,6 +92,12 @@ func (d *Dashboard) blossomGuard(next http.Handler) http.Handler {
 				wireError(w, msg, code)
 				return
 			}
+			// Audience too: khatru's check handler reaches RejectUpload (quota), so a
+			// replayed foreign token would otherwise get a BUD-06 accept/reject oracle
+			// on a member's quota. The hooks can't see the request, so it happens here.
+			if d.rejectForeignToken(w, r) {
+				return
+			}
 		}
 		if r.Method == http.MethodDelete && isKhatruBlobRoute(r.URL.Path) {
 			// khatru's delete handler nil-derefs on a missing token (unreachable while
@@ -100,10 +111,10 @@ func (d *Dashboard) blossomGuard(next http.Handler) http.Handler {
 				wireError(w, "invalid \"Authorization\": "+err.Error(), http.StatusUnauthorized)
 				return
 			case ev == nil:
-				wireError(w, "authorization required: sign a Blossom (kind 24242) event", http.StatusUnauthorized)
+				wireError(w, errAuthRequired, http.StatusUnauthorized)
 				return
-			case blossom.TokenServerMismatch(ev, d.cfg.ServiceURL):
-				wireError(w, "authorization is bound to a different server", http.StatusUnauthorized)
+			case d.tokenAudienceMismatch(ev):
+				wireError(w, errForeignAudience, http.StatusUnauthorized)
 				return
 			}
 		}
@@ -140,12 +151,12 @@ func (d *Dashboard) blossomGuard(next http.Handler) http.Handler {
 				// token could hold upload slots and memory while trickling a body. A
 				// request with no token at all passes through for khatru's own 401, the
 				// signal probe-then-authenticate clients rely on.
-				if blossom.TokenServerMismatch(ev, d.cfg.ServiceURL) {
-					wireError(w, "authorization is bound to a different server", http.StatusUnauthorized)
+				if d.tokenAudienceMismatch(ev) {
+					wireError(w, errForeignAudience, http.StatusUnauthorized)
 					return
 				}
 				if !d.cfg.IsMemberOrPeer(ev.PubKey) {
-					wireError(w, "not a member or authorized peer of this hanami instance", http.StatusForbidden)
+					wireError(w, errNotMember, http.StatusForbidden)
 					return
 				}
 			}
@@ -173,11 +184,15 @@ func (d *Dashboard) blossomGuard(next http.Handler) http.Handler {
 		}
 		// Raw blob reads (GET/HEAD /<sha>): khatru serves the stored content-type
 		// inline, so wrap the writer to force scriptable types to a download (stored
-		// XSS defense), and gate HEAD the same way GET is when public reads are off
-		// (khatru's HEAD handler ignores the RejectGet hook, leaking existence/size/
-		// type as an unauthenticated oracle otherwise).
+		// XSS defense). On a PRIVATE instance both verbs are gated here rather than
+		// leaning on khatru: its HEAD handler ignores the RejectGet hook entirely
+		// (an unauthenticated existence/size/type oracle), and its GET reaches
+		// RejectGet, whose hook can't check token audience, so a token replayed from
+		// another server would otherwise read a blob here. hasMemberWireAuth covers
+		// validity, audience, and membership in one. Public reads stay ungated, so a
+		// stale or foreign token never breaks a fetch that needs no auth at all.
 		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && isBlobPath(r.URL.Path) {
-			if r.Method == http.MethodHead && !d.cfg.AllowPublicReadsNow() && !d.hasMemberWireAuth(r) {
+			if !d.cfg.AllowPublicReadsNow() && !d.hasMemberWireAuth(r) {
 				wireError(w, "authorization required", http.StatusUnauthorized)
 				return
 			}

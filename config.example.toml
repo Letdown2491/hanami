@@ -80,8 +80,9 @@ redundancy_target = 3
 
 # Cap on how many blob ingestions (uploads + server-to-server copies) run at once.
 # Each buffers a whole blob in memory, so peak memory is roughly this times
-# max_blob_size; lower it on small hosts. Extra requests queue until a slot frees.
-# Default 8.
+# max_blob_size, and up to TWICE that while verifying an upload that declares an
+# X-SHA-256 header; lower it on small hosts (the default 8 x 100 MB assumes several
+# GB free). Extra requests queue until a slot frees. Default 8.
 # max_concurrent_uploads = 8
 
 # --- reverse-proxy / public deployment ---
@@ -89,6 +90,12 @@ redundancy_target = 3
 # Extra Host header values to accept (anti-DNS-rebinding). The service_url host,
 # localhost, and any IP-literal Host are always allowed, so you only need this for
 # ADDITIONAL hostnames beyond your service_url host.
+#
+# These names are ALSO this instance's Blossom token audience: a BUD-11 token whose
+# `server` tag names none of them (nor service_url, nor this node's own <npub>.fips,
+# nor one of this machine's own IP addresses) is refused as a token signed for some
+# other server and replayed here. So if a federation peer reaches this instance at a
+# name that isn't its service_url, list that name here or its backups are rejected.
 # allowed_hosts = ["hanami.example.com"]
 
 # Bootstrap relays: used ONLY to find a signed-in user's NIP-65 relay list (kind 10002);

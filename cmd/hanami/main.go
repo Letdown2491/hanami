@@ -179,11 +179,18 @@ func main() {
 	// reverse proxy bounds it; it's generous (30 min default) because a max-size transfer
 	// on a slow link is legitimate and no handler streams a long-lived response. The
 	// required reverse proxy should still set a tighter connection-level bound.
+	// MaxHeaderBytes bounds pre-auth CPU. Go's 1 MB default lets an unauthenticated
+	// client send a BUD-11 token stuffed with tags that costs ~19 ms to parse and
+	// signature-verify BEFORE any membership check can reject it, which is a cheap
+	// way to eat a core. 32 KB is far above any legitimate request here (the largest
+	// is an auth token with many "x" tags, low single-digit KB) and in line with what
+	// nginx and Caddy allow.
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           handler,
 		ReadHeaderTimeout: 15 * time.Second,
 		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    32 << 10,
 	}
 	if cfg.RequestTimeoutSec > 0 {
 		srv.ReadTimeout = time.Duration(cfg.RequestTimeoutSec) * time.Second

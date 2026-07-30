@@ -13,6 +13,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -76,36 +77,59 @@ func ParseAuth(header string) (*nostr.Event, error) {
 	return &ev, nil
 }
 
-// TokenServerMismatch reports whether the token carries a `server` tag naming a
-// DIFFERENT server than serviceURL: a token some other Blossom server received
-// and is replaying here. hanami's own outbound tokens always carry the target's
-// bare hostname (AuthHeader below) and are handed to every server a member
-// uses, so a hostile or compromised server in that list could otherwise replay
-// a member's signed list/upload/delete tokens against their own hanami. Tokens
-// without a `server` tag (some third-party clients) are unaffected. Accepts the
-// bare lowercase hostname (BUD-11's form) or a full URL whose hostname matches
-// (the compliance suite's form); ports are ignored since serviceURL and the
-// public URL can legitimately differ behind a proxy.
-func TokenServerMismatch(ev *nostr.Event, serviceURL string) bool {
-	our := ""
-	if u, err := url.Parse(serviceURL); err == nil {
-		our = strings.ToLower(u.Hostname())
-	}
+// TokenServerMismatch reports whether the token carries a `server` tag that
+// isOurs rejects: a token some other Blossom server received and is replaying
+// here. hanami's own outbound tokens carry the target's bare hostname
+// (AuthHeader below) and are handed to every server a member uses, so a hostile
+// or compromised server in that list could otherwise replay a member's signed
+// list/upload/delete tokens against their own hanami.
+//
+// isOurs receives an already-normalized bare hostname and answers the ONLY
+// question that matters here: does this name identify this instance? It is a
+// predicate rather than a list because the answer isn't purely static (an IP
+// literal has to be checked against the machine's own addresses), and because
+// getting it wrong in the permissive direction silently voids this whole check.
+// In particular it must NOT be derived from Host-header admission policy, which
+// allows names for reasons unrelated to identity. See config.IsOwnName.
+//
+// Tokens with no `server` tag at all (some third-party clients) are unaffected:
+// there is no audience to contradict. A token naming several servers is
+// authorized for each, so any match accepts; tags are inside the signed event,
+// so an attacker can't add one.
+func TokenServerMismatch(ev *nostr.Event, isOurs func(host string) bool) bool {
 	found := false
 	for _, t := range ev.Tags {
 		if len(t) < 2 || t[0] != "server" {
 			continue
 		}
 		found = true
-		v := strings.ToLower(strings.TrimSpace(t[1]))
-		if v == our {
-			return false
-		}
-		if u, err := url.Parse(v); err == nil && u.Hostname() == our {
+		if n := normalizeHost(t[1]); n != "" && isOurs(n) {
 			return false
 		}
 	}
 	return found
+}
+
+// normalizeHost reduces a bare hostname, a host:port, or a full URL to a
+// comparable lowercase hostname, so a token's `server` tag (BUD-11 wants the
+// bare domain; the compliance suite sends a full URL) can be matched against a
+// request Host or a configured service_url.
+func normalizeHost(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if s == "" {
+		return ""
+	}
+	if strings.Contains(s, "://") {
+		u, err := url.Parse(s)
+		if err != nil {
+			return ""
+		}
+		return u.Hostname()
+	}
+	if h, _, err := net.SplitHostPort(s); err == nil {
+		s = h
+	}
+	return strings.Trim(strings.TrimSuffix(s, "."), "[]")
 }
 
 // AuthHeader builds an `Authorization: Nostr <base64>` header for a Blossom
@@ -128,8 +152,7 @@ func AuthHeader(ctx context.Context, s signer.Signer, verb, serverURL, sha256 st
 // authHeaderExp is AuthHeader with a caller-set expiry (seconds), also returning the
 // token's expiration so a cache can decide when to re-sign.
 func authHeaderExp(ctx context.Context, s signer.Signer, verb, serverURL, sha256 string, ttlSec int64) (string, nostr.Timestamp, error) {
-	u, err := url.Parse(serverURL)
-	if err != nil {
+	if _, err := url.Parse(serverURL); err != nil {
 		return "", 0, err
 	}
 	content := authContent[verb]
@@ -145,7 +168,10 @@ func authHeaderExp(ctx context.Context, s signer.Signer, verb, serverURL, sha256
 		Tags: nostr.Tags{
 			{"t", verb},
 			{"expiration", strconv.FormatInt(int64(exp), 10)},
-			{"server", strings.ToLower(u.Hostname())},
+			// normalizeHost, the same reduction the receiving side applies, so the
+			// round trip is symmetric (it also strips a trailing dot, which
+			// u.Hostname() keeps).
+			{"server", normalizeHost(serverURL)},
 		},
 	}
 	if sha256 != "" {
@@ -181,8 +207,11 @@ func ListAuthHeader(ctx context.Context, s signer.Signer, serverURL string) (str
 	if s == nil {
 		return "", nil
 	}
-	host := strings.ToLower(hostOf(serverURL))
-	key := s.PublicKey() + "|" + host
+	// normalizeHost, not a bare url.Parse: a scheme-less server URL parses with an
+	// EMPTY Hostname, which collapsed every such server to the cache key
+	// "<pubkey>|" and could hand a token signed for one server to another (which
+	// then rejects it as a foreign audience).
+	key := s.PublicKey() + "|" + normalizeHost(serverURL)
 	now := nostr.Now()
 
 	listAuthMu.Lock()
@@ -207,13 +236,4 @@ func ListAuthHeader(ctx context.Context, s signer.Signer, serverURL string) (str
 	listAuthCache[key] = cachedAuth{header: header, expires: exp}
 	listAuthMu.Unlock()
 	return header, nil
-}
-
-// hostOf returns a URL's lowercase hostname (empty on a parse error).
-func hostOf(u string) string {
-	p, err := url.Parse(u)
-	if err != nil {
-		return ""
-	}
-	return p.Hostname()
 }

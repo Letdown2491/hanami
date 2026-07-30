@@ -12,7 +12,6 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 
 	"hanami/internal/blobstore"
-	hanamiblossom "hanami/internal/blossom"
 	"hanami/internal/config"
 )
 
@@ -40,15 +39,16 @@ func New(cfg *config.Config, store *blobstore.Store) (*khatru.Relay, *blossom.Bl
 		if auth == nil {
 			return true, "authorization required: sign a Blossom (kind 24242) event", 401
 		}
-		// A valid token whose `server` tag names ANOTHER host is a replay: hanami's
-		// own client hands signed tokens (tagged with the target's hostname) to
-		// every server a member uses, so a hostile or compromised server in that
-		// list could otherwise replay a member's list/upload/delete tokens here.
-		// Compared against bl.ServiceURL (not cfg) so tests that rebind the listen
-		// URL after startup stay truthful.
-		if hanamiblossom.TokenServerMismatch(auth, bl.ServiceURL) {
-			return true, "authorization is bound to a different server", 401
-		}
+		// NOTE: token audience (the `server` tag, i.e. rejecting a token signed for
+		// another server and replayed here) is NOT checked in these hooks. They
+		// receive no request, so they cannot consult the instance's own identity the
+		// way dashboard.blossomGuard does, and that guard fronts every wire request
+		// in production. Every path this gate serves is audience-checked there:
+		// upload and HEAD /upload, DELETE, GET /list (owned outright), and blob
+		// GET/HEAD on a private instance. Keep it that way when adding a hook, and
+		// note the corollary: a BARE server.New relay (what
+		// internal/blossom/integration_test.go mounts) has no replay protection at
+		// all, so don't mount one where untrusted clients can reach it.
 		if !cfg.IsMemberOrPeer(auth.PubKey) {
 			return true, "not a member or authorized peer of this hanami instance", 403
 		}

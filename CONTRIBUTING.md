@@ -38,6 +38,7 @@ go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
 - **gofmt**: all code is gofmt-clean.
 - **Tests**: new behavior needs tests; a bug fix should come with a test that fails without it. Tests are offline and deterministic (no live network).
+- **Blossom wire changes**: if you touch the wire surface (`internal/dashboard/blossomguard.go`, `media.go`, `wirelist.go`, `mirror.go`, `csrf.go`, or `internal/server/server.go`), re-run the compliance suite as well, see [docs/blossom-compliance.md](docs/blossom-compliance.md). `go test` alone cannot catch a spec regression.
 - **No em dashes** in code, comments, docs, or UI copy (a project style preference).
 
 ## Commit messages

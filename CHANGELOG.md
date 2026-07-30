@@ -8,10 +8,11 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [0.13.0] - 2026-07-29
 
-Full Blossom protocol compliance. The hzrd149/blossom-compliance suite now passes clean
-(179 pass, 0 warn, 0 fail; every remaining skip is an optional feature reported honestly).
+Full Blossom protocol compliance. The hzrd149/blossom-compliance suite now passes clean:
+0 warnings, 0 failures, and 10 skips that are all optional features reported honestly
+rather than faked.
 The suite was run locally against source with the test identity whitelisted as a member;
-the previous deployed run scored 27 pass / 50 warn / 7 fail, almost all of it one root
+the previous deployed run scored 27 pass / 50 warn / 6 fail, almost all of it one root
 cause: the CSRF guard answered unauthenticated Blossom probes with 403, so spec-following
 clients never got the 401 that tells them to attach auth. Shipped with a four-lens review
 (performance / security / DRY / philosophy) of the whole diff, its confirmed findings
@@ -23,8 +24,11 @@ fixed. No data or event-kind changes.
   inbound checked that a token was signed for *this* server, so a hostile or compromised
   server in a member's own server list could replay their list/upload/delete tokens here
   (enumerate their blobs, burn their quota, delete their files). Every wire gate now
-  rejects a token whose `server` tag names another host; tokens without the tag (some
-  third-party clients) are unaffected.
+  rejects a token whose `server` tag names none of the hosts this instance answers to:
+  the host the client actually dialed, the configured `service_url`, and any
+  `allowed_hosts` alias. Federation is unaffected, since a peer reached at a `.fips`,
+  Tailscale, or LAN name signs for the name it dialed; tokens with no `server` tag at all
+  (some third-party clients) are unaffected too.
 - **Upload slots can no longer be held by strangers.** A self-signed (or replayed) valid
   token used to reach khatru's handler, which allocates the client-declared Content-Length
   and holds an ingest slot before running the member gate; wrong-audience and non-member
@@ -32,6 +36,13 @@ fixed. No data or event-kind changes.
 - **A khatru delete crash is fenced off.** khatru's delete handler nil-dereferences on a
   missing token for any 65-char path; the guard's 401 pre-check now matches khatru's own
   route shape exactly (not just hex paths), so no deletable path reaches the panic.
+- **Request headers are capped at 32 KB.** Go's 1 MB default let an unauthenticated
+  client send an oversized BUD-11 token whose parsing and signature verification cost
+  around 19 ms of CPU before any membership check could reject it.
+- **A stale `/list` token can no longer be handed to the wrong server.** The signed-token
+  cache keyed on a hostname derived with a plain `url.Parse`, which is empty for a
+  scheme-less server URL, so every such server collapsed onto one cache entry and could
+  receive a token signed for a different one.
 
 ### Added
 - **`PUT`/`HEAD /media` (BUD-05) as identity optimization.** hanami transcodes nothing, so
@@ -74,6 +85,16 @@ fixed. No data or event-kind changes.
   real size and type instead of zeroes.
 - **`PUT /report` answers an honest 501.** khatru's handler reads zero body bytes and 400s
   every report while looking like support; hanami doesn't process reports, and now says so.
+
+### Documentation
+- **A BUD support table in the README**, stating per BUD what is implemented and what
+  isn't (no `nip94` field, no `/report`, `/media` is identity-only so it strips no EXIF),
+  plus the caveat the score hides: compliance means a whitelisted npub's client works, not
+  that any stranger's client can upload.
+- **`docs/blossom-compliance.md`**: how to reproduce a compliance run against a scratch
+  instance, including the suite patch that lets a members-only server be tested at all
+  (the suite signs with a random key per test and has no way to pin it), what each
+  remaining skip means, and how to read a run against a live deployment.
 
 ## [0.12.4] - 2026-07-25
 

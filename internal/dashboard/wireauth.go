@@ -6,8 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	khatrublossom "github.com/fiatjaf/khatru/blossom"
 	"github.com/nbd-wtf/go-nostr"
@@ -29,16 +32,16 @@ func (d *Dashboard) wireAuthMember(r *http.Request, verb string) (*nostr.Event, 
 		return nil, "invalid \"Authorization\": " + err.Error(), http.StatusUnauthorized
 	}
 	if ev == nil {
-		return nil, "authorization required: sign a Blossom (kind 24242) event", http.StatusUnauthorized
+		return nil, errAuthRequired, http.StatusUnauthorized
 	}
-	if blossom.TokenServerMismatch(ev, d.cfg.ServiceURL) {
-		return nil, "authorization is bound to a different server", http.StatusUnauthorized
+	if d.tokenAudienceMismatch(ev) {
+		return nil, errForeignAudience, http.StatusUnauthorized
 	}
 	if ev.Tags.FindWithValue("t", verb) == nil {
 		return nil, "authorization must be a t=" + verb + " token", http.StatusForbidden
 	}
 	if !d.cfg.IsMemberOrPeer(ev.PubKey) {
-		return nil, "not a member or authorized peer of this server", http.StatusForbidden
+		return nil, errNotMember, http.StatusForbidden
 	}
 	return ev, "", 0
 }
@@ -51,10 +54,89 @@ func (d *Dashboard) wireAuthMember(r *http.Request, verb string) (*nostr.Event, 
 // reads are disabled a HEAD must be gated here the same way GET is.
 func (d *Dashboard) hasMemberWireAuth(r *http.Request) bool {
 	ev, err := blossom.ParseAuth(r.Header.Get("Authorization"))
-	if err != nil || ev == nil || blossom.TokenServerMismatch(ev, d.cfg.ServiceURL) {
+	if err != nil || ev == nil || d.tokenAudienceMismatch(ev) {
 		return false
 	}
 	return d.cfg.IsMemberOrPeer(ev.PubKey)
+}
+
+// tokenAudienceMismatch reports whether a BUD-11 token was signed for some
+// OTHER server (replay) rather than for this one. See config.IsOwnName for the
+// audience; deliberately NOT the request's own Host header, which hostGuard
+// admits for any IP literal or `.fips` name and therefore cannot establish
+// identity: an attacker advertising a Blossom server by IP would otherwise
+// replay a member's tokens here behind a matching Host.
+func (d *Dashboard) tokenAudienceMismatch(ev *nostr.Event) bool {
+	return blossom.TokenServerMismatch(ev, d.isOwnName)
+}
+
+// rejectForeignToken answers 401 and reports true when the request carries a
+// valid token signed for a DIFFERENT server. A missing or unparseable token is
+// left alone for the endpoint's own handler to answer, so probe-then-authenticate
+// clients still get the protocol's 401 rather than a confusing audience error.
+// Used on the pass-through paths whose khatru hooks cannot see the request Host.
+func (d *Dashboard) rejectForeignToken(w http.ResponseWriter, r *http.Request) bool {
+	ev, err := blossom.ParseAuth(r.Header.Get("Authorization"))
+	if err != nil || ev == nil {
+		return false
+	}
+	if d.tokenAudienceMismatch(ev) {
+		wireError(w, errForeignAudience, http.StatusUnauthorized)
+		return true
+	}
+	return false
+}
+
+// Wire error strings shared by the guard pre-checks and the owned handlers, so a
+// client (or a doc) can match on one spelling per condition.
+const (
+	errForeignAudience = "authorization is bound to a different server"
+	errAuthRequired    = "authorization required: sign a Blossom (kind 24242) event"
+	errNotMember       = "not a member or authorized peer of this hanami instance"
+)
+
+// isOwnName answers "is this hostname me?" for token audiences: the configured
+// names (config.IsOwnName), plus an IP literal that is one of THIS machine's own
+// bound addresses, so a peer dialing a Tailscale or LAN address keeps working
+// with no configuration while a stranger's IP is refused. A NAT'd instance
+// dialed at its public IP needs that IP in allowed_hosts.
+func (d *Dashboard) isOwnName(host string) bool {
+	if d.cfg.IsOwnName(host) {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return localAddr(ip)
+	}
+	return false
+}
+
+// localAddrs caches this machine's bound IPs. Interfaces change (a mesh or VPN
+// comes up), so the set is refreshed rather than read once at startup, and only
+// on the rare path where a token names a bare IP.
+var (
+	localAddrMu   sync.Mutex
+	localAddrSet  map[string]bool
+	localAddrWhen time.Time
+)
+
+func localAddr(ip net.IP) bool {
+	if ip.IsLoopback() {
+		return true
+	}
+	localAddrMu.Lock()
+	defer localAddrMu.Unlock()
+	if localAddrSet == nil || time.Since(localAddrWhen) > time.Minute {
+		set := map[string]bool{}
+		if addrs, err := net.InterfaceAddrs(); err == nil {
+			for _, a := range addrs {
+				if n, ok := a.(*net.IPNet); ok {
+					set[n.IP.String()] = true
+				}
+			}
+			localAddrSet, localAddrWhen = set, time.Now()
+		}
+	}
+	return localAddrSet[ip.String()]
 }
 
 // readVerifiedBody buffers a request body (already size-bounded by the caller
