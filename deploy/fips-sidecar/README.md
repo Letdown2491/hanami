@@ -20,6 +20,14 @@ Two containers sharing one network namespace:
 directly, since FIPS's `node.identity.nsec` accepts hex. Then `<npub>.fips` is the
 node key your primary authorizes.
 
+Keeping those two keys the same is **load-bearing**, not just tidy. Since 0.13.0 a
+BUD-11 token is checked against the names this instance answers to, and a node
+derives its own mesh name from its node key. So if `FIPS_NSEC` and
+`data/instance_key` differ, the primary signs its backups for the mesh name it
+dialed, this node computes a different one, and every backup is refused with
+`authorization is bound to a different server` (HTTP 401). If you must run them on
+separate keys, put the dialed `<npub>.fips` name in this node's `allowed_hosts`.
+
 ## Run
 
 ```sh
