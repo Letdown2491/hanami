@@ -134,10 +134,17 @@ func readVerifiedBody(r *http.Request) (body []byte, sha string, msg string, cod
 		return nil, "", "malformed X-SHA-256 header", http.StatusBadRequest
 	}
 	var buf bytes.Buffer
+	// One allocation instead of ReadAll's doubling churn. NOTE this commits memory
+	// on the client's word before the bytes arrive: a member can declare a large
+	// Content-Length, send one byte, and hold that much until the request times
+	// out. Bounded by MaxBytesReader and the ingest semaphore (and khatru's old
+	// handler did the same with make([]byte, 50, size)), so it is a member-only
+	// lever, not an anonymous one. A chunked upload declares nothing, so it grows
+	// from a floor instead, trading a few reallocations for not trusting a header.
 	if n := r.ContentLength; n > 0 {
-		// One allocation instead of ReadAll's doubling churn. Capped so a spoofed
-		// Content-Length can't allocate ahead of the bytes actually arriving.
 		buf.Grow(int(min(n, 128<<20)))
+	} else {
+		buf.Grow(8 << 20)
 	}
 	h := sha256.New()
 	if _, err := io.Copy(io.MultiWriter(&buf, h), r.Body); err != nil {

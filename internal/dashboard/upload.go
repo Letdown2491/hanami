@@ -94,12 +94,15 @@ func (d *Dashboard) storeUpload(w http.ResponseWriter, r *http.Request, tokenVer
 		wireError(w, msg, code)
 		return
 	}
-	// Refuse an upload the quota can't hold BEFORE buffering it, but only when the
-	// client declared a hash: dedup credit needs one, and without it a member at
-	// quota re-uploading a blob they already own would be wrongly refused. Skipping
-	// the pre-check otherwise costs only wasted ingest work by an authenticated
-	// member, which keepLocal then rejects authoritatively.
-	if declared := strings.ToLower(strings.TrimSpace(r.Header.Get("X-SHA-256"))); isSHA256(declared) && r.ContentLength > 0 {
+	// Refuse an upload the quota can't hold BEFORE buffering it, but only for a
+	// body big enough to be worth an extra quota question, and only when the client
+	// declared a hash. The hash is needed for dedup credit: without it a member at
+	// quota re-uploading a blob they already own would be wrongly refused. The size
+	// floor matters because a quota check is O(blobs owned) against a single-
+	// connection SQLite (see quotaReject), so paying it to avoid buffering a small
+	// body is a bad trade, and keepLocal decides authoritatively either way.
+	if declared := strings.ToLower(strings.TrimSpace(r.Header.Get("X-SHA-256"))); isSHA256(declared) &&
+		r.ContentLength >= quotaPrecheckMinBytes {
 		if msg, code := d.quotaReject(ev.PubKey, declared, r.ContentLength); code != 0 {
 			wireError(w, msg, code)
 			return
@@ -133,6 +136,10 @@ func (d *Dashboard) storeUpload(w http.ResponseWriter, r *http.Request, tokenVer
 	}
 	d.writeBlobDescriptor(w, sha, len(body), ctype, ext)
 }
+
+// quotaPrecheckMinBytes is the body size above which storeUpload asks the quota
+// question before buffering. Below it, the buffer is cheaper than the scan.
+const quotaPrecheckMinBytes = 4 << 20
 
 // sniffBlobType decides a stored blob's content type from its BYTES, falling
 // back to the client's declared type only when the content is unrecognisable.

@@ -106,7 +106,9 @@ fixed. No data or event-kind changes.
   and `/list`. khatru re-buffered and re-hashed the blob a second time (doubling peak
   memory for any upload that declared `X-SHA-256`), re-verified a token just verified,
   and wrote a descriptor with no room for BUD-08's field. One implementation now serves
-  `/upload` and `/media`, an upload holds one copy of the blob rather than two, and the
+  `/upload` and `/media`, an upload that declares `X-SHA-256` holds one copy of the blob
+  rather than two (hanami's own client never declared it, so its uploads were already
+  single-copy), and the
   guard sheds the pile of pre-checks it needed to patch khatru's behavior from outside.
   khatru's `RejectUpload` hook is kept as a backstop for a bare relay, like `RejectList`.
 - **Chunked uploads work.** khatru rejected any upload without a `Content-Length` with a

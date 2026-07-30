@@ -23,6 +23,10 @@ service_url = "http://127.0.0.1:8787"
 # isolated space.
 owner_npub = "npub1replace_this_with_your_own_npub"
 
+# Per-member storage quotas are set in Settings -> Members, not here. A member with
+# no quota is free to check; once one is set, every upload by that member sums their
+# stored bytes, which scales with the number of blobs they own.
+#
 # Whitelisted members. Each listed npub can sign into the dashboard (with its own
 # isolated space) and upload/delete/list on the built-in Blossom server over the
 # wire (BUD-11 auth). Leave empty for an owner-only instance; the owner is always

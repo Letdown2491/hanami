@@ -76,7 +76,12 @@ upload-concurrency cap, and image-decode/upload size caps.
   nftables per-source connection caps, or an nginx front. Pair with fail2ban.
 - **Storage.** Uploads consume disk. Set per-member quotas from the owner admin
   section (Settings -> Members) to bound each member; watch `data_dir` for the
-  instance total. `max_concurrent_uploads` bounds *memory* (not disk): budget
+  instance total. A member with **no** quota costs nothing to check, but once a
+  quota is set every upload and BUD-06 pre-flight for that member sums their
+  stored bytes, which scales with how many blobs they own and runs on the index's
+  single connection. At a few thousand blobs it is sub-millisecond; at tens of
+  thousands it is worth measuring, since a slow sum also queues blob reads behind
+  it. `max_concurrent_uploads` bounds *memory* (not disk): budget
   `max_concurrent_uploads × max_blob_size`. The 8 × 100 MB default wants several GB
   free, so on a 1-2 GB VPS set it to 4 or lower.
 - **Backups.** Back up the **entire `data_dir`** — it is all key-equivalent.

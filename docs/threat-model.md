@@ -108,6 +108,11 @@ These are real and, where inherent, will not be "fixed" so much as understood.
   amount (roughly the concurrent-upload limit times the max upload size). Per-member
   quotas are reserved atomically against in-flight uploads on every path, wire included;
   the aggregate peer ceiling is still a committed-only read.
+- **A member can hold an ingest slot's worth of memory on an unverified header.** An
+  upload's buffer is sized from the declared `Content-Length` before the bytes arrive, so
+  a member can declare a large body, send one byte, and hold that much until the request
+  times out. Bounded by `max_blob_size`, `max_concurrent_uploads`, and
+  `request_timeout_sec`, and it requires a whitelisted key.
 - **Unindexed blobs share byte-level metadata.** A blob not yet in your drive has no
   per-owner drive node, so co-owners of identical bytes share its stored MIME/timestamp.
   Adopting a blob into your drive gives it per-owner metadata. (Files in your drive are not
