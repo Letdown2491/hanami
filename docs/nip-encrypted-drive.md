@@ -75,7 +75,7 @@ A file that fits in one segment is just the N = 1 case (a single 0x01 segment), 
 - Public files: omit blobKey; blobHash is the sha256 of the plaintext bytes as usual for Blossom.
 - ox (private files, optional): the sha256 of the plaintext. For a private file blobHash is the ciphertext hash, which changes on every encryption, so ox is the stable content identity, used to verify plaintext integrity and to skip re-uploading a file already held. Public files omit ox: their blobHash already is the plaintext hash.
 - Folders may carry optional display fields (e.g. color, emoji).
-- File bytes are stored and retrieved as content-addressed blobs per BUD-01 (GET/HEAD) and BUD-02 (upload/list/delete); the servers field follows BUD-03. The Blossom server stays oblivious: it only ever sees an opaque blob.
+- File bytes are stored and retrieved as content-addressed blobs per BUD-01 (GET/HEAD), BUD-02 (upload), and BUD-12 (list/delete); the servers field follows BUD-03. The Blossom server stays oblivious: it only ever sees an opaque blob.
 - Extra fields: clients MAY include additional application-specific fields, and MUST preserve unknown fields when re-publishing a node, so different clients interoperate without dropping each other's data. The names v and history are reserved (see Versioning).
 
 ## Deletes

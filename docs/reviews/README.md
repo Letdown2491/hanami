@@ -9,6 +9,8 @@ kept up to date.
 - `security-review-0.9.0.md` — security review that gated 0.9.0.
 - `ux-review-0.9.5.md` — whole-product UX and accessibility review that gated 0.9.5.
 - `audit-0.11.0.md` — security, performance, and durability audit that gated 0.11.0.
+- `review-0.13.0.md` — four-lens review (performance, security, DRY, philosophy) that
+  gated the 0.13.0 Blossom-compliance release, over four rounds.
 
 For what actually changed in each release, see [CHANGELOG.md](../../CHANGELOG.md). For the
 current security model, guarantees, and known limitations, see
