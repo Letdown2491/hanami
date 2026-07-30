@@ -44,9 +44,14 @@ for identity.
 - **SSRF-guarded outbound**: every server-initiated fetch is screened (post-resolution IP
   check, redirect re-validation, metadata IPs denied).
 - **Browser-origin safety**: session cookies are HttpOnly, Secure over HTTPS, and
-  SameSite=Lax; mutations are POST-only behind a same-origin CSRF guard; any scriptable
-  blob type is forced to `application/octet-stream` with an attachment disposition on the
-  raw wire, so a member's uploaded HTML/JS cannot execute on the dashboard origin.
+  SameSite=Lax; dashboard mutations are POST-only behind a same-origin CSRF guard. The
+  Blossom wire mutations (PUT/DELETE) are CSRF-exempt by design: they never consult
+  cookies, every mutation is gated on a per-request BUD-11 signature (bound to this
+  server's hostname, so tokens signed for another server can't be replayed here), and
+  spec-following clients need the protocol's own 401 to know to attach auth. Any
+  scriptable blob type is forced to `application/octet-stream` with an attachment
+  disposition on the raw wire, so a member's uploaded HTML/JS cannot execute on the
+  dashboard origin.
 - **Template safety**: every page is auto-escaped; user-controlled markdown is rendered
   with raw HTML disabled under its own strict CSP and a sandboxed iframe.
 - **At-rest hardening**: the data directory is created 0700 and secrets 0600.

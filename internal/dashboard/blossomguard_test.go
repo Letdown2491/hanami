@@ -32,12 +32,13 @@ func TestBlossomGuard(t *testing.T) {
 	}
 
 	// 1. Inbound /mirror is owned by hanami, not khatru: an invalid-auth request is
-	// rejected (403) by our handler before any fetch, so the SSRF URL is never hit
-	// (khatru would have fetched it pre-gate). "Nostr x" fails ParseAuth → 403.
+	// rejected (401, unusable credential) by our handler before any fetch, so the
+	// SSRF URL is never hit (khatru would have fetched it pre-gate). "Nostr x"
+	// fails ParseAuth → 401.
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, wire(http.MethodPut, "/mirror", `{"url":"http://169.254.169.254/"}`))
-	if rec.Code != http.StatusForbidden {
-		t.Errorf("PUT /mirror (bad auth) = %d, want 403 (rejected before any fetch)", rec.Code)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("PUT /mirror (bad auth) = %d, want 401 (rejected before any fetch)", rec.Code)
 	}
 
 	// 2. A spoofed-Content-Length upload is rejected before khatru allocates.
@@ -70,11 +71,26 @@ func TestBlossomGuard(t *testing.T) {
 		t.Error("preflight should not reach the relay")
 	}
 
-	// 5. A within-cap upload is not short-circuited: it reaches the relay.
+	// 5. A within-cap upload is not short-circuited: it reaches the relay. Sent
+	// with NO Authorization: the wire surface is CSRF-exempt by path, and an
+	// unauthenticated probe must reach khatru's own 401 (the probe-then-auth
+	// flow); a present-but-invalid token is 401'd by the guard instead (BUD-11).
+	before = relayHits
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/upload", strings.NewReader("hello")))
+	if relayHits != before+1 {
+		t.Errorf("in-cap upload should reach the relay (hits %d -> %d)", before, relayHits)
+	}
+
+	// 6. A present-but-invalid token is rejected 401 in the guard (khatru would
+	// answer 404), and never reaches the relay.
 	before = relayHits
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, wire(http.MethodPut, "/upload", "hello"))
-	if relayHits != before+1 {
-		t.Errorf("in-cap upload should reach the relay (hits %d -> %d)", before, relayHits)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("invalid-token upload = %d, want 401", rec.Code)
+	}
+	if relayHits != before {
+		t.Error("invalid-token upload should not reach the relay")
 	}
 }

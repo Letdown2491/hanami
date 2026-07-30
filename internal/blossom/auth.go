@@ -3,7 +3,9 @@
 // fast-path that reads blobs straight from the built-in store in-process. It is
 // the counterpart to the server half (which uses khatru/blossom); this package
 // never imports it, the two only meet over the wire, keeping the client
-// honestly generic against any Blossom server.
+// honestly generic against any Blossom server. The one shared piece is inbound
+// token verification (ParseAuth, TokenServerMismatch): the server surface leans
+// on it so both halves agree on what a valid token is.
 package blossom
 
 import (
@@ -72,6 +74,38 @@ func ParseAuth(header string) (*nostr.Event, error) {
 		return nil, fmt.Errorf("authorization has expired")
 	}
 	return &ev, nil
+}
+
+// TokenServerMismatch reports whether the token carries a `server` tag naming a
+// DIFFERENT server than serviceURL: a token some other Blossom server received
+// and is replaying here. hanami's own outbound tokens always carry the target's
+// bare hostname (AuthHeader below) and are handed to every server a member
+// uses, so a hostile or compromised server in that list could otherwise replay
+// a member's signed list/upload/delete tokens against their own hanami. Tokens
+// without a `server` tag (some third-party clients) are unaffected. Accepts the
+// bare lowercase hostname (BUD-11's form) or a full URL whose hostname matches
+// (the compliance suite's form); ports are ignored since serviceURL and the
+// public URL can legitimately differ behind a proxy.
+func TokenServerMismatch(ev *nostr.Event, serviceURL string) bool {
+	our := ""
+	if u, err := url.Parse(serviceURL); err == nil {
+		our = strings.ToLower(u.Hostname())
+	}
+	found := false
+	for _, t := range ev.Tags {
+		if len(t) < 2 || t[0] != "server" {
+			continue
+		}
+		found = true
+		v := strings.ToLower(strings.TrimSpace(t[1]))
+		if v == our {
+			return false
+		}
+		if u, err := url.Parse(v); err == nil && u.Hostname() == our {
+			return false
+		}
+	}
+	return found
 }
 
 // AuthHeader builds an `Authorization: Nostr <base64>` header for a Blossom

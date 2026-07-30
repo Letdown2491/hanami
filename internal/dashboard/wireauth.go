@@ -1,62 +1,133 @@
 package dashboard
 
 import (
-	"encoding/base64"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
-	"strconv"
 	"strings"
 
+	khatrublossom "github.com/fiatjaf/khatru/blossom"
 	"github.com/nbd-wtf/go-nostr"
+
+	"hanami/internal/blossom"
 )
 
-// wireMemberAuthed reports whether the request carries a valid BUD-11 (kind
-// 24242) authorization event signed by a member or authorized peer. It mirrors
-// the verification khatru/blossom applies before its Reject* hooks (base64 Nostr
-// token, kind, id, signature, non-expired), then applies hanami's membership
-// gate. Used to close the HEAD metadata oracle: khatru serves HEAD /<sha>
-// without consulting the RejectGet hook, so when public reads are disabled a
-// HEAD must be gated here the same way GET is.
-func (d *Dashboard) wireMemberAuthed(r *http.Request) bool {
-	tok := r.Header.Get("Authorization")
-	if !strings.HasPrefix(tok, "Nostr ") {
-		return false
-	}
-	raw, err := base64.StdEncoding.DecodeString(tok[6:])
+// wireAuthMember validates a BUD-11 token for a wire endpoint hanami owns
+// (/mirror, /media, /list): token present, valid, bound to THIS server (a
+// `server` tag naming another host is a replayed token, see
+// blossom.TokenServerMismatch), carrying the required `t` verb, and signed by a
+// member or authorized peer — the gate runs BEFORE the caller does any work on
+// the request. Returns the event, or (nil, reason, status) for the caller to
+// write. Missing and invalid tokens are both 401 (the credential is absent or
+// unusable); a valid token with the wrong verb or a non-member key is 403.
+func (d *Dashboard) wireAuthMember(r *http.Request, verb string) (*nostr.Event, string, int) {
+	ev, err := blossom.ParseAuth(r.Header.Get("Authorization"))
 	if err != nil {
+		return nil, "invalid \"Authorization\": " + err.Error(), http.StatusUnauthorized
+	}
+	if ev == nil {
+		return nil, "authorization required: sign a Blossom (kind 24242) event", http.StatusUnauthorized
+	}
+	if blossom.TokenServerMismatch(ev, d.cfg.ServiceURL) {
+		return nil, "authorization is bound to a different server", http.StatusUnauthorized
+	}
+	if ev.Tags.FindWithValue("t", verb) == nil {
+		return nil, "authorization must be a t=" + verb + " token", http.StatusForbidden
+	}
+	if !d.cfg.IsMemberOrPeer(ev.PubKey) {
+		return nil, "not a member or authorized peer of this server", http.StatusForbidden
+	}
+	return ev, "", 0
+}
+
+// hasMemberWireAuth reports whether the request carries a valid BUD-11 (kind
+// 24242) authorization event, bound to this server, signed by a member or
+// authorized peer. The silent-bool sibling of wireAuthMember (no verb
+// requirement, no error detail). Used to close the HEAD metadata oracle: khatru
+// serves HEAD /<sha> without consulting the RejectGet hook, so when public
+// reads are disabled a HEAD must be gated here the same way GET is.
+func (d *Dashboard) hasMemberWireAuth(r *http.Request) bool {
+	ev, err := blossom.ParseAuth(r.Header.Get("Authorization"))
+	if err != nil || ev == nil || blossom.TokenServerMismatch(ev, d.cfg.ServiceURL) {
 		return false
 	}
-	var ev nostr.Event
-	if err := json.Unmarshal(raw, &ev); err != nil {
-		return false
+	return d.cfg.IsMemberOrPeer(ev.PubKey)
+}
+
+// readVerifiedBody buffers a request body (already size-bounded by the caller
+// via MaxBytesReader) in one preallocated pass, hashing as it reads, and
+// verifies any declared X-SHA-256 against the actual bytes: malformed header
+// 400, over-limit read 413, mismatch 409 (BUD-02/05/06). Returns the body and
+// its hash so callers can store it or replay it to khatru. code 0 = ok.
+func readVerifiedBody(r *http.Request) (body []byte, sha string, msg string, code int) {
+	declared := strings.ToLower(strings.TrimSpace(r.Header.Get("X-SHA-256")))
+	if declared != "" && !isSHA256(declared) {
+		return nil, "", "malformed X-SHA-256 header", http.StatusBadRequest
 	}
-	if ev.Kind != 24242 || !ev.CheckID() {
-		return false
+	var buf bytes.Buffer
+	if n := r.ContentLength; n > 0 {
+		// One allocation instead of ReadAll's doubling churn. Capped so a spoofed
+		// Content-Length can't allocate ahead of the bytes actually arriving.
+		buf.Grow(int(min(n, 128<<20)))
 	}
-	if ok, _ := ev.CheckSignature(); !ok {
-		return false
+	h := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(&buf, h), r.Body); err != nil {
+		return nil, "", "blob exceeds the server's max size", http.StatusRequestEntityTooLarge
 	}
-	exp := ev.Tags.Find("expiration")
-	if len(exp) < 2 {
-		return false // BUD-11 requires an expiration; a missing one is not a valid token
+	sha = hex.EncodeToString(h.Sum(nil))
+	if declared != "" && declared != sha {
+		return nil, "", "X-SHA-256 does not match the uploaded content", http.StatusConflict
 	}
-	n, err := strconv.ParseInt(exp[1], 10, 64)
-	if err != nil || nostr.Timestamp(n) < nostr.Now() {
-		return false
-	}
-	return d.cfg.IsMember(ev.PubKey) || d.cfg.IsAuthorizedPeer(ev.PubKey)
+	return buf.Bytes(), sha, "", 0
+}
+
+// writeBlobDescriptor returns the BUD-02 blob descriptor for a stored blob.
+// Shared by the owned wire endpoints (/mirror, /media).
+func (d *Dashboard) writeBlobDescriptor(w http.ResponseWriter, sha string, size int, ctype string) {
+	w.Header().Set("content-type", "application/json")
+	_ = json.NewEncoder(w).Encode(khatrublossom.BlobDescriptor{
+		URL:      strings.TrimRight(d.cfg.ServiceURL, "/") + "/" + sha,
+		SHA256:   sha,
+		Size:     size,
+		Type:     ctype,
+		Uploaded: nostr.Now(),
+	})
+}
+
+// wireError writes a Blossom-style error (X-Reason header + JSON message) for
+// the whole wire surface (guard pre-checks and owned handlers alike).
+func wireError(w http.ResponseWriter, msg string, code int) {
+	w.Header().Set("X-Reason", msg)
+	w.Header().Set("content-type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]string{"message": msg})
 }
 
 // isBlobPath reports whether p addresses a Blossom blob, i.e. /<64-hex-sha>[.ext]
 // (khatru's GET/HEAD/DELETE blob routes). Used to scope the raw-wire safe-serve
-// wrapper and the HEAD gate to actual blob reads, leaving relay/websocket and
-// other routes untouched.
+// wrapper, the HEAD gate, and the CSRF wire exemption to actual blob reads,
+// leaving relay/websocket and other routes untouched.
 func isBlobPath(p string) bool {
 	p = strings.TrimPrefix(p, "/")
 	if i := strings.IndexByte(p, '.'); i >= 0 {
 		p = p[:i]
 	}
 	return isSHA256(p)
+}
+
+// isKhatruBlobRoute mirrors khatru's own blob-route predicate exactly (65 chars
+// or a dot at index 65, no further slash) rather than hanami's stricter hex
+// check: the DELETE pre-check in blossomGuard must fire for every path khatru's
+// delete handler would accept, or a non-hex 65-char DELETE with no token still
+// reaches that handler's nil-dereference.
+func isKhatruBlobRoute(p string) bool {
+	if len(p) != 65 && strings.IndexByte(p, '.') != 65 {
+		return false
+	}
+	return len(p) > 1 && !strings.Contains(p[1:], "/")
 }
 
 // safeBlobWriter neutralises the content-type on the raw Blossom wire GET/HEAD.

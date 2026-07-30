@@ -61,11 +61,12 @@ Then open `https://files.example.com`, sign in with your `owner_npub` key
 | Dashboard (`/`, `/app/*`, `/view`, …) | **Members only**, session cookie; each member sees only their own space |
 | Admin (`/settings/members-*`) | **Owner-only**, manages the whitelist + quotas |
 | Blossom `GET /<sha>` | Public if `allow_public_reads = true`, else member-gated |
-| Blossom `PUT /upload`, `DELETE` | **Members only**, per-request BUD-11 signature |
+| Blossom `PUT /upload`, `/media`, `/mirror`, `DELETE`, `GET /list` | **Members only**, per-request BUD-11 signature (server-bound, replay-proof) |
 
 Defense-in-depth already in place: real per-member isolation (scoped enumeration +
 refcounted deletion, so one member's delete never touches another's copy), CSRF
-(same-origin) checks on mutations, a Host allowlist (DNS-rebinding), a strict CSP +
+(same-origin) checks on dashboard mutations (the cookie-free Blossom wire is instead
+gated per-request by BUD-11 signatures), a Host allowlist (DNS-rebinding), a strict CSP +
 `nosniff`, SSRF-guarded outbound fetches, content-addressed path validation, an
 upload-concurrency cap, and image-decode/upload size caps.
 

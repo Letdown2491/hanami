@@ -22,8 +22,10 @@ their Bloom origins.
 
 - **Built-in Blossom server**: built on `khatru/blossom`, the same
   production-proven Blossom module [haven](https://github.com/barrydeen/haven) uses,
-  over a content-addressed filesystem store, gated to a trusted allowlist of npubs
-  (BUD-01/02/04: upload / get / list / delete / mirror).
+  over a content-addressed filesystem store, gated to a trusted allowlist of npubs.
+  Passes the [blossom-compliance](https://github.com/hzrd149/blossom-compliance)
+  suite clean (BUD-01/02/04/05/06/11/12: upload / get / paginated list / delete /
+  mirror / media / upload requirements / auth).
 - **Keyless sign-in**: a NIP-07 browser extension (Alby, nos2x, …) or a NIP-46
   bunker; your key never touches the daemon. Any whitelisted npub can sign in,
   the `owner_npub` is the admin. The session **persists** across restarts and

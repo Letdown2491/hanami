@@ -63,9 +63,10 @@ func TestMirrorInbound(t *testing.T) {
 	if rec := put(authHdr(ownerSgn, "get", sha), src.URL); rec.Code != http.StatusForbidden {
 		t.Errorf("wrong verb = %d, want 403", rec.Code)
 	}
-	// Token commits to a different hash than the source serves → refused.
-	if rec := put(authHdr(ownerSgn, "upload", strings.Repeat("b", 64)), src.URL); rec.Code != http.StatusForbidden {
-		t.Errorf("hash mismatch = %d, want 403", rec.Code)
+	// Token commits to a different hash than the source serves → refused (BUD-04
+	// names this exact case 409 Conflict).
+	if rec := put(authHdr(ownerSgn, "upload", strings.Repeat("b", 64)), src.URL); rec.Code != http.StatusConflict {
+		t.Errorf("hash mismatch = %d, want 409", rec.Code)
 	}
 	if d.store.Has(sha) {
 		t.Fatal("nothing should be stored on the rejected paths")

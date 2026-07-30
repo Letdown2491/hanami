@@ -12,6 +12,7 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 
 	"hanami/internal/blobstore"
+	hanamiblossom "hanami/internal/blossom"
 	"hanami/internal/config"
 )
 
@@ -39,7 +40,16 @@ func New(cfg *config.Config, store *blobstore.Store) (*khatru.Relay, *blossom.Bl
 		if auth == nil {
 			return true, "authorization required: sign a Blossom (kind 24242) event", 401
 		}
-		if !cfg.IsMember(auth.PubKey) && !cfg.IsAuthorizedPeer(auth.PubKey) {
+		// A valid token whose `server` tag names ANOTHER host is a replay: hanami's
+		// own client hands signed tokens (tagged with the target's hostname) to
+		// every server a member uses, so a hostile or compromised server in that
+		// list could otherwise replay a member's list/upload/delete tokens here.
+		// Compared against bl.ServiceURL (not cfg) so tests that rebind the listen
+		// URL after startup stay truthful.
+		if hanamiblossom.TokenServerMismatch(auth, bl.ServiceURL) {
+			return true, "authorization is bound to a different server", 401
+		}
+		if !cfg.IsMemberOrPeer(auth.PubKey) {
 			return true, "not a member or authorized peer of this hanami instance", 403
 		}
 		return false, "", 0
@@ -70,10 +80,32 @@ func New(cfg *config.Config, store *blobstore.Store) (*khatru.Relay, *blossom.Bl
 			}
 			return false, "", 0
 		})
+	// The missing/invalid-token wire shape is pre-handled by dashboard's
+	// blossomGuard (khatru's delete handler nil-derefs on a nil auth before this
+	// hook runs); membership, x-tag, and existence policy live here.
 	bl.RejectDelete = append(bl.RejectDelete,
 		func(ctx context.Context, auth *nostr.Event, sha256, ext string) (bool, string, int) {
-			return memberGate(auth)
+			if reject, msg, code := memberGate(auth); reject {
+				return reject, msg, code
+			}
+			// BUD-02: the delete token must commit to this exact blob. khatru alone
+			// also honors a bare `server` tag, which would let a leaked single-blob
+			// delete token remove any of the holder's blobs.
+			if auth.Tags.FindWithValue("x", sha256) == nil {
+				return true, "authorization event has no \"x\" tag for this blob", 403
+			}
+			// BUD-12: deleting a blob that doesn't exist is a 404, not khatru's
+			// silent no-op 200 (Store.Delete on an absent row succeeds).
+			if bd, err := store.Get(ctx, sha256); err == nil && bd == nil {
+				return true, "blob not found", 404
+			}
+			return false, "", 0
 		})
+	// SHADOWED IN PRODUCTION: dashboard's blossomGuard routes every GET /list to
+	// ListInbound (BUD-12 pagination) before khatru sees it, so this hook runs
+	// only when the bare relay is mounted (integration tests). Kept so a bare
+	// server.New relay never serves an ungated list; its policy (member +
+	// own-list-only) must stay in lockstep with ListInbound — change both.
 	bl.RejectList = append(bl.RejectList,
 		func(ctx context.Context, auth *nostr.Event, pubkey string) (bool, string, int) {
 			if reject, msg, code := memberGate(auth); reject {

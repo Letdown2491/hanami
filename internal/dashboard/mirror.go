@@ -7,9 +7,6 @@ import (
 	"net/http"
 	"strings"
 
-	khatrublossom "github.com/fiatjaf/khatru/blossom"
-	"github.com/nbd-wtf/go-nostr"
-
 	"hanami/internal/blossom"
 )
 
@@ -21,24 +18,12 @@ import (
 // SSRF-guarded, size-bounded client, verify the bytes hash to a hash the token
 // committed to, and store under the member's ownership subject to their quota.
 func (d *Dashboard) MirrorInbound(w http.ResponseWriter, r *http.Request) {
-	auth, err := blossom.ParseAuth(r.Header.Get("Authorization"))
-	if err != nil {
-		mirrorError(w, "invalid authorization: "+err.Error(), http.StatusForbidden)
-		return
-	}
+	// BUD-04 mirror is authorized by an upload token. Auth + member gate FIRST,
+	// before any outbound fetch, so a stranger with any valid signed event can't
+	// drive the server's fetch.
+	auth, msg, code := d.wireAuthMember(r, "upload")
 	if auth == nil {
-		mirrorError(w, "authorization required: sign a Blossom (kind 24242) event", http.StatusUnauthorized)
-		return
-	}
-	// BUD-04 mirror is authorized by an upload token.
-	if auth.Tags.FindWithValue("t", "upload") == nil {
-		mirrorError(w, "authorization must be an upload token (t=upload)", http.StatusForbidden)
-		return
-	}
-	// Member gate FIRST, before any outbound fetch, so a stranger with any valid
-	// signed event can't drive the server's fetch.
-	if !d.cfg.IsMember(auth.PubKey) && !d.cfg.IsAuthorizedPeer(auth.PubKey) {
-		mirrorError(w, "not a member or authorized peer of this server", http.StatusForbidden)
+		wireError(w, msg, code)
 		return
 	}
 
@@ -46,7 +31,7 @@ func (d *Dashboard) MirrorInbound(w http.ResponseWriter, r *http.Request) {
 		URL string `json:"url"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&body); err != nil || strings.TrimSpace(body.URL) == "" {
-		mirrorError(w, `invalid request body (need {"url":"…"})`, http.StatusBadRequest)
+		wireError(w, `invalid request body (need {"url":"…"})`, http.StatusBadRequest)
 		return
 	}
 
@@ -56,7 +41,13 @@ func (d *Dashboard) MirrorInbound(w http.ResponseWriter, r *http.Request) {
 	for _, t := range auth.Tags {
 		if len(t) >= 2 && t[0] == "x" {
 			if sha := strings.ToLower(t[1]); d.store.Has(sha) {
-				d.writeMirrorDescriptor(w, sha, 0, "")
+				// Serve the stored blob's real size/type, not zeroes: BUD-02 clients
+				// read the descriptor they're handed.
+				size, ctype := 0, ""
+				if bd, err := d.store.Get(r.Context(), sha); err == nil && bd != nil {
+					size, ctype = bd.Size, bd.Type
+				}
+				d.writeBlobDescriptor(w, sha, size, ctype)
 				return
 			}
 		}
@@ -72,7 +63,7 @@ func (d *Dashboard) MirrorInbound(w http.ResponseWriter, r *http.Request) {
 
 	data, ctype, err := blossom.MirrorFetch(r.Context(), body.URL, d.cfg.MaxBlobSize)
 	if err != nil {
-		mirrorError(w, "couldn't mirror the blob: "+err.Error(), http.StatusBadGateway)
+		wireError(w, "couldn't mirror the blob: "+err.Error(), http.StatusBadGateway)
 		return
 	}
 	sum := sha256.Sum256(data)
@@ -81,36 +72,17 @@ func (d *Dashboard) MirrorInbound(w http.ResponseWriter, r *http.Request) {
 	// arbitrary fetched content under a hash the token never committed to (this
 	// also stops mirror being used to read back an internal endpoint's response).
 	if auth.Tags.FindWithValue("x", sha) == nil {
-		mirrorError(w, "mirrored blob hash matches no x tag in the authorization", http.StatusForbidden)
+		// BUD-04 names this exact case 409 Conflict.
+		wireError(w, "mirrored blob hash matches no x tag in the authorization", http.StatusConflict)
 		return
 	}
 	if err := d.keepLocal(r.Context(), auth.PubKey, sha, "", ctype, data); err != nil {
 		if err == errQuotaExceeded {
-			mirrorError(w, "storage quota exceeded", http.StatusRequestEntityTooLarge)
+			wireError(w, "storage quota exceeded", http.StatusRequestEntityTooLarge)
 			return
 		}
-		mirrorError(w, "couldn't store the blob: "+err.Error(), http.StatusInternalServerError)
+		wireError(w, "couldn't store the blob: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	d.writeMirrorDescriptor(w, sha, len(data), ctype)
-}
-
-// writeMirrorDescriptor returns the BUD-02 blob descriptor for a stored blob.
-func (d *Dashboard) writeMirrorDescriptor(w http.ResponseWriter, sha string, size int, ctype string) {
-	w.Header().Set("content-type", "application/json")
-	_ = json.NewEncoder(w).Encode(khatrublossom.BlobDescriptor{
-		URL:      strings.TrimRight(d.cfg.ServiceURL, "/") + "/" + sha,
-		SHA256:   sha,
-		Size:     size,
-		Type:     ctype,
-		Uploaded: nostr.Now(),
-	})
-}
-
-// mirrorError writes a Blossom-style error (X-Reason header + JSON message).
-func mirrorError(w http.ResponseWriter, msg string, code int) {
-	w.Header().Set("X-Reason", msg)
-	w.Header().Set("content-type", "application/json")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(map[string]string{"message": msg})
+	d.writeBlobDescriptor(w, sha, len(data), ctype)
 }

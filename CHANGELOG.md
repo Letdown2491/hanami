@@ -6,6 +6,75 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-07-29
+
+Full Blossom protocol compliance. The hzrd149/blossom-compliance suite now passes clean
+(179 pass, 0 warn, 0 fail; every remaining skip is an optional feature reported honestly).
+The suite was run locally against source with the test identity whitelisted as a member;
+the previous deployed run scored 27 pass / 50 warn / 7 fail, almost all of it one root
+cause: the CSRF guard answered unauthenticated Blossom probes with 403, so spec-following
+clients never got the 401 that tells them to attach auth. Shipped with a four-lens review
+(performance / security / DRY / philosophy) of the whole diff, its confirmed findings
+fixed. No data or event-kind changes.
+
+### Security
+- **Cross-server token replay is rejected.** hanami's client hands signed BUD-11 tokens
+  (tagged with the target's hostname) to every Blossom server a member uses, but nothing
+  inbound checked that a token was signed for *this* server, so a hostile or compromised
+  server in a member's own server list could replay their list/upload/delete tokens here
+  (enumerate their blobs, burn their quota, delete their files). Every wire gate now
+  rejects a token whose `server` tag names another host; tokens without the tag (some
+  third-party clients) are unaffected.
+- **Upload slots can no longer be held by strangers.** A self-signed (or replayed) valid
+  token used to reach khatru's handler, which allocates the client-declared Content-Length
+  and holds an ingest slot before running the member gate; wrong-audience and non-member
+  tokens are now rejected before either.
+- **A khatru delete crash is fenced off.** khatru's delete handler nil-dereferences on a
+  missing token for any 65-char path; the guard's 401 pre-check now matches khatru's own
+  route shape exactly (not just hex paths), so no deletable path reaches the panic.
+
+### Added
+- **`PUT`/`HEAD /media` (BUD-05) as identity optimization.** hanami transcodes nothing, so
+  the "optimized" result is the original bytes, stored under the member's ownership with
+  the same size cap, ingest slot, and `X-SHA-256` verification (409 on mismatch) as
+  `/upload`. Previously khatru redirected `/media` to `/upload`, whose `t=upload` check
+  rejected every valid `t=media` token, so clients uploading via `/media` simply broke.
+- **`GET /list/<pubkey>` pagination (BUD-12).** hanami now owns the list endpoint:
+  `cursor`+`limit` pagination (descending by upload time, the cursor entry excluded, a
+  vanished cursor ends the listing instead of re-sending duplicates), `since`/`until`
+  filters, and 400 on malformed query parameters. khatru ignored every query parameter, so
+  a paging client silently re-fetched the full list each page. Policy is unchanged:
+  members only, and only your own list.
+- **`Access-Control-Max-Age` on preflights**, so browsers cache the CORS answer for a day.
+
+### Fixed
+- **Unauthenticated Blossom wire requests now reach the protocol's own auth flow.** The
+  Blossom mutating endpoints (`PUT /upload`, `/media`, `/mirror`, `/report`, `DELETE
+  /<sha256>`) are CSRF-exempt by path: they never consult cookies (every mutation is gated
+  on the BUD-11 signed event inside the handler), so there is no ambient authority for a
+  CSRF page to ride, and blocking them broke the probe-then-authenticate flow every real
+  client uses. Cookie-authed dashboard routes keep the full CSRF guard.
+- **`Access-Control-Allow-Origin: *` on every response (BUD-01).** The dashboard routes
+  (including `GET /`) lacked it; the wildcard never exposes credentialed responses, so
+  cookie-authed pages stay unreadable cross-origin.
+- **`PUT /upload` verifies a declared `X-SHA-256` against the actual bytes** and answers
+  409 on mismatch (khatru ignores the header). Members only, so anonymous clients can't
+  use the check as a memory lever.
+- **`HEAD /upload` (and `/media`) validate the declared headers per BUD-06**: 411 for a
+  missing `X-Content-Length`, 400 for a malformed length or missing/malformed `X-SHA-256`,
+  413 over the size cap. khatru accepted anything.
+- **Invalid or expired upload tokens draw 401, not khatru's hardcoded 404**, and an
+  unauthenticated `DELETE` draws 401 instead of crashing khatru's handler (which
+  nil-dereferences on a missing token; unreachable before the CSRF exemption, guarded now).
+- **`DELETE` requires the token's `x` tag to name the blob being deleted.** khatru's
+  `server`-tag fallback let a delete token for one blob remove any other blob the holder
+  owned. Deleting a blob that doesn't exist is now a 404, not a silent 200.
+- **`PUT /mirror` answers 409 (not 403) when the fetched bytes hash to nothing the token
+  committed to**, per BUD-04, and the already-have-it fast path returns the stored blob's
+  real size and type instead of zeroes.
+- **`PUT /report` answers an honest 501.** khatru's handler reads zero body bytes and 400s
+  every report while looking like support; hanami doesn't process reports, and now says so.
+
 ## [0.12.4] - 2026-07-25
 
 Full audits of both remote-signer flows (NIP-07 browser bridge, NIP-46 bunker), closing
@@ -989,7 +1058,8 @@ desktop window shrunk down.
   official reference vectors, and private-blob / envelope decryption verified
   against WebCrypto golden vectors, so on-wire formats stay byte-compatible.
 
-[Unreleased]: https://github.com/Letdown2491/hanami/compare/v0.12.4...HEAD
+[Unreleased]: https://github.com/Letdown2491/hanami/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.13.0
 [0.12.4]: https://github.com/Letdown2491/hanami/releases/tag/v0.12.4
 [0.12.3]: https://github.com/Letdown2491/hanami/releases/tag/v0.12.3
 [0.12.2]: https://github.com/Letdown2491/hanami/releases/tag/v0.12.2

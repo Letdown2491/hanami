@@ -309,6 +309,13 @@ func (c *Config) IsAuthorizedPeer(pubkey string) bool {
 	return c != nil && c.peerStore != nil && c.peerStore.AuthorizedPubkey(pubkey)
 }
 
+// IsMemberOrPeer reports whether a pubkey (hex) is a wire principal: a
+// whitelisted member or an authorized peer node key. The single predicate every
+// Blossom-wire gate uses, so the two halves can't drift.
+func (c *Config) IsMemberOrPeer(pubkey string) bool {
+	return c.IsMember(pubkey) || c.IsAuthorizedPeer(pubkey)
+}
+
 // PeerQuotaFor is the effective inbound-backup cap (bytes) for an authorized peer:
 // its per-peer quota when set, else the global peer_quota default (0 = unlimited).
 func (c *Config) PeerQuotaFor(pubkey string) int64 {

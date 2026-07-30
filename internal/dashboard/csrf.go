@@ -62,22 +62,44 @@ func hostAllowed(hostport string, allowed map[string]bool) bool {
 // operator visits could otherwise auto-submit a form to the loopback/Tailscale
 // port and act as the operator. Browser requests must carry a same-origin Origin
 // (or a same-origin Referer as a fallback, kept alive by Referrer-Policy:
-// same-origin). The Blossom wire protocol authenticates every mutating request
-// with a BUD-11 `Authorization: Nostr …` header and isn't reachable by a CSRF
-// form, so it is exempt.
+// same-origin). The wire surface is exempt two ways: by path
+// (isBlossomWireRequest — those endpoints never consult cookies, so even an
+// unauthenticated request there is CSRF-irrelevant and must reach the
+// protocol's own 401), and by a `Nostr ` Authorization header anywhere else
+// (per-request signed auth, e.g. khatru's NIP-86 management RPC on POST /).
 func csrfGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace:
 			// safe methods, no state change
 		default:
-			if !sameOriginRequest(r) {
+			if !sameOriginRequest(r) && !isBlossomWireRequest(r) {
 				http.Error(w, "cross-origin request blocked", http.StatusForbidden)
 				return
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// isBlossomWireRequest reports whether an unsafe-method request targets the
+// Blossom wire surface, which is exempt from the CSRF guard even without an
+// Authorization header: those handlers never consult cookies (every mutation is
+// gated on the BUD-11 signed event inside the handler), so a CSRF page has no
+// ambient authority to ride, and Blossom clients probe unauthenticated first,
+// expecting a 401 (not a CSRF 403) as the signal to attach auth. This list must
+// stay in sync with the mutating endpoints blossomGuard routes: a wire endpoint
+// added there but not here answers unauthenticated probes with a CSRF 403
+// instead of the protocol's 401, silently breaking spec-following clients.
+func isBlossomWireRequest(r *http.Request) bool {
+	switch r.URL.Path {
+	case "/upload", "/media", "/mirror", "/report":
+		return r.Method == http.MethodPut
+	case "/peer/events":
+		// Node-key-authed peer backup ingest: the same cookie-free wire model.
+		return r.Method == http.MethodPost
+	}
+	return r.Method == http.MethodDelete && isBlobPath(r.URL.Path)
 }
 
 // sameOriginRequest reports whether an unsafe-method request is same-origin (or a

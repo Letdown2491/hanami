@@ -40,6 +40,11 @@ func securityHeaders(next http.Handler) http.Handler {
 		// navigations still leak nothing.
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Content-Security-Policy", appCSP)
+		// BUD-01: every response MUST carry the wildcard CORS origin (compliance
+		// checkers probe GET /, which serves the dashboard, not the Blossom mux).
+		// Safe on cookie-authed routes: browsers refuse to expose a credentialed
+		// response under a wildcard origin, so cross-origin JS still reads nothing.
+		h.Set("Access-Control-Allow-Origin", "*")
 		next.ServeHTTP(w, r)
 	})
 }

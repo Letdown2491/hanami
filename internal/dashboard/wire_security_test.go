@@ -140,9 +140,9 @@ func signBUD11(t *testing.T, sk string, expiresIn int64) string {
 	return "Nostr " + base64.StdEncoding.EncodeToString(b)
 }
 
-// wireMemberAuthed backs the HEAD gate (P3-4): only a valid, unexpired BUD-11
+// hasMemberWireAuth backs the HEAD gate (P3-4): only a valid, unexpired BUD-11
 // token from a member passes; missing/expired/stranger tokens do not.
-func TestWireMemberAuthed(t *testing.T) {
+func TestHasMemberWireAuth(t *testing.T) {
 	ownerPK, _ := nostr.GetPublicKey(nostr.GeneratePrivateKey())
 	ownerNpub, _ := nip19.EncodePublicKey(ownerPK)
 	memberSK := nostr.GeneratePrivateKey()
@@ -160,19 +160,19 @@ func TestWireMemberAuthed(t *testing.T) {
 		return r
 	}
 
-	if d.wireMemberAuthed(req("")) {
+	if d.hasMemberWireAuth(req("")) {
 		t.Error("no Authorization must not authenticate")
 	}
-	if d.wireMemberAuthed(req("Nostr not-base64!!")) {
+	if d.hasMemberWireAuth(req("Nostr not-base64!!")) {
 		t.Error("garbage token must not authenticate")
 	}
-	if !d.wireMemberAuthed(req(signBUD11(t, memberSK, 300))) {
+	if !d.hasMemberWireAuth(req(signBUD11(t, memberSK, 300))) {
 		t.Error("a valid member token must authenticate")
 	}
-	if d.wireMemberAuthed(req(signBUD11(t, strangerSK, 300))) {
+	if d.hasMemberWireAuth(req(signBUD11(t, strangerSK, 300))) {
 		t.Error("a non-member token must not authenticate")
 	}
-	if d.wireMemberAuthed(req(signBUD11(t, memberSK, -300))) {
+	if d.hasMemberWireAuth(req(signBUD11(t, memberSK, -300))) {
 		t.Error("an expired member token must not authenticate")
 	}
 }
