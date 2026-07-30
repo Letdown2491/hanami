@@ -6,7 +6,7 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
-## [0.13.0] - 2026-07-29
+## [0.13.0] - 2026-07-30
 
 Full Blossom protocol compliance. The hzrd149/blossom-compliance suite now passes clean:
 0 warnings, 0 failures, and 8 skips that are all optional features reported honestly
