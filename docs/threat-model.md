@@ -54,10 +54,9 @@ for identity.
   can't replay their signed tokens here. The audience is deliberately computed from this
   instance's identity rather than from the request's `Host` header, which is admitted for
   any IP literal or `.fips` name and so proves nothing about who a token was meant for.
-  Any
-  scriptable blob type is forced to `application/octet-stream` with an attachment
-  disposition on the raw wire, so a member's uploaded HTML/JS cannot execute on the
-  dashboard origin.
+  Separately, any scriptable blob type is forced to `application/octet-stream` with an
+  attachment disposition on the raw wire, so a member's uploaded HTML/JS cannot execute on
+  the dashboard origin.
 - **Template safety**: every page is auto-escaped; user-controlled markdown is rendered
   with raw HTML disabled under its own strict CSP and a sandboxed iframe.
 - **At-rest hardening**: the data directory is created 0700 and secrets 0600.
@@ -105,10 +104,10 @@ These are real and, where inherent, will not be "fixed" so much as understood.
 
 ### Bounded residuals
 
-- **A member racing the raw Blossom `/upload` API can overshoot their own quota** by a
-  bounded amount (roughly the concurrent-upload limit times the max upload size). hanami's
-  own upload paths reserve quota against in-flight uploads and are not affected; the raw
-  wire path keeps a committed-only pre-check.
+- **Concurrent peer backups can overshoot the aggregate `peer_backup_total`** by a bounded
+  amount (roughly the concurrent-upload limit times the max upload size). Per-member
+  quotas are reserved atomically against in-flight uploads on every path, wire included;
+  the aggregate peer ceiling is still a committed-only read.
 - **Unindexed blobs share byte-level metadata.** A blob not yet in your drive has no
   per-owner drive node, so co-owners of identical bytes share its stored MIME/timestamp.
   Adopting a blob into your drive gives it per-owner metadata. (Files in your drive are not
@@ -147,10 +146,8 @@ These are real and, where inherent, will not be "fixed" so much as understood.
   burn CPU on signature verification before the membership check rejects it.
 - **Size `max_concurrent_uploads` against the host's RAM.** Each in-flight ingestion
   buffers a whole blob to hash it, so peak memory is roughly
-  `max_concurrent_uploads × max_blob_size`, and up to twice that while verifying an
-  upload that declares `X-SHA-256` (the bytes are held once for verification and once by
-  the storage layer). The defaults (8 × 100 MB) assume a host with several GB free; on a
-  small VPS, lower the concurrency rather than the blob size.
+  `max_concurrent_uploads × max_blob_size`. The defaults (8 × 100 MB) assume a host with
+  several GB free; on a small VPS, lower the concurrency rather than the blob size.
 - Keep the data directory permissions restrictive (hanami hardens them to 0700 on start).
 - Set `service_url` and, if fronted by a proxy, `allowed_hosts` and `trusted_proxies`
   correctly. `allowed_hosts` also defines the Blossom token audience, so a federation

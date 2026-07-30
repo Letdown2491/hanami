@@ -24,7 +24,7 @@ allowed_hosts   = ["files.example.com"]     # anti-DNS-rebinding
 trusted_proxies = ["127.0.0.1", "::1"]      # trust Caddy's X-Forwarded-Proto
 allow_public_reads = true                    # false = fully private (member-gated reads)
 members = []                                 # whitelisted npubs; each gets an isolated dashboard space
-# max_concurrent_uploads = 8                 # bounds peak memory (~this * max_blob_size, 2x while verifying X-SHA-256); lower on a small VPS
+# max_concurrent_uploads = 8                 # bounds peak memory (~this * max_blob_size); lower on a small VPS
 ```
 
 `owner_npub` is what claims the instance, there's no first-visitor race, because
@@ -77,9 +77,8 @@ upload-concurrency cap, and image-decode/upload size caps.
 - **Storage.** Uploads consume disk. Set per-member quotas from the owner admin
   section (Settings -> Members) to bound each member; watch `data_dir` for the
   instance total. `max_concurrent_uploads` bounds *memory* (not disk): budget
-  `max_concurrent_uploads × max_blob_size`, doubled while an upload that declares
-  `X-SHA-256` is verified. The 8 × 100 MB default wants several GB free, so on a
-  1-2 GB VPS set it to 4 or lower.
+  `max_concurrent_uploads × max_blob_size`. The 8 × 100 MB default wants several GB
+  free, so on a 1-2 GB VPS set it to 4 or lower.
 - **Backups.** Back up the **entire `data_dir`** — it is all key-equivalent.
   Backing up only `blobs/` loses the encrypted drive index and keys. The set is:
   `blobs/` (the bytes), `index.db` + `eventvault.db` (blob index + the drive

@@ -71,6 +71,28 @@ func TestTokenAudienceThroughStack(t *testing.T) {
 			t.Errorf("%s: token server=%q Host=%q -> %d, want %d", c.name, c.tokenServer, c.host, got, c.want)
 		}
 	}
+
+	// /upload takes the same path through wireAuthMember, but assert it rather than
+	// assume it: the earlier bypass survived precisely because a shared helper was
+	// verified in isolation instead of through the stack.
+	upload := func(tokenServer, host string) int {
+		hdr, err := blossom.AuthHeader(context.Background(), ownerSgn, "upload", tokenServer, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPut, "/upload", strings.NewReader("audience probe"))
+		req.Host = host
+		req.Header.Set("Authorization", hdr)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if got := upload("http://local", "local"); got != http.StatusOK {
+		t.Errorf("upload with our own name = %d, want 200", got)
+	}
+	if got := upload("http://203.0.113.9:3000", "203.0.113.9"); got != http.StatusUnauthorized {
+		t.Errorf("upload with a foreign IP audience = %d, want 401", got)
+	}
 }
 
 // This instance's own mesh name is a legitimate audience (a peer dials it over

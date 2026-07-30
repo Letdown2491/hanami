@@ -9,7 +9,7 @@ All notable changes to hanami are documented here. The format is based on
 ## [0.13.0] - 2026-07-29
 
 Full Blossom protocol compliance. The hzrd149/blossom-compliance suite now passes clean:
-0 warnings, 0 failures, and 10 skips that are all optional features reported honestly
+0 warnings, 0 failures, and 8 skips that are all optional features reported honestly
 rather than faked.
 The suite was run locally against source with the test identity whitelisted as a member;
 the previous deployed run scored 27 pass / 50 warn / 6 fail, almost all of it one root
@@ -19,6 +19,9 @@ clients never got the 401 that tells them to attach auth. Shipped with a four-le
 fixed. No data or event-kind changes.
 
 ### Security
+- **The raw wire `/upload` now reserves quota against in-flight uploads**, as the
+  dashboard's own upload paths already did, closing the bounded overshoot a member could
+  previously race by uploading concurrently.
 - **Cross-server token replay is rejected.** hanami's client hands signed BUD-11 tokens
   (tagged with the target's hostname) to every Blossom server a member uses, but nothing
   inbound checked that a token was signed for *this* server, so a hostile or compromised
@@ -45,6 +48,10 @@ fixed. No data or event-kind changes.
   receive a token signed for a different one.
 
 ### Added
+- **NIP-94 file metadata in blob descriptors (BUD-08).** Upload, media, and mirror
+  responses carry a `nip94` field (`url`, `m`, `x`, `size`) so a client can build a
+  NIP-94 event from an upload without re-deriving it. hanami still publishes no
+  standalone `kind:1063` events of its own, which stays a deliberate choice.
 - **`PUT`/`HEAD /media` (BUD-05) as identity optimization.** hanami transcodes nothing, so
   the "optimized" result is the original bytes, stored under the member's ownership with
   the same size cap, ingest slot, and `X-SHA-256` verification (409 on mismatch) as
@@ -88,12 +95,28 @@ fixed. No data or event-kind changes.
 
 ### Documentation
 - **A BUD support table in the README**, stating per BUD what is implemented and what
-  isn't (no `nip94` field, no `/report`, `/media` is identity-only so it strips no EXIF),
+  isn't (no `/report`, `/media` is identity-only so it strips no EXIF),
   plus the caveat the score hides: compliance means a whitelisted npub's client works, not
   that any stranger's client can upload.
 - **`allowed_hosts` is documented as the Blossom token audience**, not just a Host
-  allowlist, and the upload memory guidance now accounts for the second copy an
-  `X-SHA-256`-verified upload holds while it is checked.
+  allowlist.
+
+### Changed
+- **hanami owns `PUT`/`HEAD /upload` outright**, as it already did `/media`, `/mirror`,
+  and `/list`. khatru re-buffered and re-hashed the blob a second time (doubling peak
+  memory for any upload that declared `X-SHA-256`), re-verified a token just verified,
+  and wrote a descriptor with no room for BUD-08's field. One implementation now serves
+  `/upload` and `/media`, an upload holds one copy of the blob rather than two, and the
+  guard sheds the pile of pre-checks it needed to patch khatru's behavior from outside.
+  khatru's `RejectUpload` hook is kept as a backstop for a bare relay, like `RejectList`.
+- **Chunked uploads work.** khatru rejected any upload without a `Content-Length` with a
+  400; they are now accepted and bounded by the same size cap.
+- **Stored content types are more accurate, and a few change.** The type is derived by
+  sniffing the bytes, with the client's declared type honored where sniffing is
+  structurally blind: JSON, CSV and other text formats keep their real type instead of
+  being flattened to `text/plain`, and an APK is no longer recorded as a plain zip.
+  Extensions for common types are pinned rather than taken from the host's MIME table,
+  which varied between machines. Existing blobs are untouched; this affects new uploads.
 
 ## [0.12.4] - 2026-07-25
 

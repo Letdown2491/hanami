@@ -1,10 +1,7 @@
 package dashboard
 
 import (
-	"bytes"
-	"io"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"hanami/internal/blossom"
@@ -14,25 +11,26 @@ import (
 // endpoints khatru serves) with the production behavior khatru's handlers lack.
 // One rule decides where a fix lives:
 //
-//   - hanami OWNS an endpoint outright when khatru's handler is wrong for every
-//     input: /mirror (pre-gate SSRF, → MirrorInbound), /media (a 307 to /upload
-//     that rejects every valid t=media token, → MediaInbound), GET /list
-//     (ignores BUD-12's mandatory pagination params, → ListInbound), /report
-//     (reads zero body bytes and 400s every report, → an honest 501).
+//   - hanami OWNS an endpoint when khatru's handler is wrong for every input, OR
+//     right only at a cost or in a response shape the guard cannot fix from
+//     outside: /media (a 307 to /upload that rejects every valid t=media token →
+//     MediaInbound), /mirror (pre-gate SSRF → MirrorInbound), GET /list (ignores
+//     BUD-12's mandatory pagination params → ListInbound), /report (reads zero
+//     body bytes and 400s every report → an honest 501), and /upload, which is
+//     the second kind: khatru's handler is correct for a valid token, but it
+//     re-buffers and re-hashes the whole blob and its descriptor struct has no
+//     room for BUD-08's nip94 field (→ UploadInbound).
 //   - hanami PRE-CHECKS and passes through when khatru's handler is right but
-//     under-defended: PUT /upload (size cap before khatru allocates the
-//     client-declared Content-Length, 401 for invalid tokens instead of
-//     khatru's 404, member gate before a slot is held, X-SHA-256
-//     verification), HEAD /upload (BUD-06 header validation), DELETE (401
-//     before khatru's nil-deref on a missing token), GET/HEAD /<sha> (stored
-//     XSS neutralisation, member gate when reads are private). Pass-through
-//     keeps khatru's RejectUpload quota/peer-cap policy single-sourced in
-//     internal/server.
+//     under-defended: DELETE (401 before khatru's nil-deref on a missing token)
+//     and GET/HEAD /<sha> (stored XSS neutralisation, member gate when reads are
+//     private).
+//   - /peer/events is neither: it is hanami's own endpoint (node-key authed peer
+//     backup), routed here only because it shares the wire surface.
 //
 // Token AUDIENCE (rejecting a token signed for another server) is enforced here
-// on every one of those paths, because khatru's Reject* hooks get no request and
-// so cannot ask whether a name identifies this instance. If you add a wire path,
-// audience-check it here; internal/server's memberGate will not do it for you.
+// or in the owned handlers, because khatru's Reject* hooks get no request and so
+// cannot ask whether a name identifies this instance. If you add a wire path,
+// audience-check it; internal/server's memberGate will not do it for you.
 //
 // Plus CORS for the whole surface (BUD-01; browser Blossom clients fetch
 // cross-origin, no credentials involved, so the wildcard stays safe). The
@@ -85,19 +83,12 @@ func (d *Dashboard) blossomGuard(next http.Handler) http.Handler {
 			wireError(w, "not supported by this server", http.StatusNotImplemented)
 			return
 		}
-		if r.Method == http.MethodHead && r.URL.Path == "/upload" {
-			// BUD-06 declares per-header rejection codes; khatru's check handler never
-			// reads X-SHA-256 and treats a missing X-Content-Length as size 0.
-			if msg, code := uploadPrecheckReject(r.Header, d.cfg.MaxBlobSize); code != 0 {
-				wireError(w, msg, code)
-				return
-			}
-			// Audience too: khatru's check handler reaches RejectUpload (quota), so a
-			// replayed foreign token would otherwise get a BUD-06 accept/reject oracle
-			// on a member's quota. The hooks can't see the request, so it happens here.
-			if d.rejectForeignToken(w, r) {
-				return
-			}
+		if r.URL.Path == "/upload" {
+			// BUD-02/06, owned by hanami: khatru would buffer and hash the blob a
+			// second time, re-verify the token, answer 404 for an invalid one, and
+			// write a descriptor with no room for BUD-08's nip94 field.
+			d.UploadInbound(w, r)
+			return
 		}
 		if r.Method == http.MethodDelete && isKhatruBlobRoute(r.URL.Path) {
 			// khatru's delete handler nil-derefs on a missing token (unreachable while
@@ -124,64 +115,6 @@ func (d *Dashboard) blossomGuard(next http.Handler) http.Handler {
 			d.ListInbound(w, r)
 			return
 		}
-		isIngest := r.Method == http.MethodPut && r.URL.Path == "/upload"
-		if isIngest && d.cfg.MaxBlobSize > 0 {
-			// Enforced BEFORE khatru allocates the client-declared Content-Length
-			// (khatru does `make([]byte, …, size)`, so a spoofed Content-Length would
-			// otherwise OOM the server), and before any signature verification so an
-			// oversize reject stays a free int comparison.
-			if r.ContentLength > d.cfg.MaxBlobSize {
-				wireError(w, "blob exceeds the server's max size", http.StatusRequestEntityTooLarge)
-				return
-			}
-			r.Body = http.MaxBytesReader(w, r.Body, d.cfg.MaxBlobSize)
-		}
-		if isIngest {
-			// khatru answers a present-but-invalid (malformed/expired) token with 404;
-			// BUD-11 wants a 4xx auth error.
-			ev, err := blossom.ParseAuth(r.Header.Get("Authorization"))
-			if err != nil {
-				wireError(w, "invalid \"Authorization\": "+err.Error(), http.StatusUnauthorized)
-				return
-			}
-			if ev != nil {
-				// Reject wrong-audience and non-member tokens BEFORE the ingest slot:
-				// khatru runs its member gate only after allocating the client-declared
-				// Content-Length, so without this a stranger's self-signed (or replayed)
-				// token could hold upload slots and memory while trickling a body. A
-				// request with no token at all passes through for khatru's own 401, the
-				// signal probe-then-authenticate clients rely on.
-				if d.tokenAudienceMismatch(ev) {
-					wireError(w, errForeignAudience, http.StatusUnauthorized)
-					return
-				}
-				if !d.cfg.IsMemberOrPeer(ev.PubKey) {
-					wireError(w, errNotMember, http.StatusForbidden)
-					return
-				}
-			}
-			// Bound concurrent ingestions: each buffers a whole blob to hash it.
-			// Acquired after every cheap reject above so none of them holds a slot. A
-			// client that gives up while queued cancels its context and takes nothing.
-			if !d.ingest.acquire(r.Context()) {
-				return
-			}
-			defer d.ingest.release()
-			// BUD-02/06: a declared X-SHA-256 must match the uploaded bytes (409 when
-			// it doesn't); khatru never reads the header. Members only (gated above):
-			// buffering for anonymous requests would hand strangers a memory lever,
-			// and khatru 401s them before reading the body anyway. khatru re-buffers
-			// the verified bytes, so a checked upload briefly holds 2× the blob;
-			// bounded by the ingest semaphore.
-			if ev != nil && r.Header.Get("X-SHA-256") != "" {
-				body, _, msg, code := readVerifiedBody(r)
-				if code != 0 {
-					wireError(w, msg, code)
-					return
-				}
-				r.Body = io.NopCloser(bytes.NewReader(body))
-			}
-		}
 		// Raw blob reads (GET/HEAD /<sha>): khatru serves the stored content-type
 		// inline, so wrap the writer to force scriptable types to a download (stored
 		// XSS defense). On a PRIVATE instance both verbs are gated here rather than
@@ -200,31 +133,4 @@ func (d *Dashboard) blossomGuard(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// uploadPrecheckReject maps HEAD /upload's (and /media's) declared headers to
-// BUD-06's rejection codes: 411 for a missing X-Content-Length, 400 for a
-// malformed length or missing/malformed X-SHA-256, 413 over the size cap.
-// code 0 = would be accepted (auth, membership, and quota still run in the
-// endpoint's handler).
-func uploadPrecheckReject(hdr http.Header, maxBlob int64) (string, int) {
-	cl := strings.TrimSpace(hdr.Get("X-Content-Length"))
-	if cl == "" {
-		return "missing X-Content-Length header", http.StatusLengthRequired
-	}
-	n, err := strconv.ParseInt(cl, 10, 64)
-	if err != nil || n <= 0 {
-		return "malformed X-Content-Length header", http.StatusBadRequest
-	}
-	if maxBlob > 0 && n > maxBlob {
-		return "blob exceeds the server's max size", http.StatusRequestEntityTooLarge
-	}
-	sha := strings.ToLower(strings.TrimSpace(hdr.Get("X-SHA-256")))
-	if sha == "" {
-		return "missing X-SHA-256 header", http.StatusBadRequest
-	}
-	if !isSHA256(sha) {
-		return "malformed X-SHA-256 header", http.StatusBadRequest
-	}
-	return "", 0
 }

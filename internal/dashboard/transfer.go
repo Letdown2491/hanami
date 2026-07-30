@@ -229,8 +229,32 @@ var errQuotaExceeded = errors.New("storage quota exceeded")
 // and returns a release to call once the write commits or fails. Holding quotaMu across
 // the check-and-reserve closes the check-then-write race a bare OverQuota read left open
 // (two concurrent uploads each reading the same pre-burst usage and both passing). The
-// dashboard upload funnels use this; the wire /upload path keeps its bounded pre-check.
+// Every path that stores bytes funnels through here, the wire /upload included.
 // release is idempotent.
+//
+// quotaReject answers "would storing addBytes for pubkey be refused?" by asking
+// the SAME two questions keepLocal will ask, without committing anything: the
+// atomic member reservation (taken and immediately released) and the aggregate
+// peer-backup ceiling. Both the BUD-06 pre-flight and the pre-body reject use it
+// so a client is never told 413 for an upload the real path would then accept,
+// which matters because hanami's own client treats a HEAD 413 as final and
+// abandons the upload. sha is a client-declared hash used only for dedup credit
+// (re-storing a blob you already own is free); pass "" when none is known, and
+// treat a rejection as advisory, since without it an owned-blob re-upload looks
+// like new bytes.
+func (d *Dashboard) quotaReject(pubkey, sha string, addBytes int64) (string, int) {
+	ok, release := d.reserveQuota(pubkey, sha, addBytes)
+	if !ok {
+		return "storage quota exceeded", http.StatusRequestEntityTooLarge
+	}
+	release()
+	if !d.cfg.IsMember(pubkey) && !d.store.Has(sha) &&
+		d.store.OverPeerBackupTotal(d.cfg.PeerPubkeys(), d.cfg.PeerBackupTotal, addBytes) {
+		return "aggregate peer-backup storage is full", http.StatusRequestEntityTooLarge
+	}
+	return "", 0
+}
+
 func (d *Dashboard) reserveQuota(pubkey, sha string, addBytes int64) (bool, func()) {
 	noop := func() {}
 	quota := d.cfg.QuotaFor(pubkey)

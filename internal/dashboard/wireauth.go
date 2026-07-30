@@ -5,21 +5,22 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	khatrublossom "github.com/fiatjaf/khatru/blossom"
 	"github.com/nbd-wtf/go-nostr"
 
 	"hanami/internal/blossom"
 )
 
 // wireAuthMember validates a BUD-11 token for a wire endpoint hanami owns
-// (/mirror, /media, /list): token present, valid, bound to THIS server (a
+// (/upload, /media, /mirror, /list): token present, valid, bound to THIS server (a
 // `server` tag naming another host is a replayed token, see
 // blossom.TokenServerMismatch), carrying the required `t` verb, and signed by a
 // member or authorized peer — the gate runs BEFORE the caller does any work on
@@ -68,23 +69,6 @@ func (d *Dashboard) hasMemberWireAuth(r *http.Request) bool {
 // replay a member's tokens here behind a matching Host.
 func (d *Dashboard) tokenAudienceMismatch(ev *nostr.Event) bool {
 	return blossom.TokenServerMismatch(ev, d.isOwnName)
-}
-
-// rejectForeignToken answers 401 and reports true when the request carries a
-// valid token signed for a DIFFERENT server. A missing or unparseable token is
-// left alone for the endpoint's own handler to answer, so probe-then-authenticate
-// clients still get the protocol's 401 rather than a confusing audience error.
-// Used on the pass-through paths whose khatru hooks cannot see the request Host.
-func (d *Dashboard) rejectForeignToken(w http.ResponseWriter, r *http.Request) bool {
-	ev, err := blossom.ParseAuth(r.Header.Get("Authorization"))
-	if err != nil || ev == nil {
-		return false
-	}
-	if d.tokenAudienceMismatch(ev) {
-		wireError(w, errForeignAudience, http.StatusUnauthorized)
-		return true
-	}
-	return false
 }
 
 // Wire error strings shared by the guard pre-checks and the owned handlers, so a
@@ -143,7 +127,7 @@ func localAddr(ip net.IP) bool {
 // via MaxBytesReader) in one preallocated pass, hashing as it reads, and
 // verifies any declared X-SHA-256 against the actual bytes: malformed header
 // 400, over-limit read 413, mismatch 409 (BUD-02/05/06). Returns the body and
-// its hash so callers can store it or replay it to khatru. code 0 = ok.
+// its hash so the caller can store it. code 0 = ok.
 func readVerifiedBody(r *http.Request) (body []byte, sha string, msg string, code int) {
 	declared := strings.ToLower(strings.TrimSpace(r.Header.Get("X-SHA-256")))
 	if declared != "" && !isSHA256(declared) {
@@ -157,7 +141,13 @@ func readVerifiedBody(r *http.Request) (body []byte, sha string, msg string, cod
 	}
 	h := sha256.New()
 	if _, err := io.Copy(io.MultiWriter(&buf, h), r.Body); err != nil {
-		return nil, "", "blob exceeds the server's max size", http.StatusRequestEntityTooLarge
+		// Only an over-cap read is 413; a client that disconnects or truncates its
+		// body gets 400, which is what actually happened.
+		var overCap *http.MaxBytesError
+		if errors.As(err, &overCap) {
+			return nil, "", "blob exceeds the server's max size", http.StatusRequestEntityTooLarge
+		}
+		return nil, "", "failed to read the upload body", http.StatusBadRequest
 	}
 	sha = hex.EncodeToString(h.Sum(nil))
 	if declared != "" && declared != sha {
@@ -166,17 +156,47 @@ func readVerifiedBody(r *http.Request) (body []byte, sha string, msg string, cod
 	return buf.Bytes(), sha, "", 0
 }
 
-// writeBlobDescriptor returns the BUD-02 blob descriptor for a stored blob.
-// Shared by the owned wire endpoints (/mirror, /media).
-func (d *Dashboard) writeBlobDescriptor(w http.ResponseWriter, sha string, size int, ctype string) {
-	w.Header().Set("content-type", "application/json")
-	_ = json.NewEncoder(w).Encode(khatrublossom.BlobDescriptor{
-		URL:      strings.TrimRight(d.cfg.ServiceURL, "/") + "/" + sha,
+// blobDescriptor is the BUD-02 descriptor plus BUD-08's optional `nip94` field,
+// which khatru's struct has no room for. Field names and JSON shape match
+// khatru's so a client can't tell which handler answered.
+type blobDescriptor struct {
+	URL      string          `json:"url"`
+	SHA256   string          `json:"sha256"`
+	Size     int             `json:"size"`
+	Type     string          `json:"type"`
+	Uploaded nostr.Timestamp `json:"uploaded"`
+	NIP94    [][2]string     `json:"nip94,omitempty"`
+}
+
+// writeBlobDescriptor returns the descriptor for a stored blob. Shared by every
+// owned wire endpoint (/upload, /media, /mirror), so they answer identically.
+// The URL carries the extension, matching the shape khatru served on this path;
+// the URL RECORDED in the index stays the bare hash (keepLocal), since callers
+// pass `ext` by inconsistent conventions and both forms resolve. The implied 200
+// (no WriteHeader) is load-bearing: hanami's own client requires exactly 200 on
+// upload, so switching to 201 would break peer replication and cross-server copy.
+func (d *Dashboard) writeBlobDescriptor(w http.ResponseWriter, sha string, size int, ctype, ext string) {
+	url := strings.TrimRight(d.cfg.ServiceURL, "/") + "/" + sha + ext
+	// BUD-08: NIP-94 file-metadata tags for clients that build a kind:1063 event
+	// from an upload. Keys per NIP-94: url, m (mime), x (sha256), size. Values
+	// must agree with the descriptor's own fields, which is what the compliance
+	// suite checks.
+	desc := blobDescriptor{
+		URL:      url,
 		SHA256:   sha,
 		Size:     size,
 		Type:     ctype,
 		Uploaded: nostr.Now(),
-	})
+	}
+	for _, kv := range [][2]string{{"url", url}, {"m", ctype}, {"x", sha}, {"size", strconv.Itoa(size)}} {
+		// Skip empty values rather than emit a tag a client would copy verbatim into
+		// a kind:1063 event (the mirror fast path can have no stored type).
+		if kv[1] != "" {
+			desc.NIP94 = append(desc.NIP94, kv)
+		}
+	}
+	w.Header().Set("content-type", "application/json")
+	_ = json.NewEncoder(w).Encode(desc)
 }
 
 // wireError writes a Blossom-style error (X-Reason header + JSON message) for

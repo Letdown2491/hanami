@@ -44,7 +44,7 @@ func New(cfg *config.Config, store *blobstore.Store) (*khatru.Relay, *blossom.Bl
 		// receive no request, so they cannot consult the instance's own identity the
 		// way dashboard.blossomGuard does, and that guard fronts every wire request
 		// in production. Every path this gate serves is audience-checked there:
-		// upload and HEAD /upload, DELETE, GET /list (owned outright), and blob
+		// PUT and HEAD /upload plus GET /list (owned outright), DELETE, and blob
 		// GET/HEAD on a private instance. Keep it that way when adding a hook, and
 		// note the corollary: a BARE server.New relay (what
 		// internal/blossom/integration_test.go mounts) has no replay protection at
@@ -55,6 +55,11 @@ func New(cfg *config.Config, store *blobstore.Store) (*khatru.Relay, *blossom.Bl
 		return false, "", 0
 	}
 
+	// SHADOWED IN PRODUCTION, like RejectList: dashboard's blossomGuard routes
+	// PUT/HEAD /upload to UploadInbound before khatru sees them, so this hook runs
+	// only when the bare relay is mounted (integration tests). Kept so a bare
+	// server.New relay is never an open upload endpoint; its quota policy must stay
+	// in lockstep with dashboard.keepLocal and uploadWouldAccept: change them together.
 	bl.RejectUpload = append(bl.RejectUpload,
 		func(ctx context.Context, auth *nostr.Event, size int, ext string) (bool, string, int) {
 			if reject, msg, code := memberGate(auth); reject {
@@ -105,7 +110,7 @@ func New(cfg *config.Config, store *blobstore.Store) (*khatru.Relay, *blossom.Bl
 	// ListInbound (BUD-12 pagination) before khatru sees it, so this hook runs
 	// only when the bare relay is mounted (integration tests). Kept so a bare
 	// server.New relay never serves an ungated list; its policy (member +
-	// own-list-only) must stay in lockstep with ListInbound — change both.
+	// own-list-only) must stay in lockstep with ListInbound: change both.
 	bl.RejectList = append(bl.RejectList,
 		func(ctx context.Context, auth *nostr.Event, pubkey string) (bool, string, int) {
 			if reject, msg, code := memberGate(auth); reject {
@@ -119,10 +124,11 @@ func New(cfg *config.Config, store *blobstore.Store) (*khatru.Relay, *blossom.Bl
 			}
 			return false, "", 0
 		})
-	// Public-read policy is runtime-mutable (the Settings toggle), so the hook is
-	// always registered and consults the live value rather than baking the
-	// startup config in. When reads are public it's a no-op; when not, GET is
-	// member-gated like the other verbs.
+	// DEFENSE IN DEPTH ONLY: on a private instance blossomGuard already 401s every
+	// non-member blob GET/HEAD before khatru sees it, so in production this hook
+	// only ever passes requests the guard admitted. It stays registered because the
+	// public-read policy is runtime-mutable (the Settings toggle) and a bare relay
+	// must not serve reads ungated.
 	bl.RejectGet = append(bl.RejectGet,
 		func(ctx context.Context, auth *nostr.Event, sha256, ext string) (bool, string, int) {
 			if cfg.AllowPublicReadsNow() {

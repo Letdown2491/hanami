@@ -38,7 +38,7 @@ go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
 - **gofmt**: all code is gofmt-clean.
 - **Tests**: new behavior needs tests; a bug fix should come with a test that fails without it. Tests are offline and deterministic (no live network).
-- **Blossom wire changes**: if you touch the wire surface (`internal/dashboard/blossomguard.go`, `media.go`, `wirelist.go`, `mirror.go`, `csrf.go`, or `internal/server/server.go`), also run [blossom-compliance](https://github.com/hzrd149/blossom-compliance) against a scratch instance whose `owner_npub` is the suite's signing key (`BLOSSOM_TEST_SK=<hex> bun run cli.ts <url>`), since hanami rejects uploads from unwhitelisted keys. Expect no warnings and no failures. `go test` alone cannot catch a spec regression.
+- **Blossom wire changes**: if you touch the wire surface (`internal/dashboard/blossomguard.go`, `upload.go`, `wireauth.go`, `wirelist.go`, `mirror.go`, `csrf.go`, or `internal/server/server.go`), also run [blossom-compliance](https://github.com/hzrd149/blossom-compliance) against a scratch instance whose `owner_npub` is the suite's signing key (`BLOSSOM_TEST_SK=<hex> bun run cli.ts <url>`), since hanami rejects uploads from unwhitelisted keys. Expect no warnings and no failures. `go test` alone cannot catch a spec regression.
 - **No em dashes** in code, comments, docs, or UI copy (a project style preference).
 
 ## Commit messages

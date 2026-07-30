@@ -72,17 +72,14 @@ redundancy_target = 3
 # scrub_interval_min = 180
 
 # Largest blob accepted by PUT /upload, in bytes. Doubles as the per-upload
-# memory ceiling (the server buffers the whole blob to hash it; an upload that
-# declares an X-SHA-256 header briefly holds a second copy while it's verified),
-# so raise it for large video at the cost of more memory per concurrent upload.
-# Default 100 MB.
+# memory ceiling (the server buffers the whole blob to hash it), so raise it for
+# large video at the cost of more memory per concurrent upload. Default 100 MB.
 # max_blob_size = 100000000
 
 # Cap on how many blob ingestions (uploads + server-to-server copies) run at once.
 # Each buffers a whole blob in memory, so peak memory is roughly this times
-# max_blob_size, and up to TWICE that while verifying an upload that declares an
-# X-SHA-256 header; lower it on small hosts (the default 8 x 100 MB assumes several
-# GB free). Extra requests queue until a slot frees. Default 8.
+# max_blob_size; lower it on small hosts (the default 8 x 100 MB assumes several GB
+# free). Extra requests queue until a slot frees. Default 8.
 # max_concurrent_uploads = 8
 
 # --- reverse-proxy / public deployment ---

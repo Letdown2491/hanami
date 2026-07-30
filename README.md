@@ -169,7 +169,7 @@ allow_public_reads = true
 redundancy_target = 3
 # scrub_interval_min = 180           # background durability scrub default; 0/unset = default, negative = off (owner can change it live in Settings)
 # max_blob_size = 100000000          # per-upload byte cap (default 100 MB)
-# max_concurrent_uploads = 8         # cap on in-flight ingestions (peak memory ≈ this × max_blob_size, up to 2× while verifying a declared X-SHA-256); lower it on a small host
+# max_concurrent_uploads = 8         # cap on in-flight ingestions (peak memory ≈ this × max_blob_size); lower it on a small host
 # restrict_servers_to_public = false # true = reject member server URLs on loopback/LAN/CGNAT (public instances)
 # request_timeout_sec = 1800         # whole-request read+write deadline; 0/unset = 30 min, negative = off (rely on your reverse proxy)
 # bootstrap_relays = ["wss://relay.primal.net", "wss://purplepag.es", "wss://nos.lol"]  # relays used only to find a user's NIP-65 relay list; set to ones your host can reach
@@ -284,9 +284,9 @@ reports honestly instead of faking.
 | **03** User server list | Yes | Reads and writes `kind:10063`, priority-ordered, and heals retrieval across the list. |
 | **04** Mirror | Yes | `PUT /mirror` inbound, SSRF-screened (metadata and link-local denied, post-resolution, redirects re-validated; private ranges too under `restrict_servers_to_public`) and size-bounded, hash-verified against the token's `x` tag; also mirrors outbound to your other servers. |
 | **05** Media | Yes, identity | `PUT`/`HEAD /media` store the original bytes unchanged. hanami transcodes nothing, so the unchanged sha in the descriptor is the honest signal that nothing was optimized. This wire endpoint strips no EXIF; the dashboard's own upload path has an optional metadata stripper. |
-| **06** Upload requirements | Yes | `HEAD /upload` answers truthfully before you send bytes: 411, 400, or 413. |
+| **06** Upload requirements | Yes | `HEAD /upload` answers truthfully before you send bytes: 411, 400, 401/403, or 413 when the size cap or your quota can't hold it. |
 | **07** Paid upload/download | n/a | hanami never charges for uploads or reads, so there is nothing to pay. |
-| **08** NIP-94 metadata | No | The descriptor carries no `nip94` field and no standalone `kind:1063` is published. Planned. |
+| **08** NIP-94 metadata | Yes | Upload, media, and mirror descriptors carry a `nip94` field (`url`, `m`, `x`, `size`) for clients that build a NIP-94 event from an upload. hanami publishes no standalone `kind:1063` events of its own. |
 | **09** Blob report | No | `PUT /report` answers 501. hanami has no moderation queue, and pretending to accept reports is worse than refusing. |
 | **10** `blossom:` URI | Yes | The view modal offers a `blossom:<sha>?as=…&xs=…&sz=…` link alongside the direct URL. |
 | **11** Nostr authorization | Yes | `kind:24242` tokens, per-verb `t` tags, `x`/`server` scoping. A token naming a server this instance doesn't answer to is rejected as a replay. |

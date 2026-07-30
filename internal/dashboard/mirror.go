@@ -47,7 +47,7 @@ func (d *Dashboard) MirrorInbound(w http.ResponseWriter, r *http.Request) {
 				if bd, err := d.store.Get(r.Context(), sha); err == nil && bd != nil {
 					size, ctype = bd.Size, bd.Type
 				}
-				d.writeBlobDescriptor(w, sha, size, ctype)
+				d.writeBlobDescriptor(w, sha, size, ctype, wireBlobExt(ctype))
 				return
 			}
 		}
@@ -84,5 +84,5 @@ func (d *Dashboard) MirrorInbound(w http.ResponseWriter, r *http.Request) {
 		wireError(w, "couldn't store the blob: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	d.writeBlobDescriptor(w, sha, len(data), ctype)
+	d.writeBlobDescriptor(w, sha, len(data), ctype, wireBlobExt(ctype))
 }

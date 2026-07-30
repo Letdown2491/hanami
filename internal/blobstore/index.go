@@ -85,9 +85,9 @@ func (s *Store) hasRow(sha string) bool {
 // Put stores bytes and records ownership as one race-safe upload: it writes the
 // bytes first (unlocked), then under gcMu writes the ownership row and re-checks
 // the bytes, re-writing them if a concurrent orphan-delete removed them in the gap.
-// This closes the delete/re-upload "index row but no bytes" race for hanami's own
-// upload paths (StoreBlob-then-Keep). The wire path is Keep-then-StoreBlob (bytes
-// written after the gcMu-guarded row), so it is already safe.
+// This closes the delete/re-upload "index row but no bytes" race. EVERY hanami
+// path now funnels here, the Blossom wire /upload included; khatru's own
+// Keep-then-StoreBlob order is only reachable on a bare relay (integration tests).
 func (s *Store) Put(ctx context.Context, blob blossom.BlobDescriptor, pubkey, ext string, body []byte) error {
 	if err := s.StoreBlob(ctx, blob.SHA256, ext, body); err != nil {
 		return err

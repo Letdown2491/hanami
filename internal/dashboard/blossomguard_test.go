@@ -71,26 +71,32 @@ func TestBlossomGuard(t *testing.T) {
 		t.Error("preflight should not reach the relay")
 	}
 
-	// 5. A within-cap upload is not short-circuited: it reaches the relay. Sent
-	// with NO Authorization: the wire surface is CSRF-exempt by path, and an
-	// unauthenticated probe must reach khatru's own 401 (the probe-then-auth
-	// flow); a present-but-invalid token is 401'd by the guard instead (BUD-11).
+	// 5. hanami OWNS /upload now, so no upload reaches the relay at all. An
+	// unauthenticated one still gets the protocol's 401 (the signal a
+	// probe-then-authenticate client waits for), not a CSRF 403 and not khatru.
 	before = relayHits
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/upload", strings.NewReader("hello")))
-	if relayHits != before+1 {
-		t.Errorf("in-cap upload should reach the relay (hits %d -> %d)", before, relayHits)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("unauthenticated upload = %d, want 401", rec.Code)
+	}
+	if relayHits != before {
+		t.Error("hanami owns /upload; it must not reach the relay")
 	}
 
-	// 6. A present-but-invalid token is rejected 401 in the guard (khatru would
-	// answer 404), and never reaches the relay.
-	before = relayHits
+	// 6. A present-but-invalid token is 401 too (khatru would answer 404).
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, wire(http.MethodPut, "/upload", "hello"))
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("invalid-token upload = %d, want 401", rec.Code)
 	}
-	if relayHits != before {
-		t.Error("invalid-token upload should not reach the relay")
+
+	// 7. Pass-through still works for the routes khatru keeps: a blob GET reaches
+	// the relay (only its content-type is neutralised on the way out).
+	before = relayHits
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/"+strings.Repeat("b", 64), nil))
+	if relayHits != before+1 {
+		t.Errorf("blob GET should reach the relay (hits %d -> %d)", before, relayHits)
 	}
 }
