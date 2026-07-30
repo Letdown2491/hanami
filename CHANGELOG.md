@@ -91,10 +91,9 @@ fixed. No data or event-kind changes.
   isn't (no `nip94` field, no `/report`, `/media` is identity-only so it strips no EXIF),
   plus the caveat the score hides: compliance means a whitelisted npub's client works, not
   that any stranger's client can upload.
-- **`docs/blossom-compliance.md`**: how to reproduce a compliance run against a scratch
-  instance, including the suite patch that lets a members-only server be tested at all
-  (the suite signs with a random key per test and has no way to pin it), what each
-  remaining skip means, and how to read a run against a live deployment.
+- **`allowed_hosts` is documented as the Blossom token audience**, not just a Host
+  allowlist, and the upload memory guidance now accounts for the second copy an
+  `X-SHA-256`-verified upload holds while it is checked.
 
 ## [0.12.4] - 2026-07-25
 

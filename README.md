@@ -274,9 +274,8 @@ FIPS release.
 ## BUD support
 
 hanami passes the [blossom-compliance](https://github.com/hzrd149/blossom-compliance)
-suite clean, with every remaining skip an optional feature it reports honestly instead of
-faking. The current run's numbers and how to reproduce one are in
-[docs/blossom-compliance.md](docs/blossom-compliance.md).
+suite clean: no warnings, no failures, and the only skips are optional features it
+reports honestly instead of faking.
 
 | BUD | Status | Notes |
 | --- | --- | --- |
