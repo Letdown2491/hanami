@@ -6,6 +6,88 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-07-30
+
+**Security release.** Closes an authentication bypass that let anyone sign in as any
+member, including the owner. Also brings NIP-46 conformance for the bunker sign-in: your
+signer can now name hanami instead of showing a bare pubkey, and it is told when a
+session ends.
+
+### Security
+- **Sign-in accepted a NIP-05 address, which let anyone take any member's session.**
+  Alongside `bunker://` URIs, the sign-in box also accepted a `user@example.com`
+  identifier, resolving the signer's pubkey and relays from that domain's
+  `.well-known/nostr.json` (older NIP-46 allowed this; the spec has since removed it).
+  That form has no identity binding: the domain owner serves the well-known document AND
+  answers the `get_public_key` request hanami takes the session identity from, so they
+  could claim to be any member. Since npubs are public, an attacker could point hanami at
+  a domain they control and land in the **owner's** dashboard, with the admin powers that
+  carries: adding and removing members, changing quotas, and purging a member's files.
+  Private file contents were never exposed, because reading those needs genuine NIP-44
+  decryption a fake signer cannot perform.
+
+  `bunker://` was never affected: the URI names the signer's pubkey, and every NIP-46
+  request is encrypted to it, so completing the handshake proves possession of that key.
+  hanami now accepts only `bunker://`, which is also what NIP-46 now specifies. The
+  sign-in UI never advertised the NIP-05 form.
+
+  **Upgrade if your instance is reachable by anyone but you.** There is no workaround on
+  an older build short of blocking `/connect`, and the attempt is not distinguishable
+  from an ordinary sign-in in the logs.
+
+### Fixed
+- **Your signer shows "Hanami", not hanami's client pubkey.** NIP-46 lets a client send
+  `optional_client_metadata` (name, url, image) with its `connect` request, and says to do
+  so for `bunker://` connections precisely because that token carries nothing identifying
+  the client. hanami sent none, because go-nostr's `ConnectBunker` only ever sends
+  `[pubkey, secret]`, so hanami now issues `connect` itself. Sessions that already exist
+  keep their old, unlabelled entry: sign out of hanami and sign in again with your bunker
+  URI to get a labelled one, and note it appears as a NEW connection, because hanami mints
+  a fresh client key per sign-in. Per the spec this is a display hint only: it is
+  unauthenticated and a signer MUST NOT use it for authorization. The icon is served by
+  the instance itself rather than the CDN the NIP-11 document uses: that default exists so
+  relay-directory crawlers don't load the operator's server, but a NIP-46 icon is fetched
+  by exactly one device, the user's own signer, so a CDN there would log their IP on every
+  approval prompt.
+- **Ending a session tells the bunker.** hanami sends NIP-46's `logout` whenever it
+  destroys a client key for good: signing out, a key rejected at sign-in for not being a
+  member, the owner removing a member, the oldest session dropping at the per-account
+  session cap, and a restore abandoned after its handshake already succeeded. The signer
+  can then release an approval nothing will ever use again. A restart deliberately does NOT send it: that session is meant to
+  resume with the same client key and no re-approval. Best-effort and bounded, since an
+  unreachable bunker must not delay anything, and the local client key is discarded either
+  way.
+
+- **A member's durability scrub stops when they can no longer sign for it.** A scrub
+  signs every mirror and upload it performs, so once a member's last session ended its
+  repair half could only fail, burning a 45-second bunker timeout per attempt with twelve
+  in flight, for as long as their blob list lasted (the repair cap counts successes, so it
+  never bounded a fully failing run). Its unsigned half kept going regardless: hanami went
+  on probing a removed member's servers and pulling their blobs, still acting for someone
+  it had been told to stop serving. A scrub is now cancelled when its member's last
+  session ends, and an aborted run neither records itself as a completed verification nor
+  leaves its partial counts on the durability panel.
+- **A bunker sign-in no longer leaks its relay connections.** Every bunker sign-in that
+  reached its signer's relay built a pool nothing ever closed, so the socket stayed open
+  for the life of the process, along with its reader and writer goroutines and a 29-second
+  keepalive ticker. That included attempts that were never approved and keys rejected as
+  non-members after connecting. A fresh sign-in's pool now belongs to its session and is
+  closed when the session ends or the attempt fails; a restored session instead rides the
+  shared process pool, which is not per-sign-in and so never leaked. Closing needs both a
+  relay close and a pool cancel, because go-nostr builds each relay on its own background
+  context, so cancelling the pool alone leaves the socket up.
+
+### Notes
+- NIP-05 bunker addresses still connect but send no metadata: resolving them relies on a
+  helper go-nostr does not export, and NIP-46 has since removed nip05 login, so this stays
+  legacy support. Such a session also does not survive a restart (restoring one needs a
+  pubkey in the URL, which a NIP-05 address has not); that is long-standing behavior, now
+  written down.
+- `switch_relays` and `nostrconnect://` are deliberately not in this release. The relay
+  switch needs a live connection rebuilt (go-nostr fixes a bunker client's relays at
+  construction) plus a change to the persisted session, and `nostrconnect://` is a new
+  sign-in flow rather than a fix.
+
 ## [0.13.0] - 2026-07-30
 
 Full Blossom protocol compliance. The hzrd149/blossom-compliance suite now passes clean:
@@ -1103,7 +1185,8 @@ desktop window shrunk down.
   official reference vectors, and private-blob / envelope decryption verified
   against WebCrypto golden vectors, so on-wire formats stay byte-compatible.
 
-[Unreleased]: https://github.com/Letdown2491/hanami/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/Letdown2491/hanami/compare/v0.13.1...HEAD
+[0.13.1]: https://github.com/Letdown2491/hanami/releases/tag/v0.13.1
 [0.13.0]: https://github.com/Letdown2491/hanami/releases/tag/v0.13.0
 [0.12.4]: https://github.com/Letdown2491/hanami/releases/tag/v0.12.4
 [0.12.3]: https://github.com/Letdown2491/hanami/releases/tag/v0.12.3

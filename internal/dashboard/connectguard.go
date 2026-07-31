@@ -9,9 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nbd-wtf/go-nostr"
-
 	"hanami/internal/netguard"
+	"hanami/internal/signer"
 )
 
 // ipThrottle bounds how often a single client IP may hit the unauthenticated
@@ -92,8 +91,11 @@ func (d *Dashboard) clientIP(r *http.Request) string {
 //     fail-closed DNS screen must not block a self-hoster's sign-in when their
 //     resolver is briefly flaky) and relies on the membership gate.
 //
-// Non-bunker ids (a NIP-05 address) skip this: their relay comes from a public
-// .well-known lookup, not directly from the caller.
+// maxBunkerRelays caps the outbound dials one sign-in attempt can drive.
+const maxBunkerRelays = 5
+
+// Anything that is not a bunker:// URI is refused outright by the caller, so this
+// gate is never the last line of defence for another id shape.
 func (d *Dashboard) preflightBunker(id string) error {
 	if !strings.HasPrefix(id, "bunker://") {
 		return nil
@@ -102,14 +104,29 @@ func (d *Dashboard) preflightBunker(id string) error {
 	if err != nil {
 		return fmt.Errorf("that doesn't look like a valid bunker:// URI")
 	}
-	if pk := u.Host; d.cfg.MemberCount() > 0 &&
-		(!nostr.IsValidPublicKey(pk) || !d.cfg.IsMember(pk)) {
+	// Same reader the connect and restore paths use, so the security gate can't
+	// drift from them on which part of the URI is the pubkey and which query key
+	// names the relays.
+	target, relays, _, perr := signer.BunkerParams(u)
+	if perr != nil {
+		// Unconditional: a non-pubkey host is never a valid bunker URI, and bailing
+		// here (rather than only when members exist) keeps the relay screen below
+		// from being skipped because the parse handed back no relays.
+		return fmt.Errorf("that doesn't look like a valid bunker:// URI")
+	}
+	if d.cfg.MemberCount() > 0 && !d.cfg.IsMember(target) {
 		return fmt.Errorf("that key isn't a member of this instance")
+	}
+	// Each relay in the URI becomes an outbound dial, and the URI is caller-supplied,
+	// so an unbounded list is an amplifier: one request could dial a chosen victim
+	// dozens of times. Real signers advertise one or two.
+	if len(relays) > maxBunkerRelays {
+		return fmt.Errorf("that bunker URI lists too many relays")
 	}
 	if !d.cfg.RestrictServersToPublic {
 		return nil // self-host: local relays allowed; membership gate is the control
 	}
-	for _, relay := range u.Query()["relay"] {
+	for _, relay := range relays {
 		if err := netguard.ScreenURL(relay, false); err != nil {
 			return fmt.Errorf("that signer's relay isn't reachable from here")
 		}

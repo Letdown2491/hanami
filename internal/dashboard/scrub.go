@@ -156,6 +156,44 @@ func (d *Dashboard) StartScrub(sess *session.Session, full bool) bool {
 	return true
 }
 
+// SessionEnded stops a member's in-flight scrub once they have no live session
+// left. A scrub signs (BUD-11 auth for every mirror/upload it does), so without a
+// signer it can only fail, one 45s bunker timeout at a time, for as long as the
+// blob list lasts. Worse, after the owner REMOVES a member it would keep
+// replicating that member's blobs to their servers, which is hanami still acting
+// for someone it was told to stop serving.
+//
+// Only when the last session goes: a member signed in on two devices who signs out
+// of one can still sign from the other.
+func (d *Dashboard) SessionEnded(pubkey string) {
+	if d.hasSignerSession(pubkey) {
+		return // another device can still sign for them
+	}
+	d.scrubMu.Lock()
+	run := d.scrubByPK[pubkey]
+	var cancel context.CancelFunc
+	if run != nil && run.status.Running {
+		cancel, run.cancel = run.cancel, nil
+	}
+	d.scrubMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// hasSignerSession reports whether pubkey still has a live session that can sign.
+// Asked at teardown and again before any queued repair restarts, because a member
+// can sign out and back in while a scrub is still unwinding: deciding either
+// question from a flag captured earlier gets it wrong in both directions.
+func (d *Dashboard) hasSignerSession(pubkey string) bool {
+	for _, s := range d.sessions.Sessions() {
+		if s.Pubkey == pubkey && s.CanUpload() {
+			return true
+		}
+	}
+	return false
+}
+
 // scrubSnapshot returns a copy of pubkey's scrub state (zero value if they've
 // never scrubbed, so a member never sees another member's counts).
 func (d *Dashboard) scrubSnapshot(pubkey string) scrubStatus {
@@ -169,20 +207,36 @@ func (d *Dashboard) scrubSnapshot(pubkey string) scrubStatus {
 
 func (d *Dashboard) runScrub(ctx context.Context, sess *session.Session, full bool) {
 	defer func() {
+		// A cancelled run (the member signed out or was removed) reached no
+		// conclusion, so it must not overwrite LastRun/Verified: the UI would then
+		// claim a verification that never finished, and the placement overlay would
+		// be trusted on partial data.
+		aborted := ctx.Err() != nil
 		d.scrubMu.Lock()
 		pendingFull := false
 		if run := d.scrubByPK[sess.Pubkey]; run != nil {
 			run.status.Running = false
-			run.status.LastRun = time.Now()
-			run.status.Verified = true
+			if aborted {
+				// Keep the previous run's verdict and drop this one's partial counts:
+				// pairing "verified 3 days ago" with counters from a run that was
+				// killed at 2% reads as a completed result that never happened.
+				run.status = scrubStatus{LastRun: run.status.LastRun, Verified: run.status.Verified}
+			} else {
+				run.status.LastRun = time.Now()
+				run.status.Verified = true
+			}
 			run.cancel = nil
 			pendingFull = run.pendingFull
 			run.pendingFull = false
 		}
 		d.scrubMu.Unlock()
 		d.invalidateCacheFor(sess.Pubkey) // placement changed; next view re-fetches
-		if pendingFull {
-			d.StartScrub(sess, true) // the manual full repair requested mid-run
+		// Restart a queued manual repair only if the member can still sign for it.
+		// Gating on `aborted` instead was wrong twice over: it dropped a repair
+		// requested after the member signed back in, and it let a run that finished
+		// just as they signed out start a fresh FULL scrub for someone who is gone.
+		if pendingFull && d.hasSignerSession(sess.Pubkey) {
+			d.StartScrub(sess, true)
 		}
 	}()
 

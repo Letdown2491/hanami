@@ -360,6 +360,8 @@ func New(cfg *config.Config, store *blobstore.Store, sessions *session.Manager, 
 	// signatures/NIP-44 from the extension, full parity with a bunker.
 	d.signHub = browsersign.NewHub()
 	sessions.WithBrowserSigner(func(pk string) session.SignerAny { return d.signHub.NewSigner(pk) })
+	// Stop work held on a member's behalf once they can no longer sign for it.
+	sessions.WithSessionEnded(d.SessionEnded)
 	d.initAppdataCaches()
 	return d
 }
@@ -2380,7 +2382,7 @@ func (d *Dashboard) Connect(w http.ResponseWriter, r *http.Request) {
 	var err error
 	var tok string
 	switch {
-	case strings.HasPrefix(id, "bunker://") || strings.Contains(id, "@"):
+	case strings.HasPrefix(id, "bunker://"):
 		// Rate-limit + validate before dialing: /connect opens a websocket to the
 		// URI's relay before membership is checked, so an unauthenticated caller
 		// could otherwise use it as a blind internal port-scan / SSRF driver.
@@ -2392,11 +2394,11 @@ func (d *Dashboard) Connect(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		clientSK := nostr.GeneratePrivateKey()
-		pool := nostr.NewSimplePool(context.Background())
 		// Bound the handshake so a wrong relay or an unapproved request surfaces an error
-		// instead of spinning up to request_timeout_sec (30 min by default).
+		// instead of spinning up to request_timeout_sec (30 min by default). The relay
+		// pool belongs to the session manager, which closes it when the session ends.
 		cctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
-		tok, err = d.sessions.ConnectBunker(cctx, clientSK, id, pool)
+		tok, err = d.sessions.ConnectBunker(cctx, clientSK, id)
 		cancel()
 		if err != nil {
 			// preflightBunker already validated the URI shape, so a failure here means the
@@ -2698,6 +2700,21 @@ const (
 	defaultNip11Banner = "https://i.nostr.build/WgxUAFV1NtmC9HnT.jpg"
 )
 
+// brandIconURL is the icon advertised in the public NIP-11 document. It defaults
+// to a CDN rather than the instance itself, so relay-directory crawlers don't put
+// that traffic on the operator's server; nip11_icon_url overrides it.
+//
+// NIP-11 ONLY. The NIP-46 client-metadata icon must NOT use this: that URL is
+// fetched by exactly one device, the user's own signer, so a CDN there would log
+// their IP on every approval prompt. See cmd/hanami/main.go, which serves that
+// icon from the instance deliberately.
+func brandIconURL(cfg *config.Config) string {
+	if cfg != nil && cfg.Nip11IconURL != "" {
+		return cfg.Nip11IconURL
+	}
+	return defaultNip11Icon
+}
+
 // relayInfo is hanami's NIP-11 relay information document. Unlike go-nostr's nip11 struct,
 // the optional fields carry omitempty, so an unset pubkey/contact/icon/banner is ABSENT
 // (valid) rather than an empty string (which NIP-11 validators reject).
@@ -2722,10 +2739,7 @@ func (d *Dashboard) serveRelayInfo(w http.ResponseWriter, r *http.Request) {
 	// by relay-directory crawlers (nostr.watch, clients), so self-hosting them would put that
 	// traffic on the operator's own server. Operators who want their own branding here (or who
 	// don't mind the traffic and want to point at their /icon) set nip11_icon_url / _banner_url.
-	icon, banner := defaultNip11Icon, defaultNip11Banner
-	if d.cfg.Nip11IconURL != "" {
-		icon = d.cfg.Nip11IconURL
-	}
+	icon, banner := brandIconURL(d.cfg), defaultNip11Banner
 	if d.cfg.Nip11BannerURL != "" {
 		banner = d.cfg.Nip11BannerURL
 	}

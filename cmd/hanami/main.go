@@ -13,9 +13,11 @@ import (
 	"net"
 	"net/http"
 	_ "net/http/pprof" // localhost-only debug server below (goroutine dumps); not on the app mux
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -29,7 +31,28 @@ import (
 	"hanami/internal/netguard"
 	"hanami/internal/server"
 	"hanami/internal/session"
+	"hanami/internal/signer"
 )
+
+// clientMetadata is what a user's NIP-46 signer shows when it labels this
+// connection; see signer.ClientMetadata. The image is served by THIS instance,
+// never the NIP-11 CDN default: that default exists so relay-directory crawlers
+// don't load the operator's server, but this URL is fetched by exactly one party,
+// the user's own signer, so pointing it at a CDN would put that device's IP in a
+// third party's log every time it draws an approval prompt. On a loopback or
+// LAN-only instance it simply isn't reachable and the signer shows no image,
+// which is the right failure.
+func clientMetadata(cfg *config.Config) signer.ClientMetadata {
+	meta := signer.ClientMetadata{Name: "Hanami"}
+	base := strings.TrimRight(cfg.ServiceURL, "/")
+	// service_url defaults to "http://" + listen_addr, which can be hostless
+	// ("http://:8787"). Send no URL at all rather than a broken one.
+	if u, err := url.Parse(base); err == nil && u.Hostname() != "" {
+		meta.URL = base
+		meta.Image = base + "/icon"
+	}
+	return meta
+}
 
 // healthProbe hits the local HTTP port and reports 0 (up) or 1 (down), used by
 // the container HEALTHCHECK so no curl/wget is needed in the image.
@@ -117,7 +140,16 @@ func main() {
 		// restore, pending bunker retry), so removing a member also voids their on-disk
 		// session, not just their live one. Reads current config state, so runtime
 		// removals count.
-		WithMemberCheck(cfg.IsMember)
+		WithMemberCheck(cfg.IsMember).
+		// What a user's NIP-46 signer shows when it labels this connection; see
+		// signer.ClientMetadata. The image is served by THIS instance, never the
+		// NIP-11 CDN default: that default exists so relay-directory crawlers don't
+		// load the operator's server, but this URL is fetched by exactly one party,
+		// the user's own signer, so pointing it at a CDN would put that device's IP
+		// in a third party's log every time it draws an approval prompt. On a
+		// loopback or LAN-only instance it simply isn't reachable, and the signer
+		// shows no image, which is the right failure.
+		WithClientMetadata(clientMetadata(cfg))
 
 	relay, _ := server.New(cfg, store)
 	dash := dashboard.New(cfg, store, sessions, pool)

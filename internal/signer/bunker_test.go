@@ -87,7 +87,10 @@ func TestBunkerSignerEndToEnd(t *testing.T) {
 	pool := nostr.NewSimplePool(ctx)
 	bunkerURL := "bunker://" + userPub + "?relay=" + url.QueryEscape(wsURL)
 
-	bs, err := signer.ConnectBunker(ctx, clientSK, bunkerURL, pool)
+	// Metadata rides along on connect; a real signer would show "Hanami" instead
+	// of this client's raw pubkey.
+	bs, err := signer.ConnectBunker(ctx, clientSK, bunkerURL, pool,
+		signer.ClientMetadata{Name: "Hanami", URL: "https://files.example"})
 	if err != nil {
 		t.Fatalf("ConnectBunker: %v", err)
 	}

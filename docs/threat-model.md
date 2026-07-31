@@ -70,6 +70,10 @@ Beyond blobs and the SQLite stores, three sidecar files matter to this model:
   the file as key material, never back it up to untrusted storage. A bunker session whose
   restore keeps failing (its bunker unreachable) is retried across restarts but dropped
   after 7 days, so an abandoned bunker does not leave a live credential behind forever.
+  Ending a session (sign-out, a sign-in rejected for non-membership, the owner removing a
+  member, or the oldest session dropping at the per-account cap) also sends NIP-46 `logout` so the signer can drop its approval for that client
+  key. That is a courtesy, not a guarantee, since the spec forbids a signer relying on it;
+  the local credential is deleted either way, which is the part that matters.
 - `profiles.json` (0600): a cache of resolved kind:0 profiles (name/picture/NIP-05), so
   avatars survive restarts and relay outages. The contents are public Nostr data, but the
   file records *which* pubkeys this instance has resolved — members and share recipients —

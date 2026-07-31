@@ -52,6 +52,7 @@ type Session struct {
 	Token   string // opaque cookie token binding a browser to this session
 
 	cancel context.CancelFunc // releases a bunker's response subscription on disconnect; nil otherwise
+	pool   *nostr.SimplePool  // the relay pool THIS session owns (a fresh bunker sign-in); nil when it rides the shared process pool
 }
 
 // CanUpload reports whether the session can sign (has a signer).
@@ -88,11 +89,13 @@ type Manager struct {
 	persist       *FileStore                    // optional
 	browserSigner func(pubkey string) SignerAny // builds a NIP-07 browser-bridge signer (optional)
 	memberOK      func(pubkey string) bool      // membership predicate consulted before a persisted session is (re)installed; nil = allow (tests)
+	clientMeta    signer.ClientMetadata         // NIP-46 client metadata sent with `connect` so a bunker can name this client
+	onEnded       func(pubkey string)           // fired when a session ends permanently; see WithSessionEnded
 }
 
-// SignerAny is the signer.Signer shape, declared structurally so the session
-// package doesn't import the signer package (avoids an import cycle with the
-// browser-signer bridge). Any *signer.LocalSigner / *browsersign.Signer fits.
+// SignerAny is an alias for signer.Signer, kept so callers that only need "some
+// signer" don't have to name the package. Any *signer.LocalSigner,
+// *signer.BunkerSigner, or *browsersign.Signer fits.
 type SignerAny = signer.Signer
 
 // WithBrowserSigner installs a factory that mints a browser-bridge signer for a
@@ -113,6 +116,28 @@ func (m *Manager) newBrowserSigner(pubkey string) signer.Signer {
 // NewManager builds a Manager with the given (networked) discoverer.
 func NewManager(discover Discoverer) *Manager {
 	return &Manager{sessions: map[string]*entry{}, pending: map[string]Persisted{}, discover: discover}
+}
+
+// WithClientMetadata sets what a NIP-46 signer shows the user when it labels this
+// connection (NIP-46 optional_client_metadata, sent with `connect`). Without it a
+// bunker can only display hanami's raw client pubkey, since a bunker:// token
+// carries nothing identifying the client.
+func (m *Manager) WithClientMetadata(meta signer.ClientMetadata) *Manager {
+	m.clientMeta = meta
+	return m
+}
+
+// WithSessionEnded installs a callback fired when a session ends PERMANENTLY (the
+// same set endSession sends NIP-46 logout for), so the rest of the daemon can stop
+// work it was doing on that member's behalf. It is handed the pubkey, not the
+// session, because the useful question is almost always "does this member still
+// have any way to sign?", which the callback answers by asking the manager.
+//
+// Fired on its own goroutine: eviction at the session cap runs under the manager's
+// lock, and a callback that reads sessions back would deadlock.
+func (m *Manager) WithSessionEnded(f func(pubkey string)) *Manager {
+	m.onEnded = f
+	return m
 }
 
 // WithPersistence enables saving/restoring sessions to disk.
@@ -139,11 +164,10 @@ func (m *Manager) allowed(pubkey string) bool {
 // member is removed, so a restore retry can't reinstall access afterwards), then persists.
 func (m *Manager) EvictPubkey(pubkey string) {
 	m.mu.Lock()
+	var ended []*Session
 	for tok, e := range m.sessions {
 		if e.sess != nil && e.sess.Pubkey == pubkey {
-			if e.sess.cancel != nil {
-				e.sess.cancel()
-			}
+			ended = append(ended, e.sess)
 			delete(m.sessions, tok)
 		}
 	}
@@ -153,6 +177,9 @@ func (m *Manager) EvictPubkey(pubkey string) {
 		}
 	}
 	m.mu.Unlock()
+	for _, s := range ended {
+		m.endSession(s) // removing a member ends their sessions for good; see endSession
+	}
 	m.saveAll()
 }
 
@@ -163,6 +190,9 @@ func snapshot(s *Session) *Session {
 		return nil
 	}
 	cp := *s
+	// Teardown handles are the live session's alone: a snapshot that carried them
+	// could cancel a subscription or close a pool it doesn't own.
+	cp.cancel, cp.pool = nil, nil
 	cp.Servers = append([]string(nil), s.Servers...)
 	cp.Relays = append([]string(nil), s.Relays...)
 	cp.PassKey = append([]byte(nil), s.PassKey...)
@@ -269,6 +299,9 @@ func (m *Manager) install(s *Session, p *Persisted) {
 		}
 	}
 	m.evictOldestForLocked(s.Pubkey, maxSessionsPerPubkey-1) // make room for the new one
+	if old := m.sessions[s.Token]; old != nil && old.sess != s {
+		m.endSession(old.sess) // token reuse must not strand the old session's pool
+	}
 	m.sessions[s.Token] = &entry{sess: s, persisted: p, created: time.Now()}
 	m.mu.Unlock()
 }
@@ -310,9 +343,7 @@ func (m *Manager) evictOldestForLocked(pubkey string, keep int) {
 	}
 	sort.Slice(mine, func(i, j int) bool { return mine[i].created.Before(mine[j].created) })
 	for _, e := range mine[:len(mine)-keep] {
-		if e.sess.cancel != nil {
-			e.sess.cancel()
-		}
+		m.endSession(e.sess) // permanent: releases the bunker approval and its sockets
 		delete(m.sessions, e.sess.Token)
 	}
 }
@@ -457,9 +488,17 @@ func (m *Manager) ConnectNIP07(ctx context.Context, pubkey string) string {
 }
 
 // ConnectBunker signs in with a NIP-46 bunker (full signing). clientSecretHex is
-// an ephemeral client key; pool carries the encrypted RPC traffic. Returns the
-// new session's cookie token.
-func (m *Manager) ConnectBunker(ctx context.Context, clientSecretHex, bunkerURL string, pool *nostr.SimplePool) (string, error) {
+// an ephemeral client key. This sign-in creates and OWNS its relay pool, closed
+// when the session ends; a restored session rides the shared process pool
+// instead. Returns the new session's cookie token.
+func (m *Manager) ConnectBunker(ctx context.Context, clientSecretHex, bunkerURL string) (string, error) {
+	// This sign-in gets its OWN relay pool, created here so it is closed here too.
+	// It carries only this session's NIP-46 traffic, so it must not outlive the
+	// session: a pool per sign-in that nobody closes leaves a websocket open for
+	// the process lifetime, including for attempts that never became a session.
+	// Closing needs both steps, because go-nostr builds each relay on
+	// context.Background(), so cancelling the pool alone leaves the socket up.
+	pool := nostr.NewSimplePool(context.Background())
 	// The bunker's response-listener subscription must outlive this sign-in, it
 	// serves every later SignEvent/decrypt. nip46 binds that subscription to the
 	// connect context, so we run the connect on a background context (process
@@ -474,7 +513,7 @@ func (m *Manager) ConnectBunker(ctx context.Context, clientSecretHex, bunkerURL 
 	}
 	ch := make(chan result, 1)
 	go func() {
-		bs, err := signer.ConnectBunker(bunkerCtx, clientSecretHex, bunkerURL, pool)
+		bs, err := signer.ConnectBunker(bunkerCtx, clientSecretHex, bunkerURL, pool, m.clientMeta)
 		ch <- result{bs, err}
 	}()
 	var bs *signer.BunkerSigner
@@ -482,15 +521,27 @@ func (m *Manager) ConnectBunker(ctx context.Context, clientSecretHex, bunkerURL 
 	case r := <-ch:
 		if r.err != nil {
 			bunkerCancel()
+			signer.ClosePool(pool, "bunker connect failed") // never became a session
 			return "", r.err
 		}
 		bs = r.bs
 	case <-ctx.Done():
-		bunkerCancel()
+		// We gave up, but the connect is still running and may yet succeed. Let it
+		// finish before tearing down, so a late success doesn't leave the bunker
+		// holding an approval for a client key nobody will ever use, and so the
+		// pool sweep can't miss a relay that was still dialing.
+		go func() {
+			r := <-ch
+			bunkerCancel()
+			if r.err == nil && r.bs != nil {
+				r.bs.Logout(context.Background())
+			}
+			signer.ClosePool(pool, "bunker connect timed out")
+		}()
 		return "", errors.New("bunker connect timed out")
 	}
 	tok := newToken()
-	m.install(&Session{Pubkey: bs.PublicKey(), Signer: bs, Token: tok, cancel: bunkerCancel}, &Persisted{
+	m.install(&Session{Pubkey: bs.PublicKey(), Signer: bs, Token: tok, cancel: bunkerCancel, pool: pool}, &Persisted{
 		Kind:            "bunker",
 		Pubkey:          bs.PublicKey(),
 		ClientSecretHex: clientSecretHex,
@@ -587,20 +638,26 @@ func (m *Manager) restoreBunker(ctx context.Context, pp Persisted, pool *nostr.S
 	// have removed this member while the restore (or its background retry) was connecting,
 	// and a successful handshake must not mint access for a removed member.
 	if !m.allowed(bs.PublicKey()) {
-		cancel()
+		// The handshake SUCCEEDED, so this is a live signer with an approval the
+		// bunker is still holding. Tear it down like any other permanent end.
+		m.endSession(&Session{Pubkey: bs.PublicKey(), Signer: bs, cancel: cancel})
 		m.dropPending(pp.Token)
 		return nil
 	}
 	m.mu.Lock()
 	if _, still := m.pending[pp.Token]; !still {
-		// Disconnected (or already restored) while we were connecting: don't resurrect.
+		// Disconnected (or already restored) while we were connecting: don't
+		// resurrect. The handshake succeeded, so release the approval too.
 		m.mu.Unlock()
-		cancel()
+		m.endSession(&Session{Pubkey: bs.PublicKey(), Signer: bs, cancel: cancel})
 		return nil
 	}
 	delete(m.pending, pp.Token)
 	m.mu.Unlock()
 	pp.FailedSince = 0 // reconnected: reset the age-cap clock
+	// No pool: a restored session rides the SHARED process pool (cmd/hanami/main.go),
+	// which also carries discovery and every dashboard relay read. Closing that on one
+	// session's teardown would break relay connectivity for the whole daemon.
 	m.install(&Session{Pubkey: bs.PublicKey(), Signer: bs, Token: pp.Token, cancel: cancel, Servers: pp.Servers, Relays: pp.Relays}, &pp)
 	m.discoverAsync(pp.Token, bs.PublicKey())
 	m.saveAll()
@@ -674,14 +731,65 @@ func (m *Manager) Adopt(s *Session) string {
 	return s.Token
 }
 
-// Disconnect removes one session (by cookie token) and updates persisted state.
+// Disconnect removes one session (by cookie token) and updates persisted state:
+// a sign-out, or a key rejected at sign-in for not being a member.
 func (m *Manager) Disconnect(token string) {
 	m.mu.Lock()
-	if e := m.sessions[token]; e != nil && e.sess.cancel != nil {
-		e.sess.cancel() // end the bunker's response subscription
-	}
+	e := m.sessions[token]
 	delete(m.sessions, token)
 	delete(m.pending, token) // a sign-out also cancels any pending bunker-restore retry
 	m.mu.Unlock()
+	if e != nil {
+		m.endSession(e.sess)
+	}
 	m.saveAll()
+}
+
+// endSession tears down one session in the only order that works: cancel the
+// response subscription, then tell the bunker we're done, and only then close the
+// relay sockets the logout had to travel over. Closing the pool first would strand
+// the logout with nothing to publish on.
+//
+// It also tells the bunker the session is over (NIP-46 "Ending a session"), so the
+// signer can release the approval tied to a client key hanami has just destroyed
+// and will never reuse.
+//
+// Which teardowns send it is a real distinction, not an oversight:
+//   - Disconnect (sign-out, non-member at sign-in), EvictPubkey (the owner removed
+//     the member), evictOldestForLocked (the per-pubkey session cap), and a
+//     restore abandoned after its handshake already succeeded all end a client key
+//     PERMANENTLY, so all of them send it.
+//   - Process shutdown MUST NOT: the session is persisted and RestoreBunker
+//     reuses the same client key without re-approval, so a logout there would
+//     break staying signed in across a restart.
+//   - A restore that FAILED has no live signer to send on, so there is nothing to
+//     do there.
+//
+// Call it at most once per session: every caller removes the session from the map
+// under m.mu first, so no session is torn down twice.
+//
+// Fire-and-forget: it runs off the caller's path, and only after the response
+// subscription is cancelled, which is what keeps a late ack away from the
+// listener race documented on signer.BunkerSigner. Local state is already gone
+// either way; the spec says a signer must not rely on this arriving.
+func (m *Manager) endSession(s *Session) {
+	if s == nil {
+		return
+	}
+	if s.cancel != nil {
+		s.cancel() // end the bunker's response subscription
+	}
+	if m.onEnded != nil && s.Pubkey != "" {
+		go m.onEnded(s.Pubkey)
+	}
+	lo, hasLogout := s.Signer.(signer.LogoutSigner)
+	if !hasLogout && s.pool == nil {
+		return
+	}
+	go func() {
+		if hasLogout {
+			lo.Logout(context.Background())
+		}
+		signer.ClosePool(s.pool, "hanami session ended") // no-op when the pool is shared
+	}()
 }
