@@ -116,6 +116,11 @@ redundancy_target = 3
 # nip11_icon_url = "https://cdn.example/icon.png"
 # nip11_banner_url = "https://cdn.example/banner.jpg"
 
+# Administrative contact advertised in the NIP-11 doc. NIP-11 validators flag a doc
+# without one, so this defaults to your owner npub, which is already public in the
+# doc's pubkey field. Set an email or URI here to publish that instead.
+# nip11_contact = "mailto:you@example.com"
+
 # IPs/CIDRs whose X-Forwarded-Proto is trusted (so the Secure cookie flag is set
 # correctly behind TLS-terminating Caddy). Loopback is trusted automatically.
 # trusted_proxies = ["127.0.0.1", "::1"]

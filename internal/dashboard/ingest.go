@@ -2,11 +2,19 @@ package dashboard
 
 import "context"
 
-// ingestLimiter bounds how many blob ingestions run at once. Every ingest buffers
-// a whole blob in memory to content-address it, so without a cap N concurrent
-// uploads hold N blobs at once; peak memory is roughly cap * max_blob_size. A
-// saturated caller blocks until a slot frees or its request context is canceled
+// ingestLimiter bounds how many blob ingestions run at once, because a BUFFERED
+// ingest holds a whole blob in memory to content-address it: without a cap, N
+// concurrent uploads hold N blobs, so peak memory is roughly cap * max_blob_size.
+// A saturated caller blocks until a slot frees or its request context is canceled
 // (queued callers have not read their bodies yet, so memory stays bounded at cap).
+//
+// Not every ingest buffers any more. Since 0.10.0 a private non-image upload
+// streams through EncryptStream into StoreBlobStream with bounded memory, so it
+// costs a slot without costing a blob's worth of RAM; images and public uploads
+// are still buffered whole, for resize and metadata stripping. Size the cap
+// against the buffered paths, which are the ones that can actually exhaust memory.
+// A streaming upload also releases its slot early, once the local spool is done
+// and before the network-bound remote-upload phase (see uploadPrivate).
 //
 // The Dashboard keeps TWO of these: `ingest` for local blob uploads (the client streams
 // the bytes to us) and `readFetch` for operations that fetch a blob from a REMOTE (a

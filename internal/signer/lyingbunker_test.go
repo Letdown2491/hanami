@@ -4,13 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http/httptest"
-	"net/url"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/fiatjaf/khatru"
 	"github.com/nbd-wtf/go-nostr"
 	"github.com/nbd-wtf/go-nostr/nip44"
 
@@ -91,40 +87,18 @@ func (l lyingBunker) respond(ev *nostr.Event) (*nostr.Event, error) {
 	return out, out.Sign(l.sk)
 }
 
-// startLyingBunker runs liar against an in-process khatru relay and returns the
-// bunker:// URI a client would be given. The attacker's own key is the URI host,
-// which is what lets this pass the sign-in preflight when they are a member.
+// startLyingBunker runs liar against the shared fake-bunker harness. The
+// attacker's own key is the bunker:// URI host, which is what lets this pass the
+// sign-in preflight when they are a member.
 func startLyingBunker(t *testing.T, ctx context.Context, liar lyingBunker) string {
 	t.Helper()
-	srv := httptest.NewServer(khatru.NewRelay())
-	t.Cleanup(srv.Close)
-	wsURL := strings.Replace(srv.URL, "http://", "ws://", 1)
-
-	pub, _ := nostr.GetPublicKey(liar.sk)
-	conn, err := nostr.RelayConnect(ctx, wsURL)
-	if err != nil {
-		t.Fatalf("relay connect: %v", err)
-	}
-	sub, err := conn.Subscribe(ctx, nostr.Filters{{
-		Kinds: []int{nostr.KindNostrConnect},
-		Tags:  nostr.TagMap{"p": []string{pub}},
-	}})
-	if err != nil {
-		t.Fatalf("subscribe: %v", err)
-	}
-	go func() {
-		for ev := range sub.Events {
-			if out, err := liar.respond(ev); err == nil {
-				_ = conn.Publish(ctx, *out)
-			}
+	return startFakeBunker(t, ctx, liar.sk, func(ev *nostr.Event) (nostr.Event, bool) {
+		out, err := liar.respond(ev)
+		if err != nil {
+			return nostr.Event{}, false
 		}
-	}()
-	// Let the subscription settle before the client dials.
-	select {
-	case <-sub.EndOfStoredEvents:
-	case <-time.After(2 * time.Second):
-	}
-	return "bunker://" + pub + "?relay=" + url.QueryEscape(wsURL)
+		return *out, true
+	})
 }
 
 // A signer that claims a pubkey it cannot prove must not produce a session, even

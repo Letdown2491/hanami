@@ -94,6 +94,12 @@ their Bloom origins.
   dependencies). Videos get grid posters captured client-side (no ffmpeg) and
   cached locally, with a play badge; public posters are shared by hash, private
   ones cached per-owner.
+- **Music player**: play an audio file and it keeps playing while you browse
+  folders, open Settings, or search. The folder you played from becomes the queue
+  (or the search result, or all your audio if you came from Kinds), with previous,
+  next and auto-advance in whatever sort order you are viewing. Media keys and the
+  lock screen work. Encrypted tracks held on this server stream and scrub without
+  downloading first.
 - **Make it yours**: name your Blossom servers (they show throughout the UI
   instead of bare hostnames, stored as a NIP-78 event that follows your npub) and
   set any image as the desktop wallpaper behind the window.
@@ -150,10 +156,10 @@ docker compose up -d --build                       # → http://127.0.0.1:8787
 ```
 
 Both bind to loopback by default. Publish it wider (a LAN or Tailscale IP) only
-behind a TLS reverse proxy — see [`DEPLOY.md`](DEPLOY.md).
+behind a TLS reverse proxy, see [`DEPLOY.md`](DEPLOY.md).
 
 On first boot the log may warn that the dashboard is served over plaintext HTTP. With the
-loopback-published port above that is expected and safe — hanami can't see the host-side
+loopback-published port above that is expected and safe: hanami can't see the host-side
 `-p 127.0.0.1:…` mapping, only its own `0.0.0.0` bind inside the container. It matters only
 if you publish the container to a non-loopback address without a TLS proxy.
 
@@ -227,6 +233,10 @@ redundancy_target = 3
   directory branding, or to your `service_url` + `/icon` / `/banner` if you'd
   rather self-host and accept the crawler traffic. (The sign-in card always shows
   the built-in hanami banner, served same-origin as its CSP requires.)
+- **`nip11_contact`**: the administrative contact advertised in the NIP-11
+  document. Validators flag a document without one, so this defaults to your owner
+  npub, which that document already publishes in its `pubkey` field. Set an email
+  or URI (`mailto:you@example.com`) to publish that instead.
 - **`request_timeout_sec`**: a finite whole-request read+write deadline so no
   reverse proxy is strictly required to bound a slow client. `0`/unset is 30
   minutes (generous for a large upload/download on a slow link); a negative value

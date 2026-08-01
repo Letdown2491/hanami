@@ -43,6 +43,7 @@ type Config struct {
 	PeerBackupTotal         int64    `toml:"peer_backup_total"`          // aggregate cap (bytes) across ALL authorized peers' backups combined; 0 = no aggregate limit. Bounds the total disk peer backups can ever consume, regardless of how many peers are authorized.
 	Nip11IconURL            string   `toml:"nip11_icon_url"`             // URL advertised as the relay icon in the public NIP-11 doc (relay-directory crawlers fetch THIS, so it defaults to a CDN, not your own server); unset = the hanami CDN default. Set it to your own CDN, or to your service_url+"/icon" if you accept the crawler traffic.
 	Nip11BannerURL          string   `toml:"nip11_banner_url"`           // URL advertised as the relay banner in NIP-11; unset = the hanami CDN default (keeps directory crawlers off your server)
+	Nip11Contact            string   `toml:"nip11_contact"`              // administrative contact advertised in NIP-11 (an email, a mailto:/https: URI, an npub); unset = the owner's npub, which is already public in the doc's pubkey field
 
 	Peers []peers.Peer `toml:"peers"` // federation peers ([[peers]]); config-seeded, out of kind:10063 — see internal/peers
 

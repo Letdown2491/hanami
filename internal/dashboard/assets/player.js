@@ -30,6 +30,12 @@ let queue = [];
 let index = -1;
 
 const KEY = "hanami.player";
+// Which account the stored state belongs to. Sign-out cannot clear sessionStorage
+// (it is a real navigation to a page that does not load this script), so the state
+// is tagged and discarded on restore when a different account is signed in. Track
+// names are plaintext, including for encrypted files, so leaving them for the next
+// person in the tab would undo what Logout deliberately scrubs server-side.
+const who = () => document.getElementById("player")?.dataset.user || "";
 const bar = () => document.getElementById("player");
 const fmt = (s) => {
   if (!isFinite(s) || s < 0) return "0:00";
@@ -72,13 +78,22 @@ function repaint() {
   });
 }
 
-function save() {
+// The position is written on the clock; the queue only when it actually changes.
+// Serialising the queue on every tick meant a synchronous stringify of the whole
+// list, which is free for an album and not free for a view of a few thousand tracks.
+const QKEY = KEY + ".queue";
+
+function save(queueChanged) {
   if (!track) {
     sessionStorage.removeItem(KEY);
+    sessionStorage.removeItem(QKEY);
     return;
   }
   try {
-    sessionStorage.setItem(KEY, JSON.stringify({ ...track, t: audio.currentTime, queue, index }));
+    sessionStorage.setItem(KEY, JSON.stringify({ ...track, t: audio.currentTime, index, user: who() }));
+    if (queueChanged) {
+      sessionStorage.setItem(QKEY, JSON.stringify(queue));
+    }
   } catch {
     // Private-mode quota or a disabled store: resuming is a nicety, not a feature.
   }
@@ -95,8 +110,17 @@ function restore() {
     return;
   }
   if (!saved || !saved.src) return;
+  if ((saved.user || "") !== who()) {
+    sessionStorage.removeItem(KEY); // a different account holds this tab now
+    return;
+  }
   track = { src: saved.src, name: saved.name || "", sha: saved.sha || "" };
-  queue = Array.isArray(saved.queue) ? saved.queue : [];
+  try {
+    const q = JSON.parse(sessionStorage.getItem(QKEY) || "[]");
+    queue = Array.isArray(q) ? q : [];
+  } catch {
+    queue = [];
+  }
   index = Number.isInteger(saved.index) ? saved.index : -1;
   audio.src = saved.src;
   if (saved.t > 0) {
@@ -112,7 +136,7 @@ function restore() {
 // still queues completely. Collecting the rendered grid instead would stop at
 // whatever had lazy-loaded.
 function pageQueue() {
-  const el = document.getElementById("pl-queue");
+  const el = document.getElementById("player-queue");
   if (!el) return [];
   try {
     const q = JSON.parse(el.textContent || "[]");
@@ -127,22 +151,24 @@ function pageQueue() {
 // navigate away from the folder it came from: nothing later re-reads the page.
 function startTrack(t) {
   const q = pageQueue();
-  const at = q.findIndex((x) => x.sha && x.sha === t.sha);
+  const at = q.findIndex((x) => x.url && x.url === t.src);
   if (at >= 0) {
     queue = q;
     index = at;
   } else {
-    queue = [{ sha: t.sha, name: t.name, url: t.src }];
+    // A track with no entry in this view's queue plays alone. Reachable when the
+    // queue payload is absent, which is any page that is not the library grid.
+    queue = [{ name: t.name, url: t.src }];
     index = 0;
   }
-  play(t);
+  play(t, true); // the queue was just adopted or replaced
 }
 
 function playAt(i) {
   if (i < 0 || i >= queue.length) return;
   index = i;
   const q = queue[i];
-  play({ src: q.url, name: q.name, sha: q.sha });
+  play({ src: q.url, name: q.name });
 }
 
 const next = () => playAt(index + 1);
@@ -156,7 +182,7 @@ const prev = () => {
   playAt(index - 1);
 };
 
-function play(t) {
+function play(t, queueChanged) {
   const same = track && track.src === t.src;
   track = t;
   if (!same) {
@@ -166,7 +192,7 @@ function play(t) {
   audio.play().catch(() => repaint()); // rejected play still needs the bar correct
   media();
   repaint();
-  save();
+  save(queueChanged);
 }
 
 // media publishes to the OS: lock screen, media keys, notification controls. Free
@@ -207,7 +233,7 @@ document.addEventListener("click", (e) => {
     track = null;
     queue = [];
     index = -1;
-    save();
+    save(true);
     repaint();
   }
 });

@@ -6,7 +6,73 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
-## [0.13.1] - 2026-07-30
+## [0.14.0] - 2026-08-01
+
+An audio player that keeps playing while you use the rest of hanami, plus the
+navigation and quota work that makes that possible.
+
+### Added
+- **A player bar that survives navigation.** Play an audio file from its ⋯ menu and it
+  keeps playing while you browse folders, open Settings, or search. Play/pause, scrub,
+  elapsed time, and OS-level controls: media keys, the lock screen, and the notification
+  shade all work, because the player publishes itself through the Media Session API.
+
+  The bar is pinned to the bottom and sized to match the window rather than spanning the
+  browser, and the window gives back the space it takes so nothing is covered.
+
+- **Folder-as-queue.** Playing a track adopts the queue of whatever you are looking at,
+  with previous, next, and automatic advance to the following track. It is the *view*,
+  not strictly the folder: a folder queues that folder, Kinds → Audio queues every track
+  you have, and a search queues what matched. Your current sort is the play order.
+
+  Previous restarts the current track when you are more than a few seconds in, and only
+  steps back a track near the beginning, which is what every music player does. The end
+  of a queue stops rather than looping back to the top.
+
+  The queue is complete regardless of how far you have scrolled: it is built from the
+  whole view server-side, not from the tiles currently on screen, so a folder with more
+  than a page of tracks plays all the way through instead of stopping at the first
+  screenful.
+
+  Encrypted files stored on this server stream and scrub exactly like public ones,
+  a direct payoff from the segmented encryption added in 0.10.0. Encrypted files that
+  live only on remote servers, and files still in the pre-0.10.0 whole-file format,
+  are fetched and decrypted whole before they play, as they were before.
+
+- **`nip11_contact`** publishes an administrative contact in the NIP-11 relay document.
+  NIP-11 validators flag a document without one, so it now defaults to your owner npub,
+  which was already public in that document's `pubkey` field. Set an email or URI to
+  publish that instead.
+
+### Changed
+- **Settings, Help, Shared, the peer links, pinning and search no longer reload the
+  page.** They navigate in place like the rest of the app, so they are faster and no
+  longer interrupt playback. Those links opted out of in-place navigation because each
+  page inlined a different stylesheet, and swapping only the page body would have left
+  the new page wearing the old one's CSS; the three pages now share one bundle, which
+  removes the reason. Costs about 8.6 KB on the library page against the 62 KB it already
+  inlined, and saves the round trips a real page load spends revalidating scripts.
+
+  Plenty still reloads on purpose, including sign out, downloads, and every form in
+  Settings. The theme and layout controls in particular cannot become in-place
+  navigation yet, because they set an attribute on the document root and swapping the
+  page body never touches it.
+
+### Performance
+- **Quota checks no longer scan a member's whole library on every upload.** The check
+  summed the size of every blob a member owns, on the single database connection, each
+  time anything was stored, so it grew with the library and a long scan queued unrelated
+  blob reads behind it. Now memoized per member and recomputed only when that member's
+  ownership actually changes. Invisible unless you set quotas, and most instances do not.
+
+### Notes
+- A genuine page load still stops playback: a browser refresh, or one of the few
+  remaining controls that reload deliberately. The queue and position are saved, so the
+  player comes back paused where you left it rather than losing the track.
+- Track names come from the filename. Reading titles, artists and cover art from the
+  files themselves is the next phase of this work, not in this release.
+
+## [0.13.1] - 2026-07-31
 
 **Security release.** Closes an authentication bypass that let anyone sign in as any
 member, including the owner, and a related escalation that let an existing member claim

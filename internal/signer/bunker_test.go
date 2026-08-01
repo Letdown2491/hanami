@@ -2,16 +2,11 @@ package signer_test
 
 import (
 	"context"
-	"net/http/httptest"
-	"net/url"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/fiatjaf/khatru"
 	"github.com/nbd-wtf/go-nostr"
-	"github.com/nbd-wtf/go-nostr/nip46"
 
 	"hanami/internal/signer"
 )
@@ -45,47 +40,14 @@ func TestBunkerSignerEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 
-	// In-process relay.
-	relay := khatru.NewRelay()
-	srv := httptest.NewServer(relay)
-	defer srv.Close()
-	wsURL := strings.Replace(srv.URL, "http://", "ws://", 1)
-
 	// The "user" bunker: holds the nsec, answers NIP-46 requests.
 	userSK := nostr.GeneratePrivateKey()
 	userPub, _ := nostr.GetPublicKey(userSK)
-	bunker := nip46.NewStaticKeySigner(userSK)
+	bunkerURL := startFakeBunker(t, ctx, userSK, honestSigner(ctx, userSK))
 
-	bconn, err := nostr.RelayConnect(ctx, wsURL)
-	if err != nil {
-		t.Fatalf("bunker relay connect: %v", err)
-	}
-	sub, err := bconn.Subscribe(ctx, nostr.Filters{{
-		Kinds: []int{nostr.KindNostrConnect},
-		Tags:  nostr.TagMap{"p": []string{userPub}},
-	}})
-	if err != nil {
-		t.Fatalf("bunker subscribe: %v", err)
-	}
-	go func() {
-		for ev := range sub.Events {
-			_, _, response, err := bunker.HandleRequest(ctx, ev)
-			if err != nil {
-				continue
-			}
-			_ = bconn.Publish(ctx, response)
-		}
-	}()
-	// Let the subscription settle before the client dials.
-	select {
-	case <-sub.EndOfStoredEvents:
-	case <-time.After(2 * time.Second):
-	}
-
-	// The hanami client: an ephemeral key + a bunker:// URL pointing at the relay.
+	// The hanami client: an ephemeral key, holding no secret of the user's.
 	clientSK := nostr.GeneratePrivateKey()
 	pool := nostr.NewSimplePool(ctx)
-	bunkerURL := "bunker://" + userPub + "?relay=" + url.QueryEscape(wsURL)
 
 	// Metadata rides along on connect; a real signer would show "Hanami" instead
 	// of this client's raw pubkey.
@@ -134,43 +96,13 @@ func TestRestoreBunkerReconnects(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 
-	relay := khatru.NewRelay()
-	srv := httptest.NewServer(relay)
-	defer srv.Close()
-	wsURL := strings.Replace(srv.URL, "http://", "ws://", 1)
-
 	userSK := nostr.GeneratePrivateKey()
 	userPub, _ := nostr.GetPublicKey(userSK)
-	bunker := nip46.NewStaticKeySigner(userSK)
-
-	bconn, err := nostr.RelayConnect(ctx, wsURL)
-	if err != nil {
-		t.Fatalf("bunker relay connect: %v", err)
-	}
-	sub, err := bconn.Subscribe(ctx, nostr.Filters{{
-		Kinds: []int{nostr.KindNostrConnect},
-		Tags:  nostr.TagMap{"p": []string{userPub}},
-	}})
-	if err != nil {
-		t.Fatalf("bunker subscribe: %v", err)
-	}
-	go func() {
-		for ev := range sub.Events {
-			_, _, response, err := bunker.HandleRequest(ctx, ev)
-			if err == nil {
-				_ = bconn.Publish(ctx, response)
-			}
-		}
-	}()
-	select {
-	case <-sub.EndOfStoredEvents:
-	case <-time.After(2 * time.Second):
-	}
+	bunkerURL := startFakeBunker(t, ctx, userSK, honestSigner(ctx, userSK))
 
 	// A previously-persisted client key + bunker URL (no fresh connect handshake).
 	clientSK := nostr.GeneratePrivateKey()
 	pool := nostr.NewSimplePool(ctx)
-	bunkerURL := "bunker://" + userPub + "?relay=" + url.QueryEscape(wsURL)
 
 	// Split contexts exactly as production does: the response subscription lives on
 	// subCtx (session lifetime), only the handshake is bounded by connectCtx.

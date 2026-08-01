@@ -9,8 +9,10 @@ import (
 // serve path the rest of the UI uses (/blob for public, /app/private-blob for
 // private), so an encrypted track needs no special case: both stream with Range
 // support, which is what lets the player scrub.
+// URL doubles as the identity: it already embeds the sha, so carrying a separate
+// sha field would put a 64-char hex string in the payload twice. The player matches
+// the clicked track by URL.
 type queueTrack struct {
-	Sha  string `json:"sha"`
 	Name string `json:"name"`
 	URL  string `json:"url"`
 }
@@ -34,7 +36,7 @@ func audioQueueJSON(items []fileItem) template.JS {
 		if it.IsFolder || it.Kind != "audio" {
 			continue
 		}
-		q = append(q, queueTrack{Sha: it.Sha, Name: it.Name, URL: it.Open})
+		q = append(q, queueTrack{Name: it.Name, URL: it.Open})
 	}
 	if len(q) == 0 {
 		return ""

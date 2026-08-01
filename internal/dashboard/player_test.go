@@ -123,7 +123,8 @@ func TestAudioQueueJSON(t *testing.T) {
 	if got[0].Name != "One.mp3" || got[1].Name != "Two.flac" {
 		t.Errorf("view order not preserved: %+v", got)
 	}
-	// Private tracks queue through the decrypting serve path, no special case.
+	// Private tracks queue through the decrypting serve path, no special case. The
+	// URL is also the queue's identity, which is why no sha field is carried.
 	if got[1].URL != "/app/private-blob?sha=b" {
 		t.Errorf("private track url = %q", got[1].URL)
 	}

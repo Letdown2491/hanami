@@ -929,6 +929,14 @@ type navPeer struct {
 	Pending bool   // the driver hasn't reported on this peer yet
 }
 
+// isPartial reports whether this library request renders a FRAGMENT rather than a
+// whole page: an infinite-scroll append (partial=1) or a chrome refresh (chrome=1).
+// Neither emits the player queue, so neither should pay to build it.
+func isPartial(r *http.Request) bool {
+	q := r.URL.Query()
+	return q.Get("partial") == "1" || q.Get("chrome") == "1"
+}
+
 // fileItem is one thing in the current folder: a subfolder or a blob (public or
 // private). One shape drives both the icon grid and the list view.
 type fileItem struct {
@@ -2083,14 +2091,20 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	// Load files in pages, appended as you scroll (infinite scroll) rather than
 	// discrete numbered pages, a responsive grid can never fill its last row at
 	// a page boundary, so there is no boundary. Folders show once, above page 1.
-	// The player's queue is built from the FULL list, before the page window below:
-	// a folder with more than pageSize tracks must queue completely, not stop at the
-	// first screenful.
-	queue := audioQueueJSON(fileItems)
 	totalFiles := len(fileItems)
 	page := 1
 	if p, err := strconv.Atoi(r.URL.Query().Get("page")); err == nil && p > 1 {
 		page = p
+	}
+	// The player's queue, built from the FULL list before the page window below: a
+	// folder with more than pageSize tracks must queue completely, not stop at the
+	// first screenful. Only the whole-page render emits it, so skip it on the
+	// infinite-scroll appends and chrome refreshes, which would otherwise pay an
+	// O(view) marshal per scroll step and discard it (the same reason fillDeferred
+	// is confined to the page window below).
+	var queue template.JS
+	if !isPartial(r) {
+		queue = audioQueueJSON(fileItems)
 	}
 	start := (page - 1) * pageSize
 	if start > totalFiles {
@@ -2768,10 +2782,22 @@ func (d *Dashboard) serveRelayInfo(w http.ResponseWriter, r *http.Request) {
 	if d.cfg.Nip11BannerURL != "" {
 		banner = d.cfg.Nip11BannerURL
 	}
+	// contact: NIP-11 validators (and nostr.watch) flag a doc without one. Default to
+	// the owner's npub rather than leaving it absent, since the same identity is
+	// already published in the pubkey field above, so this reveals nothing new and
+	// gives a crawler a real way to reach the operator. An email or URI can be set
+	// explicitly with nip11_contact.
+	contact := d.cfg.Nip11Contact
+	if contact == "" && owner != "" {
+		if np, err := nip19.EncodePublicKey(owner); err == nil {
+			contact = np
+		}
+	}
 	info := relayInfo{
 		Name:        "hanami",
 		Description: "Your own encrypted drive on Nostr + Blossom, self-hosted and shareable with people you trust.",
 		PubKey:      owner,
+		Contact:     contact,
 		// hanami's fixed relay feature set (kept in sync with the khatru/blossom surface):
 		// NIP-01 base, 11 this doc, 40 expiration, 42 auth, 70 protected, 86 management.
 		SupportedNIPs: []int{1, 11, 40, 42, 70, 86},

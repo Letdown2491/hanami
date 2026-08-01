@@ -733,4 +733,54 @@ html[data-h-busy] .btn-go::after,html[data-h-busy] .btn-go2::after{content:"";po
 .cz-emoji span{display:flex;align-items:center;justify-content:center;width:36px;height:36px;font-size:20px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
 .cz-emoji.cz-none span{color:var(--muted);font-size:14px}
 .cz-emoji input:checked + span{border-color:var(--accent);background:var(--accent-soft)}
+
+/* Audio player bar. Lives in styleCSS (the shared base) rather than finderCSS because
+   the bar renders on EVERY page that uses helmFoot: playback continues across
+   navigation, so it has to draw itself wherever you land. It is [hidden] until
+   player.js loads a track, so pages simply never show it otherwise.
+
+   It deliberately mirrors .finder (same max width, radius, border and shadow) so it
+   reads as a companion to the window rather than a browser chrome strip pasted
+   across the viewport. Keep the two in step if .finder's geometry changes. */
+.player{position:fixed;left:50%;transform:translateX(-50%);bottom:1.6rem;z-index:60;
+  width:min(1140px,calc(100% - 3.2rem));box-sizing:border-box;
+  display:flex;align-items:center;gap:.9rem;padding:.5rem .75rem;
+  background:var(--panel);border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 18px 50px rgba(0,0,0,.22)}
+.player[hidden]{display:none}
+/* The window is sized to the viewport, so when the bar appears it has to give back
+   the space it now occupies, or it covers the finder's own footer. :has() keeps this
+   in CSS instead of making player.js measure and set heights. */
+body:has(#player:not([hidden])) .finder{height:min(calc(100dvh - 3.2rem - 4.2rem),840px)}
+.pl-toggle{flex:0 0 auto;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);
+  background:var(--bg);cursor:pointer;position:relative}
+.pl-toggle:hover{border-color:var(--accent)}
+.pl-prev,.pl-next{flex:0 0 auto;border:0;background:none;cursor:pointer;font-size:1.5rem;line-height:1;
+  color:var(--muted);padding:0 .15rem}
+.pl-prev:hover,.pl-next:hover{color:var(--text)}
+.pl-prev[hidden],.pl-next[hidden]{display:none}
+/* Triangle (paused) / two bars (playing), drawn in CSS so the shared foot needs no
+   icon assets and no inline SVG. */
+.pl-toggle::before{content:"";position:absolute;inset:0;margin:auto;width:0;height:0;
+  border-left:10px solid var(--text);border-top:6px solid transparent;border-bottom:6px solid transparent;
+  transform:translateX(1px)}
+.pl-toggle.playing::before{width:9px;height:11px;border:0;transform:none;
+  background:linear-gradient(to right,var(--text) 0 3px,transparent 3px 6px,var(--text) 6px 9px)}
+.pl-meta{flex:0 1 15rem;min-width:0;display:flex;flex-direction:column;line-height:1.3}
+.pl-name{font-size:.88rem;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl-time{font-size:.74rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.pl-seek{flex:1 1 auto;min-width:80px;accent-color:var(--accent);height:4px;cursor:pointer}
+.pl-close{flex:0 0 auto;border:0;background:none;cursor:pointer;font-size:1.15rem;line-height:1;
+  color:var(--muted);padding:.2rem .35rem}
+.pl-close:hover{color:var(--text)}
+/* Phone: the finder goes full-bleed and square-cornered, so the bar follows it. */
+@media(max-width:640px){
+  .player{left:0;right:0;bottom:0;transform:none;width:100%;
+    border-radius:0;border-left:0;border-right:0;border-bottom:0;gap:.6rem;padding:.45rem .6rem}
+  body:has(#player:not([hidden])) .finder{height:calc(100dvh - 3.6rem)}
+  .pl-meta{flex:1 1 auto}
+  .pl-time{display:none}
+  .pl-toggle{width:40px;height:40px}
+  .pl-close{min-width:40px}
+}
 `

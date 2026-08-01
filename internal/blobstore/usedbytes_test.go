@@ -12,6 +12,18 @@ import (
 // total actually moved. A path added later without a usedDirty call leaves a member
 // enforced against a stale quota total until the process restarts, and the only
 // thing that catches that is a case here.
+// open is Open with the error checked and the store closed, matching what the rest
+// of this package's tests do rather than swallowing a failure into a nil panic.
+func open(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
 func TestUsedBytesFollowsEveryMutationPath(t *testing.T) {
 	ctx := context.Background()
 	keep := func(s *Store, sha, who string, n int) {
@@ -33,7 +45,7 @@ func TestUsedBytesFollowsEveryMutationPath(t *testing.T) {
 	}
 
 	t.Run("Keep", func(t *testing.T) {
-		s, _ := Open(t.TempDir())
+		s := open(t)
 		if got := used(s, "alice"); got != 0 { // primes the cache at zero
 			t.Fatalf("fresh store usage = %d, want 0", got)
 		}
@@ -44,7 +56,7 @@ func TestUsedBytesFollowsEveryMutationPath(t *testing.T) {
 	})
 
 	t.Run("Delete", func(t *testing.T) {
-		s, _ := Open(t.TempDir())
+		s := open(t)
 		keep(s, hex64('b'), "alice", 100)
 		_ = used(s, "alice")
 		if err := s.Delete(ctx, hex64('b'), "alice"); err != nil {
@@ -56,7 +68,7 @@ func TestUsedBytesFollowsEveryMutationPath(t *testing.T) {
 	})
 
 	t.Run("Release", func(t *testing.T) {
-		s, _ := Open(t.TempDir())
+		s := open(t)
 		keep(s, hex64('c'), "alice", 100)
 		_ = used(s, "alice")
 		if err := s.Release(ctx, hex64('c'), "alice"); err != nil {
@@ -71,7 +83,7 @@ func TestUsedBytesFollowsEveryMutationPath(t *testing.T) {
 	// transaction, shared ones through a single owner-row delete. Both must
 	// invalidate, so cover them separately.
 	t.Run("ReleaseAllFor/sole-owned", func(t *testing.T) {
-		s, _ := Open(t.TempDir())
+		s := open(t)
 		keep(s, hex64('d'), "alice", 100)
 		_ = used(s, "alice")
 		if _, err := s.ReleaseAllFor(ctx, "alice"); err != nil {
@@ -83,7 +95,7 @@ func TestUsedBytesFollowsEveryMutationPath(t *testing.T) {
 	})
 
 	t.Run("ReleaseAllFor/shared", func(t *testing.T) {
-		s, _ := Open(t.TempDir())
+		s := open(t)
 		sha := hex64('e')
 		keep(s, sha, "alice", 100)
 		if err := s.Keep(ctx, khatrublossom.BlobDescriptor{SHA256: sha, Size: 100}, "bob"); err != nil {
@@ -108,7 +120,7 @@ func TestUsedBytesFollowsEveryMutationPath(t *testing.T) {
 // re-run the scan the memo exists to avoid.
 func TestUsedBytesCacheIsPerPubkey(t *testing.T) {
 	ctx := context.Background()
-	s, _ := Open(t.TempDir())
+	s := open(t)
 	if err := s.StoreBlob(ctx, hex64('f'), "", make([]byte, 50)); err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,9 @@
 # hanami 0.14.0: Music player (phase 1) + upload-path reliability
 
-Status: planned, not started. Comes AFTER 0.13.1 (security). Decided 2026-07-31.
+Status: SHIPPED as 0.14.0 (2026-08-01), except where noted below. Decided
+2026-07-31. Kept after the release because the deferred decisions it records (the
+shell, hand-rolled audiometa, resumable upload) are still live and were expensive
+to reach.
 
 0.14.0 pairs the first user-facing slice of the music player with three fixes that
 all live in the upload path, so the release is one area of the code rather than a
@@ -56,10 +59,13 @@ Implementation shape:
   queries for the bar, no-ops when absent, and otherwise fills in track name,
   play/pause state and progress. Call it on helm's `h:swapped` (it bubbles to
   document) and on the audio object's `timeupdate`.
-- **Queue comes from an endpoint**, `/app/queue?folder=<id>`, returning the ordered
-  audio files. Building it from the rendered grid instead would break under
-  pagination and would not survive navigating away from the folder, which defeats
-  the purpose.
+- **Queue comes from the server, rendered into the page** (SHIPPED this way, not as
+  the `/app/queue` endpoint planned here). `serveLibrary` already has the complete
+  sorted list before it applies the page window, so it emits the view's audio files
+  as inert `application/json` and player.js reads it on play. Same correctness as an
+  endpoint, with no extra request and no second copy of the enumeration to drift.
+  Building it from the rendered grid was the option rejected: `pageSize` is 72, so a
+  large folder would have queued only the first screenful.
 - Seeking works, including on private files: `PrivateBlob` serves local segmented
   blobs through `SegmentReader`, an `io.ReadSeeker` with Range support, so `<audio>`
   can scrub. Cookies ride along because it is same-origin. This is a direct payoff
@@ -105,6 +111,8 @@ changing your theme mid-track stops playback.
 
 ## Supporting workstreams
 
+All three shipped, plus the housekeeping.
+
 1. **Cache used-bytes per pubkey behind a blobstore generation counter.**
    `blobstore.Store.UsedBytes` is a `sum()` over `blob_owners JOIN blobs` across
    every blob a member owns, on single-connection SQLite, run on every quota check.
@@ -136,7 +144,7 @@ changing your theme mid-track stops playback.
 
 ## Deferred with decisions already made
 
-**Audio metadata: hand-roll it, in phase 2, not this release.** Decided 2026-07-31
+**Audio metadata: hand-roll it, in phase 2, NOT SHIPPED in 0.14.0.** Decided 2026-07-31
 after surveying the options. `dhowden/tag` is BSD-2 and CGO-free but has had no
 commit since April 2024 and has never cut a tag. `go.senan.xyz/taglib` is actively
 maintained and solves CGO by running real TagLib as Wasm under wazero, but it is
