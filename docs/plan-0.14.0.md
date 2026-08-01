@@ -144,7 +144,8 @@ All three shipped, plus the housekeeping.
 
 ## Deferred with decisions already made
 
-**Audio metadata: hand-roll it, in phase 2, NOT SHIPPED in 0.14.0.** Decided 2026-07-31
+**Audio metadata: hand-roll it, in phase 2, NOT SHIPPED in 0.14.0 and not scheduled
+(deferred past 0.15.0, 2026-08-01).** Decided 2026-07-31
 after surveying the options. `dhowden/tag` is BSD-2 and CGO-free but has had no
 commit since April 2024 and has never cut a tag. `go.senan.xyz/taglib` is actively
 maintained and solves CGO by running real TagLib as Wasm under wazero, but it is

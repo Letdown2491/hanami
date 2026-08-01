@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -131,4 +133,26 @@ func TestAudioQueueJSON(t *testing.T) {
 	if q := audioQueueJSON([]fileItem{{Name: "notes.txt", Kind: "doc"}}); q != "" {
 		t.Errorf("a view with no audio must emit nothing, got %q", q)
 	}
+}
+
+// player.js is served as an opaque asset, so nothing in the Go build or test suite
+// can see a fault inside it: a ReferenceError there compiles, vets, passes every
+// test, and ships a player that is dead on load. That happened twice while it was
+// being written. This runs the real file under a stub DOM in node and drives the
+// behaviours that matter.
+//
+// Skipped when node is absent, so it is a bonus for anyone who has it rather than a
+// new build dependency for a Go project.
+func TestPlayerJSBehaviour(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed; skipping the player.js behavioural test")
+	}
+	cmd := exec.Command(node, filepath.Join("testdata", "player_smoke.mjs"),
+		filepath.Join("assets", "player.js"))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("player.js behaviour check failed: %v\n%s", err, out)
+	}
+	t.Logf("\n%s", out)
 }
