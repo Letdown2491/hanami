@@ -53,6 +53,27 @@ type Store struct {
 	// index row but no bytes. Always acquired BEFORE the DB connection, so it never
 	// deadlocks with the DB's own serialization. Read paths don't take it.
 	gcMu sync.Mutex
+
+	// Per-pubkey memo of UsedBytes. The uncached query sums a JOIN across every
+	// blob a member owns, on a single SQLite connection, and the quota gate runs it
+	// on every upload; a long scan there also queues blob GETs behind it. Guarded by
+	// a per-pubkey generation counter rather than plain invalidation, so a slow read
+	// that raced a commit cannot write its stale sum back into the cache afterwards.
+	//
+	// INVARIANT: every write that can change a pubkey's owned bytes must call
+	// usedDirty with that pubkey after it commits. The paths are Keep (keepRow),
+	// Delete, releaseOne, and both branches of ReleaseAllFor. Miss one and that
+	// member's quota is enforced against a stale total until the process restarts.
+	usedMu  sync.Mutex
+	usedGen map[string]uint64
+	used    map[string]usedEntry
+}
+
+// usedEntry is a cached UsedBytes result, tagged with the generation it was
+// computed at so a racing write invalidates it.
+type usedEntry struct {
+	gen   uint64
+	bytes int64
 }
 
 // Open readies the store rooted at dir: the blob directory and the SQLite index.
@@ -64,7 +85,7 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{dir: dir, db: db}, nil
+	return &Store{dir: dir, db: db, usedGen: map[string]uint64{}, used: map[string]usedEntry{}}, nil
 }
 
 // Close releases the index database. The blob bytes need no closing.

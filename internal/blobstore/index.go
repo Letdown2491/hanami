@@ -132,7 +132,11 @@ func (s *Store) keepRow(ctx context.Context, blob blossom.BlobDescriptor, pubkey
 	if _, err := tx.Exec(`INSERT OR IGNORE INTO blob_owners(sha,pubkey) VALUES(?,?)`, blob.SHA256, pubkey); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.usedDirty(pubkey)
+	return nil
 }
 
 // Get returns the descriptor for a sha256, or (nil, nil) if unknown.
@@ -331,13 +335,45 @@ func (s *Store) IsOwner(sha, pubkey string) bool {
 
 // UsedBytes is the committed total size of the blobs pubkey owns. The caller adds any
 // in-flight reserved bytes to close the check-then-write race a bare read leaves open.
+//
+// Memoized per pubkey (see Store.used). The query is O(blobs owned) and the quota
+// gate runs it on every upload, so a member with a large library paid a growing
+// scan per upload on the one SQLite connection, delaying unrelated blob reads too.
 func (s *Store) UsedBytes(pubkey string) (int64, error) {
+	s.usedMu.Lock()
+	if e, ok := s.used[pubkey]; ok && e.gen == s.usedGen[pubkey] {
+		s.usedMu.Unlock()
+		return e.bytes, nil
+	}
+	gen := s.usedGen[pubkey]
+	s.usedMu.Unlock()
+
 	var used int64
 	err := s.db.QueryRow(`
 		SELECT coalesce(sum(b.size),0)
 		FROM blob_owners o JOIN blobs b ON b.sha=o.sha
 		WHERE o.pubkey=?`, pubkey).Scan(&used)
-	return used, err
+	if err != nil {
+		return used, err
+	}
+	// Only cache when no write committed while we were reading. Otherwise this sum
+	// is already stale and storing it would pin the stale value indefinitely.
+	s.usedMu.Lock()
+	if s.usedGen[pubkey] == gen {
+		s.used[pubkey] = usedEntry{gen: gen, bytes: used}
+	}
+	s.usedMu.Unlock()
+	return used, nil
+}
+
+// usedDirty invalidates pubkey's memoized UsedBytes. Call it AFTER the write
+// commits, never before: invalidating first would let a concurrent read repopulate
+// the cache from the pre-commit state. See the invariant on Store.
+func (s *Store) usedDirty(pubkey string) {
+	s.usedMu.Lock()
+	s.usedGen[pubkey]++
+	delete(s.used, pubkey)
+	s.usedMu.Unlock()
 }
 
 // Delete drops pubkey's ownership; when the last owner is gone the index row is
@@ -358,7 +394,11 @@ func (s *Store) Delete(ctx context.Context, sha256 string, pubkey string) error 
 		sha256, sha256); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.usedDirty(pubkey)
+	return nil
 }
 
 // Release drops pubkey's ownership of sha and removes the bytes only when no other
@@ -408,6 +448,7 @@ func (s *Store) releaseOne(sha, pubkey string) (bool, error) {
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}
+	s.usedDirty(pubkey)
 	return remaining == 0, nil
 }
 
@@ -473,6 +514,9 @@ func (s *Store) releaseOrphanChunk(pubkey string) (int, bool, error) {
 		// Nothing sole-owned left; pubkey's remaining rows are all shared blobs (other
 		// owners keep the bytes), so drop them in one write and finish.
 		_, err := s.db.Exec(`DELETE FROM blob_owners WHERE pubkey=?`, pubkey)
+		if err == nil {
+			s.usedDirty(pubkey)
+		}
 		return 0, true, err
 	}
 
@@ -496,6 +540,7 @@ func (s *Store) releaseOrphanChunk(pubkey string) (int, bool, error) {
 	if err := tx.Commit(); err != nil {
 		return 0, false, err
 	}
+	s.usedDirty(pubkey)
 	for _, sha := range orphaned {
 		_ = s.removeBytes(sha)
 	}
