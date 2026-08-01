@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"log"
@@ -43,6 +44,7 @@ import (
 	"hanami/internal/privatelist"
 	"hanami/internal/session"
 	"hanami/internal/shares"
+	"hanami/internal/signer"
 )
 
 //go:embed assets/helm.js
@@ -2400,7 +2402,14 @@ func (d *Dashboard) Connect(w http.ResponseWriter, r *http.Request) {
 		cctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 		tok, err = d.sessions.ConnectBunker(cctx, clientSK, id)
 		cancel()
-		if err != nil {
+		if errors.Is(err, signer.ErrIdentityUnproven) {
+			// The signer answered, it just answered for a key it can't prove it holds.
+			// Say so rather than blaming the network: this is the one connect failure
+			// that is not worth retrying, and on a multi-member instance it is what an
+			// escalation attempt looks like.
+			d.logUnprovenSignIn(r, id)
+			err = fmt.Errorf("couldn't verify that signer holds the key it reported, so this sign-in was refused")
+		} else if err != nil {
 			// preflightBunker already validated the URI shape, so a failure here means the
 			// signer or its relay didn't answer (offline, wrong relay, timed out, or not
 			// approved). Replace the low-level library text with one actionable message.

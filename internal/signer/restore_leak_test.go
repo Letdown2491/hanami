@@ -15,7 +15,7 @@ func TestRestoreBunkerDoesNotLeakURL(t *testing.T) {
 	// Unclosed IPv6 bracket -> url.Parse fails before any network use, so a nil pool
 	// is fine; the raw url.Error would embed the whole string incl. the secret.
 	bad := "bunker://[::1?secret=SUPERSECRETCONNECTTOKEN"
-	_, err := signer.RestoreBunker(context.Background(), context.Background(), "00", bad, nil)
+	_, err := signer.RestoreBunker(context.Background(), context.Background(), "00", bad, "", nil)
 	if err == nil {
 		t.Fatal("expected an error for a malformed bunker url")
 	}

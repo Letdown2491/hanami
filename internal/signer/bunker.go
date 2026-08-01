@@ -7,7 +7,10 @@
 //   - every RPC is deadline-bounded (rpcTimeout), because nip46's has no timeout;
 //   - ConnectBunker issues `connect` itself, because nip46.ConnectBunker sends no
 //     client metadata and offers no way to add it;
-//   - RestoreBunker skips `connect` entirely, so a restart doesn't re-prompt;
+//   - ConnectBunker PROVES the user pubkey a signer claims (proveIdentity), because
+//     the library returns `get_public_key` unvalidated and hanami authorizes on it;
+//   - RestoreBunker skips `connect` entirely, so a restart doesn't re-prompt, and
+//     re-proves the persisted identity rather than trusting it;
 //   - Logout is ordered around a documented listener race in the library;
 //   - ClosePool exists because cancelling a pool does not close its sockets.
 //
@@ -16,6 +19,9 @@ package signer
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +29,7 @@ import (
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
+	"github.com/nbd-wtf/go-nostr/nip44"
 	"github.com/nbd-wtf/go-nostr/nip46"
 )
 
@@ -45,6 +52,17 @@ var HandshakeTimeout = 30 * time.Second
 // treat it as permanent and prune, which is why it must never be used for a
 // failure that might succeed later.
 var ErrInvalidBunker = errors.New("invalid persisted bunker url")
+
+// ErrIdentityUnproven marks a signer that claimed a user pubkey it could not prove
+// it holds. It is an AUTHORIZATION failure, not a connectivity one: the far end
+// answered, it just answered for a key it does not have. Callers must refuse the
+// session outright rather than retry, because retrying will get the same lie.
+//
+// It is reserved for a VERDICT, never for a proof that could not be carried out.
+// A timeout or an unreachable relay wraps a plain error instead, so a legitimate
+// session whose signer is briefly offline is retried rather than pruned. See
+// IsPermanent, which is what callers should branch on.
+var ErrIdentityUnproven = errors.New("the signer could not prove it holds that key")
 
 // BunkerSigner signs via a remote NIP-46 bunker. hanami holds only an ephemeral
 // client key and relays signing / NIP-44 requests to the user's bunker, which
@@ -111,9 +129,10 @@ func (c ClientMetadata) json() string {
 
 // ConnectBunker establishes a NIP-46 session. clientSecretHex is an ephemeral
 // client key (generate a fresh one per session and persist it to reconnect
-// without re-approval); bunkerURL is a bunker:// URI (or a NIP-05 address). The
-// pool carries the encrypted RPC traffic over the bunker's relays. meta is sent
-// with the `connect` request so the user's signer can name this client.
+// without re-approval); bunkerURL is a bunker:// URI. The pool carries the
+// encrypted RPC traffic over the bunker's relays. meta is sent with the `connect`
+// request so the user's signer can name this client. The user pubkey the signer
+// reports is proven before it is returned; see proveIdentity.
 //
 // We issue `connect` ourselves rather than using nip46.ConnectBunker, which
 // sends only [pubkey, secret] and gives no way to pass metadata.
@@ -140,7 +159,6 @@ func ConnectBunker(ctx context.Context, clientSecretHex, bunkerURL string, pool 
 	client := nip46.NewBunker(ctx, clientSecretHex, target, relays, pool, nil)
 	// Bound the handshake here rather than trusting the caller's deadline, as
 	// RestoreBunker does, so an unresponsive bunker fails on this package's clock.
-	// (The NIP-05 branch above is bounded by the caller instead; go-nostr owns it.)
 	hctx, cancel := context.WithTimeout(ctx, HandshakeTimeout)
 	defer cancel()
 	if _, err := client.RPC(hctx, "connect", connectParams(target, secret, meta)); err != nil {
@@ -150,7 +168,130 @@ func ConnectBunker(ctx context.Context, clientSecretHex, bunkerURL string, pool 
 	if err != nil {
 		return nil, err
 	}
+	// The caller's ctx, not hctx: the proof is bounded on its own rather than by
+	// whatever is left of the handshake's budget, since `connect` is where the
+	// user's approval prompt happens and can legitimately eat most of it. The
+	// caller's deadline still applies and is usually the tighter of the two (the
+	// sign-in handler allows 25s for the whole connect), so this is about not
+	// charging the proof for the approval wait, not about granting it a full
+	// HandshakeTimeout. A proof that runs out of time is reported as incomplete,
+	// never as a lie; see proveIdentity.
+	if err := proveIdentity(ctx, client, clientSecretHex, target, pk); err != nil {
+		return nil, err
+	}
 	return &BunkerSigner{client: client, pubkey: pk}, nil
+}
+
+// nip44Decrypter is the one capability the identity proof needs: ask the far end
+// to decrypt something only the claimed key can read. *nip46.BunkerClient
+// satisfies it.
+type nip44Decrypter interface {
+	NIP44Decrypt(ctx context.Context, peer, ciphertext string) (string, error)
+}
+
+// proveIdentity establishes that the far end actually holds the private key for
+// the user pubkey it just claimed, before that pubkey is allowed to become an
+// identity a caller authorizes on.
+//
+// It exists because NIP-46 separates the remote-signer pubkey from the user
+// pubkey (one signer may serve several users), so `get_public_key` is an
+// unauthenticated assertion: go-nostr returns whatever string comes back, with no
+// validation at all (nip46/client.go GetPublicKey). For an ordinary client that is
+// harmless, it only mislabels a display name. hanami is a SERVER that feeds this
+// pubkey to its member and owner checks, which turns "the signer says so" into an
+// access-control decision, so it has to be proven here.
+//
+// Two cases:
+//
+//   - claimed == target. The handshake already proved it. Every NIP-46 response is
+//     encrypted to ECDH(target, clientKey) and go-nostr decrypts with exactly that
+//     key (nip46/client.go NewBunker, both the NIP-44 and the NIP-04 fallback), so
+//     only the holder of target's private key could have produced a reply we
+//     accepted. Nothing further is needed, and the usual single-key signer pays
+//     nothing: no extra round trip, no second approval prompt.
+//
+//   - claimed != target. Legitimate for a multi-user signer, and also exactly the
+//     shape an attacker needs, so it must be proven. We NIP-44 encrypt a fresh
+//     random nonce to the claimed key and ask the signer to decrypt it. Only a
+//     holder of that key can derive the same conversation key, so echoing the
+//     nonce back is proof. A member who tried to claim the owner's pubkey gets a
+//     ciphertext they cannot read.
+//
+// The challenge is a decryption, not a signature, on purpose: it produces no
+// signed artifact that could be replayed anywhere else (a signed kind:24242 or
+// NIP-98 event would be a usable credential), and nip44_decrypt is a capability
+// hanami already requires of every bunker session to read the drive at all.
+//
+// It takes the decrypt capability as an interface rather than the concrete
+// BunkerClient so the proof can be tested against an honest and a lying signer
+// without a live relay, and so the security regression guard runs in the normal
+// test suite instead of behind the HANAMI_BUNKER_E2E gate.
+func proveIdentity(ctx context.Context, dec nip44Decrypter, clientSecretHex, target, claimed string) error {
+	// GetPublicKey hands back the raw RPC string, so this is the first thing that
+	// checks it is a pubkey at all.
+	if !nostr.IsValidPublicKey(claimed) {
+		return fmt.Errorf("%w: %q is not a valid pubkey", ErrIdentityUnproven, claimed)
+	}
+	if claimed == target {
+		return nil // proven by the handshake itself
+	}
+	// Everything from here to the answer is either our own machinery or the
+	// network, so a failure means the proof did not COMPLETE, not that it failed.
+	// Those stay retryable (see IsPermanent): a restore whose signer is briefly
+	// offline must not have its session pruned, and only an answer we actually
+	// received can convict.
+	var nonce [32]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return fmt.Errorf("identity proof did not complete: %w", err)
+	}
+	challenge := hex.EncodeToString(nonce[:])
+	ck, err := nip44.GenerateConversationKey(claimed, clientSecretHex)
+	if err != nil {
+		return fmt.Errorf("identity proof did not complete: %w", err)
+	}
+	ciphertext, err := nip44.Encrypt(challenge, ck)
+	if err != nil {
+		return fmt.Errorf("identity proof did not complete: %w", err)
+	}
+	clientPub, err := nostr.GetPublicKey(clientSecretHex)
+	if err != nil {
+		return fmt.Errorf("identity proof did not complete: %w", err)
+	}
+	// The signer decrypts with ECDH(clientPub, its own user key); that matches the
+	// key we encrypted under only if its user key really is the claimed one.
+	pctx, cancel := context.WithTimeout(ctx, HandshakeTimeout)
+	defer cancel()
+	answer, err := dec.NIP44Decrypt(pctx, clientPub, ciphertext)
+	if err != nil {
+		// Split on OUR OWN context, not on the error. go-nostr's RPC flattens both
+		// its context paths into plain strings ("context canceled", "couldn't
+		// connect to any relay") that unwrap to nothing, so errors.Is can't see them
+		// and matching the text would break on any library reword. If time remained,
+		// the signer answered; if it did not, we gave up.
+		if pctx.Err() != nil || ctx.Err() != nil {
+			return fmt.Errorf("identity proof did not complete: %w", err)
+		}
+		// It answered, in time, with an error. That is what a signer holding some
+		// OTHER key produces: the challenge is encrypted to the claimed key, so it
+		// fails the NIP-44 MAC rather than coming back as wrong plaintext. This is
+		// the realistic attacker case, and it is a verdict.
+		return fmt.Errorf("%w: %v", ErrIdentityUnproven, err)
+	}
+	// An answer we DID receive and that is wrong convicts: permanent, never retried.
+	if subtle.ConstantTimeCompare([]byte(answer), []byte(challenge)) != 1 {
+		return ErrIdentityUnproven
+	}
+	return nil
+}
+
+// IsPermanent reports whether a bunker connect or restore failure can never
+// succeed on a retry, so a persisted session should be pruned rather than kept and
+// retried. It exists so that decision lives in one predicate instead of being
+// encoded in WHICH sentinel a call site happened to pick: a malformed URI and a
+// signer that answered for a key it does not hold are both permanent, while a
+// timeout, an unreachable relay, or a proof that never completed are not.
+func IsPermanent(err error) bool {
+	return errors.Is(err, ErrInvalidBunker) || errors.Is(err, ErrIdentityUnproven)
 }
 
 // connectParams builds NIP-46's positional `connect` params (NIP-46, "Client
@@ -242,12 +383,30 @@ func (b *BunkerSigner) Logout(ctx context.Context) {
 // startup can't hang boot). Binding the subscription to a bounded ctx (as an
 // earlier version did) killed the listener when that ctx expired, leaving the
 // restored session unable to sign.
-func RestoreBunker(subCtx, connectCtx context.Context, clientSecretHex, bunkerURL string, pool *nostr.SimplePool) (*BunkerSigner, error) {
+//
+// wantPubkey is the user pubkey this persisted session was established for. It is
+// required, and the restored signer must still report it.
+//
+// A restore RE-PROVES the identity rather than trusting the persisted pubkey,
+// which matters most on the upgrade that introduced the proof: a session
+// established on an older build carries a pubkey that was never proven, so
+// checking the signer's answer against it would only confirm the two agree, which
+// is exactly what a signer lying consistently produces. Anyone who escalated
+// before the fix would have kept their session across the restart that deployed
+// it. The equality check stays as the cheap first gate (it also stops a restart
+// silently re-homing a session onto a different key), and the proof follows.
+func RestoreBunker(subCtx, connectCtx context.Context, clientSecretHex, bunkerURL, wantPubkey string, pool *nostr.SimplePool) (*BunkerSigner, error) {
 	parsed, err := url.Parse(bunkerURL)
 	if err != nil {
 		// Don't wrap the raw URL: a url.Error embeds it, and a bunker:// URI can carry
 		// a connect `secret=`, which would then land in the server log verbatim.
 		return nil, ErrInvalidBunker
+	}
+	// No opt-out: an entry with no user pubkey to restore against cannot be
+	// authorized, and a silently-skipped identity check is how this class of bug
+	// gets reintroduced.
+	if !nostr.IsValidPublicKey(wantPubkey) {
+		return nil, fmt.Errorf("%w: no persisted user pubkey to restore against", ErrInvalidBunker)
 	}
 	target, relays, _, err := BunkerParams(parsed) // no secret: a restore never re-connects
 	if err != nil {
@@ -258,6 +417,12 @@ func RestoreBunker(subCtx, connectCtx context.Context, clientSecretHex, bunkerUR
 	defer cancel()
 	pk, err := client.GetPublicKey(hctx) // creates a session on the bunker; no connect needed
 	if err != nil {
+		return nil, err
+	}
+	if pk != wantPubkey {
+		return nil, fmt.Errorf("%w: restored signer reports a different user pubkey", ErrIdentityUnproven)
+	}
+	if err := proveIdentity(connectCtx, client, clientSecretHex, target, pk); err != nil {
 		return nil, err
 	}
 	return &BunkerSigner{client: client, pubkey: pk}, nil

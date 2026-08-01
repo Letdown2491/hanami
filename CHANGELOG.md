@@ -9,9 +9,10 @@ All notable changes to hanami are documented here. The format is based on
 ## [0.13.1] - 2026-07-30
 
 **Security release.** Closes an authentication bypass that let anyone sign in as any
-member, including the owner. Also brings NIP-46 conformance for the bunker sign-in: your
-signer can now name hanami instead of showing a bare pubkey, and it is told when a
-session ends.
+member, including the owner, and a related escalation that let an existing member claim
+the owner's identity. Both came from trusting a signer's word about who it speaks for.
+Also brings NIP-46 conformance for the bunker sign-in: your signer can now name hanami
+instead of showing a bare pubkey, and it is told when a session ends.
 
 ### Security
 - **Sign-in accepted a NIP-05 address, which let anyone take any member's session.**
@@ -34,6 +35,40 @@ session ends.
   **Upgrade if your instance is reachable by anyone but you.** There is no workaround on
   an older build short of blocking `/connect`, and the attempt is not distinguishable
   from an ordinary sign-in in the logs.
+
+- **A signer's claimed pubkey is now proven, closing a member-to-owner escalation.**
+  Refusing NIP-05 removed the unauthenticated path but not its root cause: hanami still
+  took the session identity from the `get_public_key` reply without checking the far end
+  held that key. NIP-46 deliberately allows a signer's own pubkey to differ from the user
+  pubkey it reports, so one signer can serve several users, which means that reply is an
+  unauthenticated assertion. For an ordinary NIP-46 client that is harmless, it only
+  mislabels a display name. hanami feeds it to the member and owner checks, which made it
+  an access-control decision.
+
+  So an **existing member** could point hanami at their own bunker, passing the sign-in
+  preflight on their own key, and have it report the owner's pubkey. They received an
+  owner session: member and quota changes, settings, and purging another member's blobs
+  off disk. Unlike the NIP-05 bypass this needed an account you had already whitelisted,
+  so a single-owner instance was never exposed, and it could not sign or decrypt anything
+  as the owner.
+
+  hanami now proves the claimed key before it becomes an identity. When the signer's own
+  pubkey is the one it reports (nsec.app, Amber, the common case) the handshake already
+  proved it, so nothing changes and there is no extra prompt. When they differ, which is
+  legitimate for a multi-user signer and also the shape of the attack, hanami encrypts a
+  random nonce to the claimed key and asks the signer to decrypt it. Only the holder can.
+  The challenge is a decryption rather than a signature on purpose, so no signed artifact
+  is produced that could be replayed elsewhere.
+
+  **Restoring a session re-proves it too, which is what makes this upgrade retroactive.**
+  A session established on an older build carries a pubkey that was never proven, so
+  checking a signer's answer against it would only confirm that the two agree, which is
+  exactly what a signer lying consistently produces. Without this, anyone who had already
+  escalated would have kept their session across the restart that deployed the fix. A
+  signer that now fails to prove a persisted identity has that session dropped and logged
+  rather than retried; a signer that is merely offline or slow is still retried as before,
+  since only an answer actually received can convict. A refused sign-in is logged too,
+  naming the signer key that attempted it.
 
 ### Fixed
 - **Your signer shows "Hanami", not hanami's client pubkey.** NIP-46 lets a client send
@@ -78,11 +113,6 @@ session ends.
   context, so cancelling the pool alone leaves the socket up.
 
 ### Notes
-- NIP-05 bunker addresses still connect but send no metadata: resolving them relies on a
-  helper go-nostr does not export, and NIP-46 has since removed nip05 login, so this stays
-  legacy support. Such a session also does not survive a restart (restoring one needs a
-  pubkey in the URL, which a NIP-05 address has not); that is long-standing behavior, now
-  written down.
 - `switch_relays` and `nostrconnect://` are deliberately not in this release. The relay
   switch needs a live connection rebuilt (go-nostr fixes a bunker client's relays at
   construction) plus a change to the persisted session, and `nostrconnect://` is a new

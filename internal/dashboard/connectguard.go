@@ -2,12 +2,15 @@ package dashboard
 
 import (
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/nbd-wtf/go-nostr"
 
 	"hanami/internal/netguard"
 	"hanami/internal/signer"
@@ -76,6 +79,24 @@ func (d *Dashboard) clientIP(r *http.Request) string {
 	return r.RemoteAddr
 }
 
+// logUnprovenSignIn records a sign-in refused because the signer could not prove
+// the user key it reported. It gets a line of its own because it is the only
+// connect failure that is not ambient noise: on a multi-member instance this is
+// what one member attempting to claim another's identity looks like, and without
+// it the owner has no signal that it happened.
+//
+// It logs the URI's HOST, never the URI. The host is the signer pubkey the caller
+// declared, which is the useful half (on a member instance it names who tried),
+// while the full URI can carry a connect `secret=`.
+func (d *Dashboard) logUnprovenSignIn(r *http.Request, id string) {
+	host := "an unparseable uri"
+	if u, err := url.Parse(id); err == nil && nostr.IsValidPublicKey(u.Host) {
+		host = u.Host[:12] + "…"
+	}
+	log.Printf("sign-in REFUSED from %s: signer %s could not prove the user key it reported",
+		d.clientIP(r), host)
+}
+
 // preflightBunker validates a bunker:// URI before any relay is dialed. It closes
 // the pre-auth SSRF: /connect dials the URI's relay before the membership check,
 // so an unauthenticated caller could point it at an internal host as a blind
@@ -83,8 +104,10 @@ func (d *Dashboard) clientIP(r *http.Request) string {
 //
 //   - the signer pubkey the URI declares must be a member (skipped only during
 //     first-run onboarding, when no members exist yet), so an arbitrary key can't
-//     drive an outbound dial. The post-connect check still runs in case the
-//     bunker returns a different key.
+//     drive an outbound dial. This gate is about the DIAL, not about identity: a
+//     member passing it can still name any user pubkey afterwards, which is why
+//     the key a signer reports is proven separately (signer.proveIdentity) rather
+//     than merely re-checked against the member list.
 //   - on a PUBLIC instance, each declared relay must pass the public-only SSRF
 //     policy, so sign-in can't be aimed at an internal ws:// endpoint. A
 //     self-host skips this (loopback/LAN relays are legitimate there, and a

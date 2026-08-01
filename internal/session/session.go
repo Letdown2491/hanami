@@ -602,8 +602,9 @@ func (m *Manager) Restore(ctx context.Context, pool *nostr.SimplePool) error {
 			go func() {
 				defer wg.Done()
 				if err := m.restoreBunker(ctx, pp, pool); err != nil {
-					if errors.Is(err, signer.ErrInvalidBunker) {
-						m.dropPending(pp.Token) // permanent: never connectable, prune it
+					if signer.IsPermanent(err) {
+						m.dropPending(pp.Token) // never connectable, or the signer failed to prove the key: prune
+						log.Printf("session: bunker restore for %s… dropped permanently (%v)", short(pp.Pubkey), err)
 						errMu.Lock()
 						if firstErr == nil {
 							firstErr = err
@@ -629,7 +630,7 @@ func (m *Manager) restoreBunker(ctx context.Context, pp Persisted, pool *nostr.S
 	// Subscription on a process-lifetime context (cancelled on Disconnect); the
 	// GetPublicKey handshake is bounded inside RestoreBunker.
 	bunkerCtx, cancel := context.WithCancel(context.Background())
-	bs, err := signer.RestoreBunker(bunkerCtx, ctx, pp.ClientSecretHex, pp.BunkerURL, pool)
+	bs, err := signer.RestoreBunker(bunkerCtx, ctx, pp.ClientSecretHex, pp.BunkerURL, pp.Pubkey, pool)
 	if err != nil {
 		cancel()
 		return err
@@ -697,7 +698,7 @@ func (m *Manager) retryBunkerRestore(pp Persisted, pool *nostr.SimplePool) {
 		if err := m.restoreBunker(context.Background(), pp, pool); err == nil {
 			log.Printf("session: bunker restore for %s… succeeded on retry", short(pp.Pubkey))
 			return
-		} else if errors.Is(err, signer.ErrInvalidBunker) {
+		} else if signer.IsPermanent(err) {
 			m.dropPending(pp.Token)
 			return
 		}

@@ -177,7 +177,7 @@ func TestRestoreBunkerReconnects(t *testing.T) {
 	subCtx, subCancel := context.WithCancel(context.Background())
 	defer subCancel()
 	connectCtx, connectCancel := context.WithTimeout(ctx, 10*time.Second)
-	bs, err := signer.RestoreBunker(subCtx, connectCtx, clientSK, bunkerURL, pool)
+	bs, err := signer.RestoreBunker(subCtx, connectCtx, clientSK, bunkerURL, userPub, pool)
 	if err != nil {
 		t.Fatalf("RestoreBunker: %v", err)
 	}
