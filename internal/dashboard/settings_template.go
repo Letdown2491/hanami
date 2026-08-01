@@ -149,7 +149,7 @@ const (
 	icMigrate = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v7"/><path d="M5 6.5 8 9.5 11 6.5"/><path d="M2.8 11.4v1.4a1 1 0 0 0 1 1h8.4a1 1 0 0 0 1-1v-1.4"/></svg>`
 )
 
-var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBlock + `
+var settingsHTML = htmlHead(pageCSS) + wallpaperStyleBlock + `
 {{if .BrowserSign}}<meta name="hanami-browser-signer" content="1">{{end}}
 <div class="finder" h-boost>
   <input type="checkbox" id="nav-open" class="nav-toggle" hidden aria-hidden="true">
@@ -290,7 +290,7 @@ var settingsHTML = htmlHead(styleCSS+finderCSS+settingsCSS) + wallpaperStyleBloc
             <div class="srow-main"><div class="srow-label">Default expiry</div><div class="srow-desc">How long a new link lasts unless you change it.</div></div>
             <div class="srow-ctl"><form method="post" action="/settings/share-defaults" h-boost="false"><select class="sselect" name="sexp" data-autosubmit aria-label="Default link expiry">{{range .ShareExpOpts}}<option value="{{.Value}}"{{if eq .Value $.PrefShareExp}} selected{{end}}>{{.Label}}</option>{{end}}</select></form></div>
           </div>
-          <div class="srow"><a class="srow-link" href="/shares" h-boost="false">Manage your shared links →</a></div>
+          <div class="srow"><a class="srow-link" href="/shares">Manage your shared links →</a></div>
         </div>
 
       {{else if eq .Pane "storage"}}

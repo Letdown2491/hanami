@@ -40,7 +40,7 @@ const helpCSS = `
 .hq-body b{color:var(--text);font-weight:600}
 `
 
-var helpHTML = htmlHead(styleCSS+finderCSS+settingsCSS+helpCSS) + wallpaperStyleBlock + `{{if .BrowserSign}}<meta name="hanami-browser-signer" content="1">{{end}}
+var helpHTML = htmlHead(pageCSS) + wallpaperStyleBlock + `{{if .BrowserSign}}<meta name="hanami-browser-signer" content="1">{{end}}
 <div class="finder" h-boost>
   <input type="checkbox" id="nav-open" class="nav-toggle" hidden aria-hidden="true">
   <label for="nav-open" class="nav-scrim" aria-hidden="true"></label>

@@ -62,6 +62,9 @@ var signerJS []byte
 //go:embed assets/vidthumb.js
 var vidthumbJS []byte
 
+//go:embed assets/player.js
+var playerJS []byte
+
 // hanami branding, embedded so the sign-in card serves its banner (and /icon) from its own
 // origin: no external image host to depend on, no fetch-under-lock, works offline and under
 // the sign-in page's strict img-src 'self' CSP. The public NIP-11 directory doc points at a
@@ -2515,6 +2518,12 @@ func (d *Dashboard) ServeVidthumbJS(w http.ResponseWriter, r *http.Request) {
 	serveJS(w, r, vidthumbJS)
 }
 
+// ServePlayerJS serves the embedded audio player. It holds the only <audio>
+// element, off-document, so playback survives helm's body swaps; see player.js.
+func (d *Dashboard) ServePlayerJS(w http.ResponseWriter, r *http.Request) {
+	serveJS(w, r, playerJS)
+}
+
 // Wrap composes the dashboard in front of the Blossom/relay handler.
 func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux := http.NewServeMux()
@@ -2523,6 +2532,7 @@ func Wrap(relay http.Handler, d *Dashboard) http.Handler {
 	mux.HandleFunc("/enhance.js", d.ServeEnhanceJS)
 	mux.HandleFunc("/signer.js", d.ServeSignerJS)
 	mux.HandleFunc("/vidthumb.js", d.ServeVidthumbJS)
+	mux.HandleFunc("/player.js", d.ServePlayerJS)
 	mux.HandleFunc("/connect", d.Connect)
 	mux.HandleFunc("/nip07", d.NIP07Challenge)
 	mux.HandleFunc("/nip07/verify", d.NIP07Verify)
