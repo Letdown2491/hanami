@@ -129,6 +129,10 @@ body:has(#player:not([hidden])) .finder{height:min(calc(100dvh - 3.2rem - 4.2rem
 .pl-toggle{flex:0 0 auto;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);
   background:var(--bg);cursor:pointer;position:relative}
 .pl-toggle:hover{border-color:var(--accent)}
+.pl-prev,.pl-next{flex:0 0 auto;border:0;background:none;cursor:pointer;font-size:1.5rem;line-height:1;
+  color:var(--muted);padding:0 .15rem}
+.pl-prev:hover,.pl-next:hover{color:var(--text)}
+.pl-prev[hidden],.pl-next[hidden]{display:none}
 /* Triangle (paused) / two bars (playing), drawn in CSS so the shared foot needs no
    icon assets and no inline SVG. */
 .pl-toggle::before{content:"";position:absolute;inset:0;margin:auto;width:0;height:0;
@@ -195,7 +199,9 @@ func htmlHead(css string) string {
 // survives navigation, so wherever you land has to be able to draw it. It starts
 // [hidden] and player.js reveals it once a track is loaded.
 const helmFoot = `<div id="player" class="player" hidden>
+  <button class="pl-prev" type="button" aria-label="Previous track" hidden>&#8249;</button>
   <button class="pl-toggle" type="button" aria-label="Play"></button>
+  <button class="pl-next" type="button" aria-label="Next track" hidden>&#8250;</button>
   <div class="pl-meta"><span class="pl-name"></span><span class="pl-time"></span></div>
   <input class="pl-seek" type="range" min="0" max="0" value="0" step="0.1" aria-label="Seek">
   <button class="pl-close" type="button" aria-label="Close player">&times;</button>

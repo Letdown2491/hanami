@@ -1035,8 +1035,9 @@ type libraryData struct {
 	FileCount          int
 	PrivateCount       int
 	TotalBytes         string
-	MoreHref           string // infinite-scroll sentinel target ("" = no more)
-	ClearHref          string // re-render page 1 to clear the bulk selection
+	MoreHref           string      // infinite-scroll sentinel target ("" = no more)
+	Queue              template.JS // player queue: this view's audio files, in view order (see audioQueueJSON)
+	ClearHref          string      // re-render page 1 to clear the bulk selection
 }
 
 // buildCrumbs turns a folder path into breadcrumb links (Home / a / b),
@@ -2082,6 +2083,10 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 	// Load files in pages, appended as you scroll (infinite scroll) rather than
 	// discrete numbered pages, a responsive grid can never fill its last row at
 	// a page boundary, so there is no boundary. Folders show once, above page 1.
+	// The player's queue is built from the FULL list, before the page window below:
+	// a folder with more than pageSize tracks must queue completely, not stop at the
+	// first screenful.
+	queue := audioQueueJSON(fileItems)
 	totalFiles := len(fileItems)
 	page := 1
 	if p, err := strconv.Atoi(r.URL.Query().Get("page")); err == nil && p > 1 {
@@ -2348,6 +2353,7 @@ func (d *Dashboard) serveLibrary(w http.ResponseWriter, r *http.Request, sess *s
 		PrivateCount: len(priv.Entries),
 		TotalBytes:   humanBytes(localBytes),
 		MoreHref:     moreHref,
+		Queue:        queue,
 		ClearHref:    clearHref,
 	}
 	w.Header().Set("content-type", "text/html; charset=utf-8")

@@ -23,6 +23,12 @@ audio.preload = "metadata";
 // The track currently loaded: {src, name, sha}. Null means the bar stays hidden.
 let track = null;
 
+// The queue this track belongs to, and its position in it. Captured once when
+// playback starts and never re-read from the page, so it outlives navigating away
+// from the folder it came from. Length < 2 hides the prev/next controls.
+let queue = [];
+let index = -1;
+
 const KEY = "hanami.player";
 const bar = () => document.getElementById("player");
 const fmt = (s) => {
@@ -53,6 +59,11 @@ function repaint() {
   set(".pl-time", (n) => {
     n.textContent = fmt(audio.currentTime) + " / " + fmt(audio.duration);
   });
+  set(".pl-prev", (n) => (n.hidden = queue.length < 2));
+  set(".pl-next", (n) => {
+    n.hidden = queue.length < 2;
+    n.disabled = index >= queue.length - 1;
+  });
   set(".pl-seek", (n) => {
     // Do not fight the user while they are dragging the scrubber.
     if (n.dataset.dragging) return;
@@ -67,7 +78,7 @@ function save() {
     return;
   }
   try {
-    sessionStorage.setItem(KEY, JSON.stringify({ ...track, t: audio.currentTime }));
+    sessionStorage.setItem(KEY, JSON.stringify({ ...track, t: audio.currentTime, queue, index }));
   } catch {
     // Private-mode quota or a disabled store: resuming is a nicety, not a feature.
   }
@@ -85,6 +96,8 @@ function restore() {
   }
   if (!saved || !saved.src) return;
   track = { src: saved.src, name: saved.name || "", sha: saved.sha || "" };
+  queue = Array.isArray(saved.queue) ? saved.queue : [];
+  index = Number.isInteger(saved.index) ? saved.index : -1;
   audio.src = saved.src;
   if (saved.t > 0) {
     // currentTime only sticks once metadata gives the element a duration.
@@ -92,6 +105,56 @@ function restore() {
   }
   repaint();
 }
+
+// pageQueue reads the queue the server rendered for the CURRENT view: every audio
+// file in it, in display order. It is inert application/json rather than script,
+// and it is built before pagination, so a folder with more than one page of tracks
+// still queues completely. Collecting the rendered grid instead would stop at
+// whatever had lazy-loaded.
+function pageQueue() {
+  const el = document.getElementById("pl-queue");
+  if (!el) return [];
+  try {
+    const q = JSON.parse(el.textContent || "[]");
+    return Array.isArray(q) ? q : [];
+  } catch {
+    return [];
+  }
+}
+
+// start plays one track and adopts the queue it belongs to. The queue is captured
+// HERE, once, into module state, which is why playback keeps working after you
+// navigate away from the folder it came from: nothing later re-reads the page.
+function startTrack(t) {
+  const q = pageQueue();
+  const at = q.findIndex((x) => x.sha && x.sha === t.sha);
+  if (at >= 0) {
+    queue = q;
+    index = at;
+  } else {
+    queue = [{ sha: t.sha, name: t.name, url: t.src }];
+    index = 0;
+  }
+  play(t);
+}
+
+function playAt(i) {
+  if (i < 0 || i >= queue.length) return;
+  index = i;
+  const q = queue[i];
+  play({ src: q.url, name: q.name, sha: q.sha });
+}
+
+const next = () => playAt(index + 1);
+const prev = () => {
+  // Match every music player: part-way into a track, "previous" restarts it, and
+  // only goes back a track when you are near the beginning.
+  if (audio.currentTime > 3) {
+    audio.currentTime = 0;
+    return;
+  }
+  playAt(index - 1);
+};
 
 function play(t) {
   const same = track && track.src === t.src;
@@ -103,6 +166,7 @@ function play(t) {
   audio.play().catch(() => repaint()); // rejected play still needs the bar correct
   media();
   repaint();
+  save();
 }
 
 // media publishes to the OS: lock screen, media keys, notification controls. Free
@@ -112,18 +176,20 @@ function media() {
   navigator.mediaSession.metadata = new MediaMetadata({ title: track.name });
   navigator.mediaSession.setActionHandler("play", () => audio.play());
   navigator.mediaSession.setActionHandler("pause", () => audio.pause());
+  navigator.mediaSession.setActionHandler("nexttrack", queue.length > 1 ? next : null);
+  navigator.mediaSession.setActionHandler("previoustrack", queue.length > 1 ? prev : null);
 }
 
 // One delegated listener for everything, bound once. Rebinding per swap would be
 // the obvious approach and the wrong one: the bar markup is replaced constantly.
 document.addEventListener("click", (e) => {
-  const start = e.target.closest("[data-play]");
-  if (start) {
+  const el0 = e.target.closest("[data-play]");
+  if (el0) {
     e.preventDefault();
-    play({
-      src: start.getAttribute("data-play"),
-      name: start.getAttribute("data-play-name") || "",
-      sha: start.getAttribute("data-play-sha") || "",
+    startTrack({
+      src: el0.getAttribute("data-play"),
+      name: el0.getAttribute("data-play-name") || "",
+      sha: el0.getAttribute("data-play-sha") || "",
     });
     return;
   }
@@ -131,10 +197,16 @@ document.addEventListener("click", (e) => {
   if (!el || !el.contains(e.target)) return;
   if (e.target.closest(".pl-toggle")) {
     audio.paused ? audio.play() : audio.pause();
+  } else if (e.target.closest(".pl-prev")) {
+    prev();
+  } else if (e.target.closest(".pl-next")) {
+    next();
   } else if (e.target.closest(".pl-close")) {
     audio.pause();
     audio.removeAttribute("src");
     track = null;
+    queue = [];
+    index = -1;
     save();
     repaint();
   }
@@ -158,7 +230,13 @@ audio.addEventListener("pause", () => {
   repaint();
   save();
 });
+// Auto-advance. On the last track we stop rather than wrap: a folder that silently
+// restarts from the top is a surprise, not a feature.
 audio.addEventListener("ended", () => {
+  if (index >= 0 && index < queue.length - 1) {
+    next();
+    return;
+  }
   repaint();
   save();
 });

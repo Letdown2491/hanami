@@ -3,6 +3,7 @@ package dashboard
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -98,5 +99,35 @@ func TestActionMenuPlayEntry(t *testing.T) {
 		if got := render(fileItem{Sha: strings.Repeat("c", 64), Name: "x", Kind: kind}); strings.Contains(got, "data-play") {
 			t.Errorf("kind %q must not offer Play", kind)
 		}
+	}
+}
+
+// The queue is built from the FULL item list, before the page window, so a folder
+// with more than pageSize tracks queues completely. It must keep view order (that
+// is the play order), skip folders, and stay empty for views with no audio so those
+// pages carry no payload at all.
+func TestAudioQueueJSON(t *testing.T) {
+	items := []fileItem{
+		{Name: "Albums", Kind: "folder", IsFolder: true},
+		{Sha: "a", Name: "One.mp3", Kind: "audio", Open: "/blob?sha=a"},
+		{Sha: "i", Name: "cover.png", Kind: "image", Open: "/blob?sha=i"},
+		{Sha: "b", Name: "Two.flac", Kind: "audio", Open: "/app/private-blob?sha=b"},
+	}
+	var got []queueTrack
+	if err := json.Unmarshal([]byte(audioQueueJSON(items)), &got); err != nil {
+		t.Fatalf("queue is not valid json: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("queued %d tracks, want 2 (audio only, no folders)", len(got))
+	}
+	if got[0].Name != "One.mp3" || got[1].Name != "Two.flac" {
+		t.Errorf("view order not preserved: %+v", got)
+	}
+	// Private tracks queue through the decrypting serve path, no special case.
+	if got[1].URL != "/app/private-blob?sha=b" {
+		t.Errorf("private track url = %q", got[1].URL)
+	}
+	if q := audioQueueJSON([]fileItem{{Name: "notes.txt", Kind: "doc"}}); q != "" {
+		t.Errorf("a view with no audio must emit nothing, got %q", q)
 	}
 }

@@ -33,6 +33,7 @@ const wallpaperStyleBlock = `{{if .WallpaperSha}}<style>body::before{content:"";
 
 var libraryHTML = htmlHead(pageCSS) + wallpaperStyleBlock + `
 {{if .BrowserSign}}<meta name="hanami-browser-signer" content="1">{{end}}
+{{if .Queue}}<script type="application/json" id="pl-queue">{{.Queue}}</script>{{end}}
 <div class="finder" h-boost>
   <input type="checkbox" id="nav-open" class="nav-toggle" hidden aria-hidden="true">
   <label for="nav-open" class="nav-scrim" aria-hidden="true"></label>
