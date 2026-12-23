@@ -6,11 +6,15 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
-### Fixed
-- **Uploads from apps that follow the Blossom spec's token encoding.** BUD-11 requires sign-in tokens in URL-safe base64 without padding, but hanami only read standard base64 and answered 401 "authorization is not valid base64". It now accepts both, on every Blossom endpoint. Tokens hanami sends to other servers are unchanged.
+## [0.14.1] - 2026-12-23
+
+A maintenance release: security updates for three libraries, and uploads now work from apps that follow the Blossom spec's token encoding.
 
 ### Security
 - **Updated three libraries with published security flaws.** A crafted WebP image could make `golang.org/x/image` use excessive memory (GO-2026-6222). `andybalholm/brotli` had a similar memory flaw (GO-2026-6888), and `klauspost/compress` could crash on certain compressed data (GO-2026-6865).
+
+### Fixed
+- **Uploads from apps that follow the Blossom spec's token encoding.** BUD-11 requires sign-in tokens in URL-safe base64 without padding, but hanami only read standard base64 and answered 401 "authorization is not valid base64". It now accepts both, on every Blossom endpoint. Tokens hanami sends to other servers are unchanged.
 
 ## [0.14.0] - 2026-08-01
 
