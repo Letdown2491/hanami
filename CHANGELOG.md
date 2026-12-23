@@ -6,6 +6,9 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+- **Uploads from apps that follow the Blossom spec's token encoding.** BUD-11 requires sign-in tokens in URL-safe base64 without padding, but hanami only read standard base64 and answered 401 "authorization is not valid base64". It now accepts both, on every Blossom endpoint. Tokens hanami sends to other servers are unchanged.
+
 ## [0.14.0] - 2026-08-01
 
 An audio player that keeps playing while you use the rest of hanami, plus the

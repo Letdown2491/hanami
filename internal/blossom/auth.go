@@ -42,9 +42,35 @@ var authContent = map[string]string{
 	"media":  "Optimize media",
 }
 
+// tokenAlphabet maps the URL-safe base64 alphabet onto the standard one.
+var tokenAlphabet = strings.NewReplacer("-", "+", "_", "/")
+
+// decodeToken decodes an inbound token in either form clients send: Base64url
+// without padding (what BUD-11 requires) or standard base64 (what much of the
+// deployed ecosystem sends). Padding is optional in both.
+func decodeToken(tok string) ([]byte, error) {
+	tok = strings.TrimRight(strings.TrimSpace(tok), "=")
+	return base64.RawStdEncoding.DecodeString(tokenAlphabet.Replace(tok))
+}
+
+// StandardAuthHeader re-encodes a `Nostr <base64>` header as standard base64,
+// the only form khatru decodes, for requests handed through to it. Anything that
+// isn't a decodable Nostr token is returned unchanged for khatru to judge.
+func StandardAuthHeader(header string) string {
+	if !strings.HasPrefix(header, "Nostr ") {
+		return header
+	}
+	raw, err := decodeToken(header[len("Nostr "):])
+	if err != nil {
+		return header
+	}
+	return "Nostr " + base64.StdEncoding.EncodeToString(raw)
+}
+
 // ParseAuth verifies an inbound BUD-11 `Authorization: Nostr <base64>` header and
 // returns the signed kind-24242 event. It mirrors the reference server's checks
-// (khatru's readAuthorization): base64 → kind 24242 → id → signature → unexpired.
+// (khatru's readAuthorization), except that it takes either base64 form (see
+// decodeToken): base64 → kind 24242 → id → signature → unexpired.
 // The verb (`t`), blob (`x`), and member checks are the caller's, since they vary
 // per endpoint. Returns (nil, nil) when there is no Nostr authorization at all,
 // so callers can distinguish "missing" (401) from "invalid" (403).
@@ -52,7 +78,7 @@ func ParseAuth(header string) (*nostr.Event, error) {
 	if !strings.HasPrefix(header, "Nostr ") {
 		return nil, nil
 	}
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(header[len("Nostr "):]))
+	raw, err := decodeToken(header[len("Nostr "):])
 	if err != nil {
 		return nil, fmt.Errorf("authorization is not valid base64")
 	}
@@ -139,11 +165,12 @@ func normalizeHost(s string) string {
 // also carry the blob hash in `x`. Ports src/blossom/auth.ts.
 //
 // Encoding note: BUD-11's text says the token MUST be Base64url without padding,
-// but that is ahead of the reference stack, khatru's server (which hanami runs)
-// decodes with StdEncoding, and hzrd149's blossom-client-sdk emits StdEncoding.
-// Standard base64 is therefore the universally-accepted form; a Base64url token
-// is rejected by khatru-based servers. We deliberately match the deployed
-// ecosystem over the spec's letter here.
+// but that is ahead of the reference stack: khatru's server decodes with
+// StdEncoding, and hzrd149's blossom-client-sdk emits StdEncoding.
+// Standard base64 is therefore the most widely accepted form; a Base64url token
+// is rejected by plain khatru servers. We deliberately match the deployed
+// ecosystem over the spec's letter when SENDING. Inbound tokens are accepted in
+// both forms (decodeToken).
 func AuthHeader(ctx context.Context, s signer.Signer, verb, serverURL, sha256 string) (string, error) {
 	h, _, err := authHeaderExp(ctx, s, verb, serverURL, sha256, 300)
 	return h, err

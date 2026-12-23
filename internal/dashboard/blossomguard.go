@@ -131,6 +131,14 @@ func (d *Dashboard) blossomGuard(next http.Handler) http.Handler {
 			}
 			w = &safeBlobWriter{ResponseWriter: w}
 		}
+		// khatru decodes standard base64 only, so a spec-following Base64url token
+		// that passed the checks above would still be refused by its handlers.
+		if auth := r.Header.Get("Authorization"); auth != "" {
+			if std := blossom.StandardAuthHeader(auth); std != auth {
+				r = r.Clone(r.Context())
+				r.Header.Set("Authorization", std)
+			}
+		}
 		next.ServeHTTP(w, r)
 	})
 }
