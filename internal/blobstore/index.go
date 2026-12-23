@@ -110,6 +110,19 @@ func (s *Store) Keep(ctx context.Context, blob blossom.BlobDescriptor, pubkey st
 	return s.keepRow(ctx, blob, pubkey)
 }
 
+// Claim adds pubkey as an owner of a blob already stored here, without touching its
+// bytes. It reports false, claiming nothing, when the row or the bytes are missing;
+// checking under gcMu means a concurrent delete can't leave a claim on nothing.
+func (s *Store) Claim(ctx context.Context, sha, pubkey string) (bool, error) {
+	s.gcMu.Lock()
+	defer s.gcMu.Unlock()
+	blob, err := s.Get(ctx, sha)
+	if err != nil || blob == nil || !s.Has(sha) {
+		return false, err
+	}
+	return true, s.keepRow(ctx, *blob, pubkey)
+}
+
 // keepRow is Keep's body without the lock (callers already hold gcMu).
 func (s *Store) keepRow(ctx context.Context, blob blossom.BlobDescriptor, pubkey string) error {
 	tx, err := s.db.Begin()

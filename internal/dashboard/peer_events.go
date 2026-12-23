@@ -57,12 +57,26 @@ func eventKey(ev *nostr.Event) string { return strconv.Itoa(ev.Kind) + ":" + ev.
 
 // peerAuthed verifies a request carries a valid Blossom (kind 24242) auth signed by a
 // node key this instance has authorized as a peer (or a member), and returns that
-// pubkey. Same trust gate /mirror uses; the node key is distinct from the drive-event
-// owners, and it is the "source" a peer's backups are stored and served under.
+// pubkey. The node key is distinct from the drive-event owners, and it is the "source"
+// a peer's backups are stored and served under. The token must also be meant for this
+// server and this action (`list` to read, `upload` to store), or another peer that
+// received one could replay it here as the peer that signed it.
 func (d *Dashboard) peerAuthed(w http.ResponseWriter, r *http.Request) (string, bool) {
 	auth, err := blossom.ParseAuth(r.Header.Get("Authorization"))
 	if err != nil || auth == nil {
 		http.Error(w, "authorization required: sign a Blossom (kind 24242) event", http.StatusUnauthorized)
+		return "", false
+	}
+	if d.tokenAudienceMismatch(auth) {
+		http.Error(w, errForeignAudience, http.StatusUnauthorized)
+		return "", false
+	}
+	verb := "upload"
+	if r.Method == http.MethodGet {
+		verb = "list"
+	}
+	if auth.Tags.FindWithValue("t", verb) == nil {
+		http.Error(w, "authorization must be a t="+verb+" token", http.StatusForbidden)
 		return "", false
 	}
 	// Authorized PEERS only, not members. The drive-event backup protocol is

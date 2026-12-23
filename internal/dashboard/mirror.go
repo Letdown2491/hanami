@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/nbd-wtf/go-nostr"
+
 	"hanami/internal/blossom"
 )
 
@@ -26,6 +28,11 @@ func (d *Dashboard) MirrorInbound(w http.ResponseWriter, r *http.Request) {
 		wireError(w, msg, code)
 		return
 	}
+	// A token naming no blob can't authorize whatever comes back, so don't fetch it.
+	if auth.Tags.Find("x") == nil {
+		wireError(w, errBlobNotCovered, http.StatusForbidden)
+		return
+	}
 
 	var body struct {
 		URL string `json:"url"`
@@ -35,22 +42,9 @@ func (d *Dashboard) MirrorInbound(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Idempotent: if we already hold a blob this token authorizes, return its
-	// descriptor without fetching anything (no needless outbound request, and the
-	// bytes are content-addressed so we already have exactly those).
-	for _, t := range auth.Tags {
-		if len(t) >= 2 && t[0] == "x" {
-			if sha := strings.ToLower(t[1]); d.store.Has(sha) {
-				// Serve the stored blob's real size/type, not zeroes: BUD-02 clients
-				// read the descriptor they're handed.
-				size, ctype := 0, ""
-				if bd, err := d.store.Get(r.Context(), sha); err == nil && bd != nil {
-					size, ctype = bd.Size, bd.Type
-				}
-				d.writeBlobDescriptor(w, sha, size, ctype, wireBlobExt(ctype))
-				return
-			}
-		}
+	// Already held: answer from the local copy instead of fetching anything.
+	if sha := d.heldMirrorBlob(auth, body.URL); sha != "" && d.mirrorHeld(w, r, auth.PubKey, sha) {
+		return
 	}
 
 	// This mirror-fetches a whole blob into memory from a member-supplied URL. Gate it on
@@ -71,18 +65,60 @@ func (d *Dashboard) MirrorInbound(w http.ResponseWriter, r *http.Request) {
 	// The fetched bytes MUST match a hash the member signed for: no storing
 	// arbitrary fetched content under a hash the token never committed to (this
 	// also stops mirror being used to read back an internal endpoint's response).
-	if auth.Tags.FindWithValue("x", sha) == nil {
+	if !blossom.TokenCoversBlob(auth, sha) {
 		// BUD-04 names this exact case 409 Conflict.
 		wireError(w, "mirrored blob hash matches no x tag in the authorization", http.StatusConflict)
 		return
 	}
 	if err := d.keepLocal(r.Context(), auth.PubKey, sha, "", ctype, data); err != nil {
-		if err == errQuotaExceeded {
-			wireError(w, "storage quota exceeded", http.StatusRequestEntityTooLarge)
-			return
-		}
-		wireError(w, "couldn't store the blob: "+err.Error(), http.StatusInternalServerError)
+		wireStoreError(w, err)
 		return
 	}
 	d.writeBlobDescriptor(w, sha, len(data), ctype, wireBlobExt(ctype))
+}
+
+// heldMirrorBlob returns the hash of the blob a mirror request is for when it is
+// already stored here, or "". A token may cover several blobs, so unless it names
+// just one, the source URL has to say which is meant.
+func (d *Dashboard) heldMirrorBlob(auth *nostr.Event, source string) string {
+	var covered []string
+	for _, t := range auth.Tags {
+		if len(t) >= 2 && t[0] == "x" {
+			covered = append(covered, t[1])
+		}
+	}
+	for _, sha := range covered {
+		if (len(covered) == 1 || strings.Contains(source, sha)) && d.store.Has(sha) {
+			return sha
+		}
+	}
+	return ""
+}
+
+// mirrorHeld answers a mirror of a blob this server already stores, reporting false
+// if it turns out not to be. The caller must come away owning it: bytes held only for
+// another member vanish when that member deletes them, and the caller has just been
+// told the copy is safe here.
+func (d *Dashboard) mirrorHeld(w http.ResponseWriter, r *http.Request, pubkey, sha string) bool {
+	bd, err := d.store.Get(r.Context(), sha)
+	if err != nil || bd == nil {
+		return false
+	}
+	if !d.store.IsOwner(sha, pubkey) {
+		ok, release := d.reserveQuota(pubkey, sha, int64(bd.Size))
+		if !ok {
+			wireStoreError(w, errQuotaExceeded)
+			return true
+		}
+		defer release()
+		if claimed, err := d.store.Claim(r.Context(), sha, pubkey); err != nil {
+			wireStoreError(w, err)
+			return true
+		} else if !claimed {
+			return false
+		}
+	}
+	// The stored blob's real size and type: BUD-02 clients read the descriptor.
+	d.writeBlobDescriptor(w, sha, bd.Size, bd.Type, wireBlobExt(bd.Type))
+	return true
 }

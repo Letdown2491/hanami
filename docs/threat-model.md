@@ -54,6 +54,7 @@ for identity.
   can't replay their signed tokens here. The audience is deliberately computed from this
   instance's identity rather than from the request's `Host` header, which is admitted for
   any IP literal or `.fips` name and so proves nothing about who a token was meant for.
+  Upload, mirror and delete tokens must also name the blob in an `x` tag, so one signed for a file can't be spent on another, and `/peer/events` applies the same server and verb checks to peers' node keys.
   Separately, any scriptable blob type is forced to `application/octet-stream` with an
   attachment disposition on the raw wire, so a member's uploaded HTML/JS cannot execute on
   the dashboard origin.

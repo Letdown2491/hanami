@@ -1,8 +1,17 @@
 name: CI
 
+# Also weekly, so govulncheck notices an advisory published while the repo is quiet.
+# GitHub pauses schedules after 60 days without activity; re-enable this one from the
+# Actions tab if that happens.
 on:
   push:
   pull_request:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   check:

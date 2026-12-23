@@ -304,6 +304,13 @@ func HasBlob(ctx context.Context, server, sha256 string, client ...*http.Client)
 	}
 }
 
+// blobStored reports whether an upload or mirror response means the server holds
+// the blob: 201 when it was newly stored, 200 when it already had it (BUD-02/04).
+// Servers that predate that distinction, hanami's own included, answer 200 to both.
+func blobStored(status int) bool {
+	return status == http.StatusOK || status == http.StatusCreated
+}
+
 // uploadRejected does a BUD-06 HEAD /upload requirements check before sending
 // the body: it lets a server decline a blob it would reject (too large, wrong
 // media type) without wasting the transfer, which is the common case when
@@ -368,12 +375,13 @@ func Upload(ctx context.Context, server string, body []byte, contentType string,
 		contentType = "application/octet-stream"
 	}
 	req.Header.Set("content-type", contentType)
+	req.Header.Set("x-sha-256", sha) // lets the server refuse before reading the body
 	res, err := pickClient(client).Do(req)
 	if err != nil {
 		return BlobDescriptor{}, err
 	}
 	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
+	if !blobStored(res.StatusCode) {
 		return BlobDescriptor{}, fmt.Errorf("HTTP %d · %s", res.StatusCode, reason(res))
 	}
 	var d BlobDescriptor
@@ -411,12 +419,13 @@ func UploadStream(ctx context.Context, server string, r io.Reader, sha string, s
 	req.ContentLength = size
 	req.Header.Set("authorization", auth)
 	req.Header.Set("content-type", ct)
+	req.Header.Set("x-sha-256", sha)
 	res, err := pickClient(client).Do(req)
 	if err != nil {
 		return BlobDescriptor{}, err
 	}
 	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
+	if !blobStored(res.StatusCode) {
 		return BlobDescriptor{}, fmt.Errorf("HTTP %d · %s", res.StatusCode, reason(res))
 	}
 	var d BlobDescriptor
@@ -484,7 +493,7 @@ func Mirror(ctx context.Context, target, sourceURL, sha256 string, s signer.Sign
 		return err
 	}
 	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
+	if !blobStored(res.StatusCode) {
 		return fmt.Errorf("HTTP %d · %s", res.StatusCode, reason(res))
 	}
 	return nil

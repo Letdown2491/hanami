@@ -47,15 +47,22 @@ func (d *Dashboard) wireAuthMember(r *http.Request, verb string) (*nostr.Event, 
 	return ev, "", 0
 }
 
-// hasMemberWireAuth reports whether the request carries a valid BUD-11 (kind
-// 24242) authorization event, bound to this server, signed by a member or
-// authorized peer. The silent-bool sibling of wireAuthMember (no verb
-// requirement, no error detail). Used to close the HEAD metadata oracle: khatru
-// serves HEAD /<sha> without consulting the RejectGet hook, so when public
-// reads are disabled a HEAD must be gated here the same way GET is.
+// hasMemberWireAuth reports whether a blob read carries a valid BUD-11 read token,
+// bound to this server and signed by a member or authorized peer. The silent-bool
+// sibling of wireAuthMember, used to close the HEAD metadata oracle: khatru serves
+// HEAD /<sha> without consulting the RejectGet hook, so when public reads are
+// disabled a HEAD must be gated here the same way GET is.
 func (d *Dashboard) hasMemberWireAuth(r *http.Request) bool {
 	ev, err := blossom.ParseAuth(r.Header.Get("Authorization"))
 	if err != nil || ev == nil || d.tokenAudienceMismatch(ev) {
+		return false
+	}
+	// A read token (BUD-11 t=get); its x tags are optional but binding when present.
+	if ev.Tags.FindWithValue("t", "get") == nil {
+		return false
+	}
+	sha, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), ".")
+	if ev.Tags.Find("x") != nil && !blossom.TokenCoversBlob(ev, sha) {
 		return false
 	}
 	return d.cfg.IsMemberOrPeer(ev.PubKey)
@@ -76,6 +83,7 @@ func (d *Dashboard) tokenAudienceMismatch(ev *nostr.Event) bool {
 const (
 	errForeignAudience = "authorization is bound to a different server"
 	errAuthRequired    = "authorization required: sign a Blossom (kind 24242) event"
+	errBlobNotCovered  = "authorization has no \"x\" tag for this blob"
 	errNotMember       = "not a member or authorized peer of this hanami instance"
 )
 
@@ -180,8 +188,9 @@ type blobDescriptor struct {
 // The URL carries the extension, matching the shape khatru served on this path;
 // the URL RECORDED in the index stays the bare hash (keepLocal), since callers
 // pass `ext` by inconsistent conventions and both forms resolve. The implied 200
-// (no WriteHeader) is load-bearing: hanami's own client requires exactly 200 on
-// upload, so switching to 201 would break peer replication and cross-server copy.
+// (no WriteHeader) is load-bearing: BUD-02 wants 201 for a newly stored blob, but
+// hanami up to 0.14.1 takes anything except 200 for a failed upload, so sending 201
+// has to wait until peers have updated (planned for 0.15.0).
 func (d *Dashboard) writeBlobDescriptor(w http.ResponseWriter, sha string, size int, ctype, ext string) {
 	url := strings.TrimRight(d.cfg.ServiceURL, "/") + "/" + sha + ext
 	// BUD-08: NIP-94 file-metadata tags for clients that build a kind:1063 event
@@ -204,6 +213,15 @@ func (d *Dashboard) writeBlobDescriptor(w http.ResponseWriter, sha string, size 
 	}
 	w.Header().Set("content-type", "application/json")
 	_ = json.NewEncoder(w).Encode(desc)
+}
+
+// wireStoreError answers a failed keepLocal.
+func wireStoreError(w http.ResponseWriter, err error) {
+	if err == errQuotaExceeded {
+		wireError(w, "storage quota exceeded", http.StatusRequestEntityTooLarge)
+		return
+	}
+	wireError(w, "couldn't store the blob: "+err.Error(), http.StatusInternalServerError)
 }
 
 // wireError writes a Blossom-style error (X-Reason header + JSON message) for

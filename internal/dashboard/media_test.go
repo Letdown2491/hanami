@@ -63,7 +63,7 @@ func TestMediaInbound(t *testing.T) {
 		t.Errorf("non-member = %d, want 403", rec.Code)
 	}
 	// Declared X-SHA-256 must match the body (BUD-05: 409 Conflict).
-	if rec := put(authHdr(ownerSgn, "media", sha), blob, strings.Repeat("0", 64)); rec.Code != http.StatusConflict {
+	if rec := put(authHdr(ownerSgn, "media", strings.Repeat("0", 64)), blob, strings.Repeat("0", 64)); rec.Code != http.StatusConflict {
 		t.Errorf("X-SHA-256 mismatch = %d, want 409", rec.Code)
 	}
 	if d.store.Has(sha) {

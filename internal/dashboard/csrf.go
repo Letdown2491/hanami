@@ -82,24 +82,15 @@ func csrfGuard(next http.Handler) http.Handler {
 	})
 }
 
-// isBlossomWireRequest reports whether an unsafe-method request targets the
-// Blossom wire surface, which is exempt from the CSRF guard even without an
-// Authorization header: those handlers never consult cookies (every mutation is
-// gated on the BUD-11 signed event inside the handler), so a CSRF page has no
-// ambient authority to ride, and Blossom clients probe unauthenticated first,
-// expecting a 401 (not a CSRF 403) as the signal to attach auth. This list must
-// stay in sync with the mutating endpoints blossomGuard routes: a wire endpoint
-// added there but not here answers unauthenticated probes with a CSRF 403
-// instead of the protocol's 401, silently breaking spec-following clients.
+// isBlossomWireRequest reports whether a request targets the Blossom wire surface,
+// which is exempt from the CSRF guard even without an Authorization header: those
+// handlers never consult cookies (every mutation is gated on the BUD-11 signed
+// event inside the handler), so a CSRF page has no ambient authority to ride, and
+// Blossom clients probe unauthenticated first, expecting a 401 (not a CSRF 403) as
+// the signal to attach auth. The method doesn't matter: one the endpoint doesn't
+// support must reach blossomGuard's 405, which is how BUD-01 clients learn that.
 func isBlossomWireRequest(r *http.Request) bool {
-	switch r.URL.Path {
-	case "/upload", "/media", "/mirror", "/report":
-		return r.Method == http.MethodPut
-	case "/peer/events":
-		// Node-key-authed peer backup ingest: the same cookie-free wire model.
-		return r.Method == http.MethodPost
-	}
-	return r.Method == http.MethodDelete && isBlobPath(r.URL.Path)
+	return wireMethods(r.URL.Path) != ""
 }
 
 // sameOriginRequest reports whether an unsafe-method request is same-origin (or a

@@ -76,7 +76,7 @@ func TestTokenAudienceThroughStack(t *testing.T) {
 	// assume it: the earlier bypass survived precisely because a shared helper was
 	// verified in isolation instead of through the stack.
 	upload := func(tokenServer, host string) int {
-		hdr, err := blossom.AuthHeader(context.Background(), ownerSgn, "upload", tokenServer, "")
+		hdr, err := blossom.AuthHeader(context.Background(), ownerSgn, "upload", tokenServer, blossom.SHA256Hex([]byte("audience probe")))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -123,8 +123,7 @@ func TestOwnFipsNameIsOwnAudience(t *testing.T) {
 
 // Every mutating wire path blossomGuard routes must also be CSRF-exempt, or an
 // unauthenticated probe gets a CSRF 403 instead of the protocol's 401 and
-// spec-following clients never learn to attach auth. Prose in csrf.go asked
-// future editors to remember this; this asserts it instead.
+// spec-following clients never learn to attach auth.
 func TestWirePathsAreCSRFExempt(t *testing.T) {
 	mutating := []struct{ method, path string }{
 		{http.MethodPut, "/upload"},

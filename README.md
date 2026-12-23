@@ -284,23 +284,23 @@ FIPS release.
 ## BUD support
 
 hanami passes the [blossom-compliance](https://github.com/hzrd149/blossom-compliance)
-suite clean: no warnings, no failures, and the only skips are optional features it
-reports honestly instead of faking.
+suite with no failures. The one warning is deliberate: hanami answers 200 rather than 201 for a newly stored blob, because releases up to 0.14.1 treat a 201 as a failed upload. That changes in 0.15.0. The only skips are optional features it reports honestly instead of faking.
 
 | BUD | Status | Notes |
 | --- | --- | --- |
-| **01** Server basics | Yes | `GET`/`HEAD /<sha256>[.ext]`, range requests, CORS, `X-Reason`. `Sunset` is parsed as a client but never emitted: hanami doesn't expire blobs. |
-| **02** Upload | Yes | `PUT /upload` + blob descriptors. A declared `X-SHA-256` is verified against the bytes (409 on mismatch). |
+| **01** Server basics | Yes | `GET`/`HEAD /<sha256>[.ext]`, range requests, CORS, `X-Reason`, and `OPTIONS` listing the methods each endpoint supports. `Sunset` is parsed as a client but never emitted: hanami doesn't expire blobs. |
+| **02** Upload | Yes | `PUT /upload` + blob descriptors. A declared `X-SHA-256` is verified against the bytes (409 on mismatch), and the token must carry an `x` tag for the blob (403 without one). |
 | **03** User server list | Yes | Reads and writes `kind:10063`, priority-ordered, and heals retrieval across the list. |
 | **04** Mirror | Yes | `PUT /mirror` inbound, SSRF-screened (metadata and link-local denied, post-resolution, redirects re-validated; private ranges too under `restrict_servers_to_public`) and size-bounded, hash-verified against the token's `x` tag; also mirrors outbound to your other servers. |
 | **05** Media | Yes, identity | `PUT`/`HEAD /media` store the original bytes unchanged. hanami transcodes nothing, so the unchanged sha in the descriptor is the honest signal that nothing was optimized. This wire endpoint strips no EXIF; the dashboard's own upload path has an optional metadata stripper. |
 | **06** Upload requirements | Yes | `HEAD /upload` answers truthfully before you send bytes: 411, 400, 401/403, or 413 when the size cap or your quota can't hold it. |
 | **07** Paid upload/download | n/a | hanami never charges for uploads or reads, so there is nothing to pay. |
 | **08** NIP-94 metadata | Yes | Upload, media, and mirror descriptors carry a `nip94` field (`url`, `m`, `x`, `size`) for clients that build a NIP-94 event from an upload. hanami publishes no standalone `kind:1063` events of its own. |
-| **09** Blob report | No | `PUT /report` answers 501. hanami has no moderation queue, and pretending to accept reports is worse than refusing. |
+| **09** Blob report | No | `PUT /report` answers 405. hanami has no moderation queue, and pretending to accept reports is worse than refusing. |
 | **10** `blossom:` URI | Yes | The view modal offers a `blossom:<sha>?as=…&xs=…&sz=…` link alongside the direct URL. |
 | **11** Nostr authorization | Yes | `kind:24242` tokens, per-verb `t` tags, `x`/`server` scoping. A token naming a server this instance doesn't answer to is rejected as a replay. |
 | **12** Blob management | Yes | `GET /list/<pubkey>` with `cursor`+`limit` pagination, plus `since`/`until`/`offset`; `DELETE` requires the token to name the blob. |
+| **13** Path-based upload | Not yet | `PUT`/`POST /<sha256>` answer 405. Planned for 0.15.0; use `/upload` and `/mirror` until then. |
 
 One caveat that the score doesn't show: hanami is **members-only**, so compliance means a
 whitelisted npub's client works, not that any stranger's client can upload. An

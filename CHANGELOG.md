@@ -6,6 +6,30 @@ All notable changes to hanami are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-23
+
+A security and compatibility release: signed tokens only work for what they were signed for, mirrored files can't vanish with someone else's copy, and uploads to more Blossom servers are recognized as successful.
+
+**Before you upgrade:** if you back up to a peer, that peer must list the address you reach it by in its `service_url` or `allowed_hosts`. File backups already needed this; backups of the drive index now do too.
+
+### Security
+- **Upload tokens only work for the file they were signed for.** hanami checked who signed an upload token but not which file it named, so someone who got hold of a member's token could store other files with it until it expired. `/upload` and `/media` now answer 403 unless the token has an `x` tag for the file, as the Blossom spec requires. An app that leaves the tag out can't upload until it's updated. Copies from other hanami servers aren't affected.
+- **Peer backup tokens can't be reused on another server.** The endpoint that stores drive index backups didn't check which server a token was meant for, so a hostile peer could replay yours at another peer, to read the encrypted events you had backed up there or fill your space with junk. It now checks the server and the action.
+- **Tokens get two more checks.** A token dated more than five minutes in the future is refused, and on a private server only a read token can check whether a file exists.
+
+### Fixed
+- **Mirroring a file someone else already stored here.** hanami answered that the copy was safe but never recorded it as yours, so it disappeared if the other member deleted theirs. It now counts as your file, and towards your quota.
+- **Mirroring with one token for several files.** If hanami already had one of the files, it could answer with that one instead of the file you asked for, and not fetch yours.
+- **Uploads to servers that answer "201 Created".** The Blossom spec has servers answer 201 for a new file and 200 for one they already had. hanami only accepted 200, so it reported successful uploads to those servers as failed.
+- **Apps can see what hanami supports.** `OPTIONS` requests now list the methods each Blossom endpoint really accepts, and an unsupported method gets a 405 with the same list. Browser apps may also send any request header.
+
+### Changed
+- **`/report` answers 405 instead of 501.** Reporting still isn't supported, and this is how the spec now asks servers to say so.
+- **Updated `golang.org/x/crypto`, `golang.org/x/image` and `modernc.org/sqlite`.** CI now also runs weekly, to catch new vulnerabilities in dependencies.
+
+### Notes
+- hanami itself still answers 200 for a new file, because 0.14.1 and earlier treat 201 as a failed upload. That changes in 0.15.0, so update every hanami you copy between before then.
+
 ## [0.14.1] - 2026-12-23
 
 A maintenance release: security updates for three libraries, and uploads now work from apps that follow the Blossom spec's token encoding.

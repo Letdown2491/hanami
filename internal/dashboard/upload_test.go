@@ -71,7 +71,8 @@ func TestUploadInbound(t *testing.T) {
 	if rec := put("/upload", authHdr(strangerSgn, "upload", sha), wirePNG, nil); rec.Code != http.StatusForbidden {
 		t.Errorf("non-member = %d, want 403", rec.Code)
 	}
-	if rec := put("/upload", authHdr(ownerSgn, "upload", sha), wirePNG,
+	// The token covers the declared hash, but the body is something else.
+	if rec := put("/upload", authHdr(ownerSgn, "upload", strings.Repeat("0", 64)), wirePNG,
 		map[string]string{"X-SHA-256": strings.Repeat("0", 64)}); rec.Code != http.StatusConflict {
 		t.Errorf("X-SHA-256 mismatch = %d, want 409", rec.Code)
 	}

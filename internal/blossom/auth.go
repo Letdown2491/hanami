@@ -4,8 +4,8 @@
 // the counterpart to the server half (which uses khatru/blossom); this package
 // never imports it, the two only meet over the wire, keeping the client
 // honestly generic against any Blossom server. The one shared piece is inbound
-// token verification (ParseAuth, TokenServerMismatch): the server surface leans
-// on it so both halves agree on what a valid token is.
+// token verification (ParseAuth, TokenServerMismatch, TokenCoversBlob): the server
+// surface leans on it so both halves agree on what a valid token is.
 package blossom
 
 import (
@@ -67,13 +67,16 @@ func StandardAuthHeader(header string) string {
 	return "Nostr " + base64.StdEncoding.EncodeToString(raw)
 }
 
+// maxClockSkew is how many seconds ahead of ours a token's created_at may be.
+const maxClockSkew = 300
+
 // ParseAuth verifies an inbound BUD-11 `Authorization: Nostr <base64>` header and
 // returns the signed kind-24242 event. It mirrors the reference server's checks
 // (khatru's readAuthorization), except that it takes either base64 form (see
 // decodeToken): base64 → kind 24242 → id → signature → unexpired.
 // The verb (`t`), blob (`x`), and member checks are the caller's, since they vary
 // per endpoint. Returns (nil, nil) when there is no Nostr authorization at all,
-// so callers can distinguish "missing" (401) from "invalid" (403).
+// so callers can tell "missing" from "invalid" (both 401 on hanami's wire surface).
 func ParseAuth(header string) (*nostr.Event, error) {
 	if !strings.HasPrefix(header, "Nostr ") {
 		return nil, nil
@@ -91,6 +94,10 @@ func ParseAuth(header string) (*nostr.Event, error) {
 	}
 	if ok, _ := ev.CheckSignature(); !ok {
 		return nil, fmt.Errorf("authorization signature is invalid")
+	}
+	// BUD-11 wants created_at in the past; allow for a signer whose clock runs ahead.
+	if ev.CreatedAt > nostr.Now()+maxClockSkew {
+		return nil, fmt.Errorf("authorization is dated in the future; check the signer's clock")
 	}
 	exp := ev.Tags.Find("expiration")
 	if len(exp) < 2 {
@@ -134,6 +141,14 @@ func TokenServerMismatch(ev *nostr.Event, isOurs func(host string) bool) bool {
 		}
 	}
 	return found
+}
+
+// TokenCoversBlob reports whether the token commits to this exact blob: BUD-11
+// requires at least one matching `x` tag on every endpoint that writes or deletes
+// one. Without the check a token signed for one blob authorizes any other until it
+// expires, so whoever obtains it can spend the member's quota.
+func TokenCoversBlob(ev *nostr.Event, sha string) bool {
+	return ev.Tags.FindWithValue("x", sha) != nil
 }
 
 // normalizeHost reduces a bare hostname, a host:port, or a full URL to a

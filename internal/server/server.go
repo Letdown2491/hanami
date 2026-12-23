@@ -12,6 +12,7 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 
 	"hanami/internal/blobstore"
+	hblossom "hanami/internal/blossom"
 	"hanami/internal/config"
 )
 
@@ -96,8 +97,8 @@ func New(cfg *config.Config, store *blobstore.Store) (*khatru.Relay, *blossom.Bl
 			// BUD-02: the delete token must commit to this exact blob. khatru alone
 			// also honors a bare `server` tag, which would let a leaked single-blob
 			// delete token remove any of the holder's blobs.
-			if auth.Tags.FindWithValue("x", sha256) == nil {
-				return true, "authorization event has no \"x\" tag for this blob", 403
+			if !hblossom.TokenCoversBlob(auth, sha256) {
+				return true, "authorization has no \"x\" tag for this blob", 403
 			}
 			// BUD-12: deleting a blob that doesn't exist is a 404, not khatru's
 			// silent no-op 200 (Store.Delete on an absent row succeeds).

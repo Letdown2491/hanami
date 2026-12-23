@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"hanami/internal/blossom"
 )
 
 // This is the WIRE upload surface (BUD-02/05/06), driven by BUD-11-signed
@@ -70,6 +72,10 @@ func (d *Dashboard) uploadWouldAccept(w http.ResponseWriter, r *http.Request, to
 	// blob they ALREADY own is free, and answering 413 there would make hanami's
 	// own client abandon an upload the server would have accepted.
 	sha := strings.ToLower(strings.TrimSpace(r.Header.Get("X-SHA-256")))
+	if !blossom.TokenCoversBlob(ev, sha) {
+		wireError(w, errBlobNotCovered, http.StatusForbidden)
+		return
+	}
 	if msg, code := d.quotaReject(ev.PubKey, sha, size); code != 0 {
 		wireError(w, msg, code)
 		return
@@ -94,6 +100,14 @@ func (d *Dashboard) storeUpload(w http.ResponseWriter, r *http.Request, tokenVer
 		wireError(w, msg, code)
 		return
 	}
+	// BUD-11: the token must commit to this blob. A token naming none, or not the
+	// declared one, is refused before any bytes are buffered; the real hash is
+	// checked below.
+	declared := strings.ToLower(strings.TrimSpace(r.Header.Get("X-SHA-256")))
+	if ev.Tags.Find("x") == nil || (isSHA256(declared) && !blossom.TokenCoversBlob(ev, declared)) {
+		wireError(w, errBlobNotCovered, http.StatusForbidden)
+		return
+	}
 	// Refuse an upload the quota can't hold BEFORE buffering it, but only for a
 	// body big enough to be worth an extra quota question, and only when the client
 	// declared a hash. The hash is needed for dedup credit: without it a member at
@@ -101,8 +115,7 @@ func (d *Dashboard) storeUpload(w http.ResponseWriter, r *http.Request, tokenVer
 	// floor matters because a quota check is O(blobs owned) against a single-
 	// connection SQLite (see quotaReject), so paying it to avoid buffering a small
 	// body is a bad trade, and keepLocal decides authoritatively either way.
-	if declared := strings.ToLower(strings.TrimSpace(r.Header.Get("X-SHA-256"))); isSHA256(declared) &&
-		r.ContentLength >= quotaPrecheckMinBytes {
+	if isSHA256(declared) && r.ContentLength >= quotaPrecheckMinBytes {
 		if msg, code := d.quotaReject(ev.PubKey, declared, r.ContentLength); code != 0 {
 			wireError(w, msg, code)
 			return
@@ -125,13 +138,13 @@ func (d *Dashboard) storeUpload(w http.ResponseWriter, r *http.Request, tokenVer
 		wireError(w, "empty request body", http.StatusBadRequest)
 		return
 	}
+	if !blossom.TokenCoversBlob(ev, sha) {
+		wireError(w, errBlobNotCovered, http.StatusForbidden)
+		return
+	}
 	ctype, ext := sniffBlobType(body, r.Header.Get("Content-Type"))
 	if err := d.keepLocal(r.Context(), ev.PubKey, sha, ext, ctype, body); err != nil {
-		if err == errQuotaExceeded {
-			wireError(w, "storage quota exceeded", http.StatusRequestEntityTooLarge)
-			return
-		}
-		wireError(w, "couldn't store the blob: "+err.Error(), http.StatusInternalServerError)
+		wireStoreError(w, err)
 		return
 	}
 	d.writeBlobDescriptor(w, sha, len(body), ctype, ext)
